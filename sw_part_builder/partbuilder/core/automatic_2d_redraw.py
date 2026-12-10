@@ -1,7 +1,19 @@
 """Automatically trace model-detected orthographic views for visual review."""
 from __future__ import annotations
 
+import math
 from typing import Any
+
+_CALLOUT_TOKENS = frozenset({
+    "TYP",
+    "TYP.",
+    "SECT",
+    "SECTION",
+    "DETAIL",
+    "THRU",
+    "DIA",
+    "DEG",
+})
 
 
 def redraw_model_views(
@@ -39,18 +51,7 @@ def redraw_model_views(
         isometric_regions=heuristic_view_regions,
     )
     views = []
-    dimension_boxes = []
-    for word in ocr_words or []:
-        if not any(character.isdigit() for character in str(word.get("text", ""))):
-            continue
-        box = word.get("bbox_px") or {}
-        if all(key in box for key in ("x0", "top", "x1", "bottom")):
-            dimension_boxes.append((
-                max(0, int(box["x0"]) - 18),
-                max(0, int(box["top"]) - 18),
-                min(width, int(box["x1"]) + 18),
-                min(height, int(box["bottom"]) + 18),
-            ))
+    dimension_boxes, raw_ocr_boxes = _extract_ocr_boxes(ocr_words or [], width, height)
 
     for region in regions:
         box = region["bbox_px"]
@@ -62,7 +63,8 @@ def redraw_model_views(
             continue
 
         crop = source_rgb[top:bottom, left:right]
-        gray = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY)
+        unmasked_gray = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY)
+        gray = unmasked_gray.copy()
         for box_left, box_top, box_right, box_bottom in dimension_boxes:
             local_left = max(0, box_left - left - 2)
             local_top = max(0, box_top - top - 2)
@@ -74,7 +76,16 @@ def redraw_model_views(
         shaded_surface = cv2.inRange(gray, 32, 220)
         shaded_ratio = cv2.countNonZero(shaded_surface) / shaded_surface.size
         if shaded_ratio >= 0.05:
-            binary = shaded_surface
+            binary = cv2.morphologyEx(
+                shaded_surface,
+                cv2.MORPH_CLOSE,
+                cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3)),
+            )
+            binary = cv2.morphologyEx(
+                binary,
+                cv2.MORPH_OPEN,
+                cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3)),
+            )
             trace_method = "shaded_surface"
         else:
             binary = cv2.threshold(
@@ -83,21 +94,23 @@ def redraw_model_views(
                 255,
                 cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU,
             )[1]
+            binary = cv2.morphologyEx(
+                binary,
+                cv2.MORPH_CLOSE,
+                cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3)),
+            )
             trace_method = "otsu"
-        binary = cv2.morphologyEx(
+
+        contours, hierarchy = cv2.findContours(
             binary,
-            cv2.MORPH_CLOSE,
-            cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3)),
-        )
-        contours, _hierarchy = cv2.findContours(
-            binary,
-            cv2.RETR_EXTERNAL,
+            cv2.RETR_TREE,
             cv2.CHAIN_APPROX_SIMPLE,
         )
         if not contours:
             continue
 
-        contour = max(contours, key=cv2.contourArea)
+        contour_index = max(range(len(contours)), key=lambda idx: cv2.contourArea(contours[idx]))
+        contour = contours[contour_index]
         contour_area = float(cv2.contourArea(contour))
         if contour_area < max(20.0, crop.shape[0] * crop.shape[1] * 0.002):
             continue
@@ -108,6 +121,21 @@ def redraw_model_views(
         if len(approximation) < 3 or len(approximation) > 256:
             continue
 
+        min_dimension = min(crop.shape[:2])
+        local_points = [
+            [int(point[0]), int(point[1])]
+            for point in approximation.reshape(-1, 2)
+        ]
+        if trace_method == "shaded_surface":
+            local_points = _prune_corner_spikes(
+                local_points,
+                contour_area,
+                min_dimension,
+            )
+        local_points = _snap_axis_aligned_polygon(local_points)
+        if len(local_points) < 3:
+            continue
+
         silhouette_mask = np.zeros(gray.shape, dtype=np.uint8)
         cv2.drawContours(silhouette_mask, [contour], -1, 255, thickness=cv2.FILLED)
         interior_mask = cv2.erode(
@@ -116,74 +144,42 @@ def redraw_model_views(
         )
         edges = cv2.Canny(gray, 50, 150)
         internal_edges = cv2.bitwise_and(edges, interior_mask)
-        min_dimension = min(crop.shape[:2])
-        line_segments = cv2.HoughLinesP(
-            internal_edges,
-            1,
-            np.pi / 180.0,
-            threshold=max(10, int(min_dimension * 0.04)),
-            minLineLength=max(8, int(min_dimension * 0.06)),
-            maxLineGap=max(3, int(min_dimension * 0.02)),
-        )
-        segments_px = []
-        if line_segments is not None:
-            for segment in np.asarray(line_segments).reshape(-1, 4):
-                x0, y0, x1, y1 = map(int, segment)
-                midpoint_x = min(max((x0 + x1) // 2, 0), crop.shape[1] - 1)
-                midpoint_y = min(max((y0 + y1) // 2, 0), crop.shape[0] - 1)
-                if interior_mask[midpoint_y, midpoint_x] == 0:
-                    continue
-                global_segment = [
-                    [x0 + left, y0 + top],
-                    [x1 + left, y1 + top],
-                ]
-                segment_left = min(global_segment[0][0], global_segment[1][0])
-                segment_right = max(global_segment[0][0], global_segment[1][0])
-                segment_top = min(global_segment[0][1], global_segment[1][1])
-                segment_bottom = max(global_segment[0][1], global_segment[1][1])
-                touches_dimension_text = any(
-                    segment_right >= box_left - 12
-                    and segment_left <= box_right + 12
-                    and segment_bottom >= box_top - 12
-                    and segment_top <= box_bottom + 12
-                    for box_left, box_top, box_right, box_bottom in dimension_boxes
-                )
-                if touches_dimension_text:
-                    continue
-                if global_segment[0] == global_segment[1]:
-                    continue
-                segments_px.append(global_segment)
 
         circles_px = _detect_internal_circles(
+            unmasked_gray,
+            gray,
+            binary,
+            contours,
+            hierarchy,
+            contour_index,
+            trace_method,
+            silhouette_mask,
+            interior_mask,
+            internal_edges,
+            raw_ocr_boxes,
+            left,
+            top,
+            cv2,
+            np,
+        )
+
+        points_px = [
+            [int(point[0]) + left, int(point[1]) + top]
+            for point in local_points
+        ]
+
+        segments_px = _extract_internal_segments(
             gray,
             silhouette_mask,
-            internal_edges,
+            circles_px,
+            points_px,
             dimension_boxes,
             left,
             top,
             cv2,
             np,
         )
-        segments_px = [
-            segment
-            for segment in segments_px
-            if not any(
-                _point_segment_distance(circle["center_px"], segment) <= max(
-                    2.0,
-                    circle["radius_px"] * 0.08,
-                )
-                for circle in circles_px
-            )
-        ]
 
-        global_contour = approximation.copy()
-        global_contour[:, 0, 0] += left
-        global_contour[:, 0, 1] += top
-        local_points = approximation.reshape(-1, 2)
-        points_px = [
-            [int(point[0]) + left, int(point[1]) + top]
-            for point in local_points
-        ]
         views.append({
             **region,
             "coordinate_unit": "pixels",
@@ -213,11 +209,450 @@ def redraw_model_views(
     }
 
 
-def _detect_internal_circles(
+def _extract_ocr_boxes(
+    ocr_words: list[dict[str, Any]],
+    width: int,
+    height: int,
+) -> tuple[list[tuple[int, int, int, int]], list[tuple[int, int, int, int]]]:
+    padded_boxes: list[tuple[int, int, int, int]] = []
+    raw_boxes: list[tuple[int, int, int, int]] = []
+    for word in ocr_words:
+        text = str(word.get("text", "")).strip()
+        is_annotation = any(ch.isdigit() for ch in text) or text.upper() in _CALLOUT_TOKENS
+        if not is_annotation:
+            continue
+        box = word.get("bbox_px") or {}
+        if all(key in box for key in ("x0", "top", "x1", "bottom")):
+            x0, top, x1, bottom = int(box["x0"]), int(box["top"]), int(box["x1"]), int(box["bottom"])
+            padded_boxes.append((
+                max(0, x0 - 18),
+                max(0, top - 18),
+                min(width, x1 + 18),
+                min(height, bottom + 18),
+            ))
+            raw_boxes.append((
+                max(0, x0 - 4),
+                max(0, top - 4),
+                min(width, x1 + 4),
+                min(height, bottom + 4),
+            ))
+    return padded_boxes, raw_boxes
+
+
+def _polygon_area_2(points: list[list[int]]) -> float:
+    area = 0.0
+    count = len(points)
+    for index in range(count):
+        x0, y0 = points[index]
+        x1, y1 = points[(index + 1) % count]
+        area += x0 * y1 - x1 * y0
+    return abs(area) * 0.5
+
+
+def _prune_corner_spikes(
+    points: list[list[int]],
+    contour_area: float,
+    min_dimension: int,
+) -> list[list[int]]:
+    """Remove tiny protruding corner glyphs (such as SolidWorks origin triads)."""
+    if len(points) < 6:
+        return points
+
+    max_spike = max(14.0, float(min_dimension) * 0.045)
+    max_spike_area = max(196.0, contour_area * 0.004)
+    cleaned = [list(point) for point in points]
+
+    changed = True
+    while changed and len(cleaned) >= 6:
+        changed = False
+        count = len(cleaned)
+        for index in range(count):
+            for span in (1, 2, 3):
+                if count - span < 4:
+                    continue
+                anchor_a = cleaned[index]
+                anchor_b = cleaned[(index + span + 1) % count]
+                intermediates = [cleaned[(index + offset) % count] for offset in range(1, span + 1)]
+                cluster = [anchor_a, *intermediates, anchor_b]
+                if not any(
+                    _point_line_distance(point, anchor_a, anchor_b) <= max_spike
+                    and math.hypot(point[0] - anchor_a[0], point[1] - anchor_a[1]) <= max_spike * 1.5
+                    for point in intermediates
+                ):
+                    continue
+
+                xs = [pt[0] for pt in intermediates]
+                ys = [pt[1] for pt in intermediates]
+                box_span_x = max([anchor_a[0], *xs]) - min([anchor_a[0], *xs])
+                box_span_y = max([anchor_a[1], *ys]) - min([anchor_a[1], *ys])
+                box_span_b_x = max([anchor_b[0], *xs]) - min([anchor_b[0], *xs])
+                box_span_b_y = max([anchor_b[1], *ys]) - min([anchor_b[1], *ys])
+                local_extent = min(
+                    max(box_span_x, box_span_y),
+                    max(box_span_b_x, box_span_b_y),
+                )
+                if local_extent > max_spike:
+                    continue
+                if _polygon_area_2(cluster) > max_spike_area:
+                    continue
+
+                remove_indices = {(index + offset) % count for offset in range(1, span + 1)}
+                cleaned = [pt for idx, pt in enumerate(cleaned) if idx not in remove_indices]
+                changed = True
+                break
+            if changed:
+                break
+    return cleaned
+
+
+def _snap_axis_aligned_polygon(
+    points: list[list[int]],
+    max_pixel_drift: float = 2.5,
+) -> list[list[int]]:
+    """Snap near-horizontal or near-vertical contour edges to clean axes."""
+    count = len(points)
+    if count < 3:
+        return points
+    snapped = [[float(point[0]), float(point[1])] for point in points]
+    for index in range(count):
+        next_index = (index + 1) % count
+        dx = snapped[next_index][0] - snapped[index][0]
+        dy = snapped[next_index][1] - snapped[index][1]
+        length = math.hypot(dx, dy)
+        if length < 12.0:
+            continue
+        if abs(dy) <= max_pixel_drift and abs(dy) <= 0.045 * abs(dx):
+            avg_y = (snapped[index][1] + snapped[next_index][1]) * 0.5
+            snapped[index][1] = avg_y
+            snapped[next_index][1] = avg_y
+        elif abs(dx) <= max_pixel_drift and abs(dx) <= 0.045 * abs(dy):
+            avg_x = (snapped[index][0] + snapped[next_index][0]) * 0.5
+            snapped[index][0] = avg_x
+            snapped[next_index][0] = avg_x
+    return [[round(point[0]), round(point[1])] for point in snapped]
+
+
+def _extract_internal_segments(
     gray,
     silhouette_mask,
-    internal_edges,
+    circles_px,
+    points_px,
     dimension_boxes,
+    offset_x,
+    offset_y,
+    cv2,
+    np,
+):
+    stroke_interior_mask = cv2.erode(
+        silhouette_mask,
+        cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)),
+    )
+    for circle in circles_px:
+        local_cx = round(circle["center_px"][0] - offset_x)
+        local_cy = round(circle["center_px"][1] - offset_y)
+        mask_radius = max(2, round(circle["radius_px"] * 1.22) + 2)
+        cv2.circle(stroke_interior_mask, (local_cx, local_cy), mask_radius, 0, thickness=-1)
+
+    local_bg = cv2.morphologyEx(
+        gray,
+        cv2.MORPH_CLOSE,
+        cv2.getStructuringElement(cv2.MORPH_RECT, (15, 15)),
+    )
+    blackhat = cv2.subtract(local_bg, gray)
+    stroke_mask = np.where(
+        (blackhat >= 28) & (stroke_interior_mask > 0),
+        255,
+        0,
+    ).astype(np.uint8)
+
+    if cv2.countNonZero(stroke_mask) == 0:
+        return []
+
+    dist = cv2.distanceTransform(stroke_mask, cv2.DIST_L2, 3)
+    ridge_h = (
+        (dist > 0)
+        & (dist >= np.pad(dist[:, :-1], ((0, 0), (1, 0))))
+        & (dist > np.pad(dist[:, 1:], ((0, 0), (0, 1))))
+    )
+    ridge_v = (
+        (dist > 0)
+        & (dist >= np.pad(dist[:-1, :], ((1, 0), (0, 0))))
+        & (dist > np.pad(dist[1:, :], ((0, 1), (0, 0))))
+    )
+    centerline = np.where(ridge_h | ridge_v, 255, 0).astype(np.uint8)
+
+    min_dimension = min(gray.shape[:2])
+    line_segments = cv2.HoughLinesP(
+        centerline,
+        1,
+        np.pi / 180.0,
+        threshold=max(10, int(min_dimension * 0.04)),
+        minLineLength=max(8, int(min_dimension * 0.06)),
+        maxLineGap=max(4, int(min_dimension * 0.025)),
+    )
+    if line_segments is None:
+        return []
+
+    raw_segments = []
+    for segment in np.asarray(line_segments).reshape(-1, 4):
+        x0, y0, x1, y1 = map(int, segment)
+        midpoint_x = min(max((x0 + x1) // 2, 0), gray.shape[1] - 1)
+        midpoint_y = min(max((y0 + y1) // 2, 0), gray.shape[0] - 1)
+        if stroke_interior_mask[midpoint_y, midpoint_x] == 0:
+            continue
+        global_segment = [
+            [x0 + offset_x, y0 + offset_y],
+            [x1 + offset_x, y1 + offset_y],
+        ]
+        if global_segment[0] == global_segment[1]:
+            continue
+        raw_segments.append(_snap_segment(global_segment))
+
+    merged_segments = _merge_parallel_segments(raw_segments)
+    contour_edges = [
+        (points_px[idx], points_px[(idx + 1) % len(points_px)])
+        for idx in range(len(points_px))
+    ]
+
+    filtered_segments = []
+    for segment in merged_segments:
+        seg_left = min(segment[0][0], segment[1][0])
+        seg_right = max(segment[0][0], segment[1][0])
+        seg_top = min(segment[0][1], segment[1][1])
+        seg_bottom = max(segment[0][1], segment[1][1])
+        touches_dimension_text = any(
+            seg_right >= box_left - 12
+            and seg_left <= box_right + 12
+            and seg_bottom >= box_top - 12
+            and seg_top <= box_bottom + 12
+            for box_left, box_top, box_right, box_bottom in dimension_boxes
+        )
+        if touches_dimension_text:
+            continue
+
+        if _is_boundary_parallel_ghost(segment, contour_edges):
+            continue
+
+        if _is_circle_annotation_line(segment, circles_px):
+            continue
+
+        filtered_segments.append([
+            [round(segment[0][0]), round(segment[0][1])],
+            [round(segment[1][0]), round(segment[1][1])],
+        ])
+
+    return _suppress_arrowhead_clusters(filtered_segments, min_dimension)
+
+
+def _snap_segment(segment: list[list[float]], angle_tol_deg: float = 2.5) -> list[list[float]]:
+    (x0, y0), (x1, y1) = segment
+    dx = x1 - x0
+    dy = y1 - y0
+    length = math.hypot(dx, dy)
+    if length <= 0:
+        return segment
+    tan_tol = math.tan(math.radians(angle_tol_deg))
+    if abs(dy) <= tan_tol * abs(dx):
+        mean_y = (y0 + y1) * 0.5
+        return [[float(x0), mean_y], [float(x1), mean_y]]
+    if abs(dx) <= tan_tol * abs(dy):
+        mean_x = (x0 + x1) * 0.5
+        return [[mean_x, float(y0)], [mean_x, float(y1)]]
+    return [[float(x0), float(y0)], [float(x1), float(y1)]]
+
+
+def _merge_parallel_segments(
+    segments: list[list[list[float]]],
+    angle_tol_deg: float = 6.0,
+    perp_tol_px: float = 6.5,
+    gap_tol_px: float = 8.0,
+) -> list[list[list[float]]]:
+    if len(segments) <= 1:
+        return segments
+
+    def seg_len(seg):
+        return math.hypot(seg[1][0] - seg[0][0], seg[1][1] - seg[0][1])
+
+    ordered = sorted(segments, key=seg_len, reverse=True)
+    cos_tol = math.cos(math.radians(angle_tol_deg))
+    merged: list[list[list[float]]] = []
+
+    for candidate in ordered:
+        c0, c1 = candidate
+        c_dx, c_dy = c1[0] - c0[0], c1[1] - c0[1]
+        c_len = math.hypot(c_dx, c_dy)
+        if c_len < 1e-6:
+            continue
+        c_ux, c_uy = c_dx / c_len, c_dy / c_len
+
+        absorbed = False
+        for index, existing in enumerate(merged):
+            e0, e1 = existing
+            e_dx, e_dy = e1[0] - e0[0], e1[1] - e0[1]
+            e_len = math.hypot(e_dx, e_dy)
+            if e_len < 1e-6:
+                continue
+            e_ux, e_uy = e_dx / e_len, e_dy / e_len
+
+            if abs(c_ux * e_ux + c_uy * e_uy) < cos_tol:
+                continue
+
+            # Perpendicular offset from candidate midpoint to existing line
+            mid_cx = (c0[0] + c1[0]) * 0.5 - e0[0]
+            mid_cy = (c0[1] + c1[1]) * 0.5 - e0[1]
+            perp_dist = abs(mid_cx * (-e_uy) + mid_cy * e_ux)
+            if perp_dist > perp_tol_px:
+                continue
+
+            # Project endpoints onto existing line axis
+            t_e0, t_e1 = 0.0, e_len
+            t_c0 = (c0[0] - e0[0]) * e_ux + (c0[1] - e0[1]) * e_uy
+            t_c1 = (c1[0] - e0[0]) * e_ux + (c1[1] - e0[1]) * e_uy
+            c_min, c_max = min(t_c0, t_c1), max(t_c0, t_c1)
+            if c_max < t_e0 - gap_tol_px or c_min > t_e1 + gap_tol_px:
+                continue
+
+            # Weighted normal shift so parallel double lines merge onto their true centerline
+            signed_perp = mid_cx * (-e_uy) + mid_cy * e_ux
+            weight = c_len / (e_len + c_len)
+            shift_x = (-e_uy) * signed_perp * weight
+            shift_y = e_ux * signed_perp * weight
+
+            new_min = min(t_e0, c_min)
+            new_max = max(t_e1, c_max)
+            merged[index] = _snap_segment([
+                [e0[0] + e_ux * new_min + shift_x, e0[1] + e_uy * new_min + shift_y],
+                [e0[0] + e_ux * new_max + shift_x, e0[1] + e_uy * new_max + shift_y],
+            ])
+            absorbed = True
+            break
+
+        if not absorbed:
+            merged.append(candidate)
+
+    return merged
+
+
+def _is_boundary_parallel_ghost(
+    segment: list[list[float]],
+    contour_edges: list[tuple[list[int], list[int]]],
+) -> bool:
+    (s0x, s0y), (s1x, s1y) = segment
+    s_dx, s_dy = s1x - s0x, s1y - s0y
+    s_len = math.hypot(s_dx, s_dy)
+    if s_len < 1e-6:
+        return True
+    s_ux, s_uy = s_dx / s_len, s_dy / s_len
+    mid_x, mid_y = (s0x + s1x) * 0.5, (s0y + s1y) * 0.5
+    cos_tol = math.cos(math.radians(8.0))
+
+    for p0, p1 in contour_edges:
+        e_dx, e_dy = p1[0] - p0[0], p1[1] - p0[1]
+        e_len = math.hypot(e_dx, e_dy)
+        if e_len < 6.0:
+            continue
+        e_ux, e_uy = e_dx / e_len, e_dy / e_len
+        if abs(s_ux * e_ux + s_uy * e_uy) < cos_tol:
+            continue
+        rel_x, rel_y = mid_x - p0[0], mid_y - p0[1]
+        perp = abs(rel_x * (-e_uy) + rel_y * e_ux)
+        if perp > 7.5:
+            continue
+        t0 = (s0x - p0[0]) * e_ux + (s0y - p0[1]) * e_uy
+        t1 = (s1x - p0[0]) * e_ux + (s1y - p0[1]) * e_uy
+        overlap = min(max(t0, t1), e_len + 4.0) - max(min(t0, t1), -4.0)
+        if overlap >= min(s_len * 0.5, 10.0):
+            return True
+    return False
+
+
+def _is_circle_annotation_line(
+    segment: list[list[float]],
+    circles_px: list[dict[str, Any]],
+) -> bool:
+    (x0, y0), (x1, y1) = segment
+    dx, dy = x1 - x0, y1 - y0
+    seg_len = math.hypot(dx, dy)
+    if seg_len < 1e-6:
+        return True
+    ux, uy = dx / seg_len, dy / seg_len
+
+    for circle in circles_px:
+        cx, cy = circle["center_px"]
+        radius = circle["radius_px"]
+        if _point_segment_distance((cx, cy), segment) <= max(4.0, radius * 0.25):
+            return True
+
+        # Extension line or leader pointing straight through the circle center
+        line_dist = abs((cx - x0) * (-uy) + (cy - y0) * ux)
+        d0 = math.hypot(x0 - cx, y0 - cy)
+        d1 = math.hypot(x1 - cx, y1 - cy)
+        min_end_dist = min(d0, d1)
+        if line_dist <= max(4.5, radius * 0.25) and min_end_dist <= max(radius * 2.0, radius + 18.0):
+            return True
+
+        # Rim chord / leader segment ending on or inside the circle collar
+        if max(d0, d1) <= radius * 1.45 and _point_segment_distance((cx, cy), segment) <= radius * 1.25:
+            return True
+
+    return False
+
+
+def _suppress_arrowhead_clusters(
+    segments: list[list[list[int]]],
+    min_dimension: int,
+) -> list[list[list[int]]]:
+    """Suppress short arrowhead barbs and any diagonal leader stem attached to them."""
+    if len(segments) < 2:
+        return segments
+    barb_max_len = max(16.0, float(min_dimension) * 0.055)
+    drop_indices: set[int] = set()
+
+    for idx, seg_a in enumerate(segments):
+        len_a = math.hypot(seg_a[1][0] - seg_a[0][0], seg_a[1][1] - seg_a[0][1])
+        if len_a > barb_max_len:
+            continue
+        for jdx, seg_b in enumerate(segments):
+            if idx == jdx:
+                continue
+            len_b = math.hypot(seg_b[1][0] - seg_b[0][0], seg_b[1][1] - seg_b[0][1])
+            if len_b < len_a * 1.4:
+                continue
+            shared = min(
+                math.hypot(pa[0] - pb[0], pa[1] - pb[1])
+                for pa in seg_a
+                for pb in seg_b
+            )
+            if shared > 5.0:
+                continue
+            ux_a = (seg_a[1][0] - seg_a[0][0]) / max(len_a, 1e-6)
+            uy_a = (seg_a[1][1] - seg_a[0][1]) / max(len_a, 1e-6)
+            ux_b = (seg_b[1][0] - seg_b[0][0]) / max(len_b, 1e-6)
+            uy_b = (seg_b[1][1] - seg_b[0][1]) / max(len_b, 1e-6)
+            dot = abs(ux_a * ux_b + uy_a * uy_b)
+            angle = math.degrees(math.acos(min(1.0, max(0.0, dot))))
+            if 10.0 <= angle <= 42.0:
+                drop_indices.add(idx)
+                # Drop angled leader stem if it is non-orthogonal
+                axis_angle = abs(math.degrees(math.atan2(uy_b, ux_b))) % 180.0
+                if min(axis_angle, abs(axis_angle - 90.0), abs(axis_angle - 180.0)) > 10.0:
+                    drop_indices.add(jdx)
+
+    return [seg for idx, seg in enumerate(segments) if idx not in drop_indices]
+
+
+def _detect_internal_circles(
+    unmasked_gray,
+    gray,
+    binary,
+    contours,
+    hierarchy,
+    primary_contour_index,
+    trace_method,
+    silhouette_mask,
+    interior_mask,
+    internal_edges,
+    raw_ocr_boxes,
     offset_x,
     offset_y,
     cv2,
@@ -226,6 +661,67 @@ def _detect_internal_circles(
     min_dimension = min(gray.shape[:2])
     min_radius = max(3, int(min_dimension * 0.025))
     max_radius = max(min_radius + 1, int(min_dimension * 0.22))
+
+    # (priority_score, min_edge_support, cx, cy, radius, requires_contrast)
+    raw_candidates: list[tuple[float, float, float, float, float, bool]] = []
+
+    if trace_method == "shaded_surface":
+        bright = np.where(
+            (unmasked_gray > 200) & (interior_mask > 0),
+            255,
+            0,
+        ).astype(np.uint8)
+        bright_closed = cv2.morphologyEx(
+            bright,
+            cv2.MORPH_CLOSE,
+            cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)),
+        )
+        bright_contours, _ = cv2.findContours(
+            bright_closed,
+            cv2.RETR_EXTERNAL,
+            cv2.CHAIN_APPROX_SIMPLE,
+        )
+        for contour in bright_contours:
+            hull = cv2.convexHull(contour)
+            area = float(cv2.contourArea(hull))
+            perim = float(cv2.arcLength(hull, True))
+            if perim <= 0 or area < np.pi * (min_radius ** 2) * 0.65:
+                continue
+            if area > np.pi * (max_radius ** 2) * 1.35:
+                continue
+            circularity = 4.0 * np.pi * area / (perim * perim)
+            if circularity < 0.78:
+                continue
+            if len(hull) >= 5:
+                try:
+                    _, (axis_a, axis_b), _ = cv2.fitEllipse(hull)
+                    if max(axis_a, axis_b) <= 0 or min(axis_a, axis_b) / max(axis_a, axis_b) < 0.84:
+                        continue
+                except cv2.error:
+                    pass
+            (cx, cy), radius = cv2.minEnclosingCircle(hull)
+            if min_radius <= radius <= max_radius:
+                raw_candidates.append((1.0 + circularity, 0.42, float(cx), float(cy), float(radius), True))
+
+    elif hierarchy is not None:
+        tree = hierarchy[0]
+        for idx, contour in enumerate(contours):
+            if idx == primary_contour_index or tree[idx][3] != primary_contour_index:
+                continue
+            hull = cv2.convexHull(contour)
+            area = float(cv2.contourArea(hull))
+            perim = float(cv2.arcLength(hull, True))
+            if perim <= 0 or area < np.pi * (min_radius ** 2) * 0.65:
+                continue
+            if area > np.pi * (max_radius ** 2) * 1.35:
+                continue
+            circularity = 4.0 * np.pi * area / (perim * perim)
+            if circularity < 0.84:
+                continue
+            (cx, cy), radius = cv2.minEnclosingCircle(hull)
+            if min_radius <= radius <= max_radius:
+                raw_candidates.append((0.90 + circularity * 0.1, 0.55, float(cx), float(cy), float(radius), False))
+
     detections = cv2.HoughCircles(
         gray,
         cv2.HOUGH_GRADIENT,
@@ -236,7 +732,11 @@ def _detect_internal_circles(
         minRadius=min_radius,
         maxRadius=max_radius,
     )
-    if detections is None:
+    if detections is not None:
+        for center_x, center_y, radius in np.asarray(detections).reshape(-1, 3):
+            raw_candidates.append((0.75, 0.75, float(center_x), float(center_y), float(radius), False))
+
+    if not raw_candidates:
         return []
 
     edge_mask = cv2.dilate(
@@ -244,15 +744,10 @@ def _detect_internal_circles(
         cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)),
     )
     angles = np.linspace(0.0, 2.0 * np.pi, 48, endpoint=False)
-    circles = []
-    raw_candidates = sorted(
-        np.asarray(detections).reshape(-1, 3),
-        key=lambda candidate: -float(candidate[2]),
-    )
-    for center_x, center_y, radius in raw_candidates:
-        center_x = float(center_x)
-        center_y = float(center_y)
-        radius = float(radius)
+    circles: list[dict[str, Any]] = []
+    raw_candidates.sort(key=lambda item: (-item[0], -item[4]))
+
+    for _score, min_support, center_x, center_y, radius, check_contrast in raw_candidates:
         if radius < min_radius or radius > max_radius:
             continue
 
@@ -268,8 +763,16 @@ def _detect_internal_circles(
             continue
 
         edge_support = np.count_nonzero(edge_mask[sample_y, sample_x]) / len(angles)
-        if edge_support < 0.75:
+        if edge_support < min_support:
             continue
+
+        if check_contrast:
+            in_x = np.clip(np.rint(center_x + radius * 0.5 * np.cos(angles)).astype(int), 0, gray.shape[1] - 1)
+            in_y = np.clip(np.rint(center_y + radius * 0.5 * np.sin(angles)).astype(int), 0, gray.shape[0] - 1)
+            out_x = np.clip(np.rint(center_x + radius * 1.3 * np.cos(angles)).astype(int), 0, gray.shape[1] - 1)
+            out_y = np.clip(np.rint(center_y + radius * 1.3 * np.sin(angles)).astype(int), 0, gray.shape[0] - 1)
+            if float(np.percentile(unmasked_gray[in_y, in_x], 75)) - float(np.median(unmasked_gray[out_y, out_x])) < 35.0:
+                continue
 
         global_center = [
             round(center_x + offset_x, 2),
@@ -285,14 +788,14 @@ def _detect_internal_circles(
             and circle_left <= box_right
             and circle_bottom >= box_top
             and circle_top <= box_bottom
-            for box_left, box_top, box_right, box_bottom in dimension_boxes
+            for box_left, box_top, box_right, box_bottom in raw_ocr_boxes
         )
         if touches_dimension_text:
             continue
 
         duplicate_or_circle_fragment = False
         for existing in circles:
-            center_distance = np.hypot(
+            center_distance = math.hypot(
                 global_center[0] - existing["center_px"][0],
                 global_center[1] - existing["center_px"][1],
             )
@@ -311,6 +814,17 @@ def _detect_internal_circles(
         circles.append({"center_px": global_center, "radius_px": global_radius})
 
     return circles
+
+
+def _point_line_distance(point, start, end) -> float:
+    x0, y0 = start
+    x1, y1 = end
+    dx = x1 - x0
+    dy = y1 - y0
+    length = math.hypot(dx, dy)
+    if length == 0:
+        return math.hypot(point[0] - x0, point[1] - y0)
+    return abs((point[0] - x0) * (-dy) + (point[1] - y0) * dx) / length
 
 
 def _point_segment_distance(point, segment):

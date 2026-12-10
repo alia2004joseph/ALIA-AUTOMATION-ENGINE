@@ -78,12 +78,13 @@ def _add_automatic_2d_redraws(report, output_dir):
             }
             continue
 
+        source_heuristic_regions = _source_pixel_view_regions(raster)
         with Image.open(image_path) as source:
             result = redraw_model_views(
                 source.convert("RGB"),
                 predictions,
-                ocr_words=raster.get("ocr_text", []),
-                heuristic_view_regions=raster.get("view_regions", []),
+                ocr_words=raster.get("ocr_text") or page.get("ocr_text") or [],
+                heuristic_view_regions=source_heuristic_regions,
             )
 
         sketch_sheet_path = Path(output_dir) / (
@@ -98,3 +99,40 @@ def _add_automatic_2d_redraws(report, output_dir):
             "views": result["views"],
             "sketch_sheet_png": str(sketch_sheet_path),
         }
+
+
+def _source_pixel_view_regions(raster: dict) -> list[dict]:
+    """Return heuristic view regions in source-image pixel coordinates."""
+    layout_regions = (raster.get("drawing_view_layout") or {}).get("regions")
+    if isinstance(layout_regions, list) and layout_regions:
+        mapped = []
+        for region in layout_regions:
+            box = region.get("bbox_source_px")
+            if isinstance(box, dict):
+                mapped.append({
+                    **region,
+                    "bbox_px": box,
+                })
+        if mapped:
+            return mapped
+
+    scale = float(raster.get("analysis_scale", 1.0) or 1.0)
+    offset = raster.get("crop_offset_px") or {}
+    left_offset = float(offset.get("left", 0.0) or 0.0)
+    top_offset = float(offset.get("top", 0.0) or 0.0)
+    mapped = []
+    for region in raster.get("view_regions", []):
+        box = region.get("bbox_px")
+        if not isinstance(box, dict):
+            mapped.append(region)
+            continue
+        mapped.append({
+            **region,
+            "bbox_px": {
+                "x": (float(box.get("x", 0.0)) + left_offset) / max(scale, 1e-9),
+                "y": (float(box.get("y", 0.0)) + top_offset) / max(scale, 1e-9),
+                "width": float(box.get("width", 0.0)) / max(scale, 1e-9),
+                "height": float(box.get("height", 0.0)) / max(scale, 1e-9),
+            },
+        })
+    return mapped

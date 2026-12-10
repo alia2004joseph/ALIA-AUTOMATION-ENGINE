@@ -41,3 +41,26 @@ def test_analyze_drawing_source_writes_reports_without_optional_model(
     assert json.loads(
         (output_dir / "drawing-interpretation.json").read_text(encoding="utf-8")
     ) == interpretation
+
+
+def test_source_pixel_view_regions_maps_scaled_analyzer_boxes():
+    raster = {
+        "analysis_scale": 0.5,
+        "crop_offset_px": {"left": 10, "top": 20},
+        "view_regions": [{
+            "view_id": "view-01",
+            "classification": "isometric_reference",
+            "bbox_px": {"x": 100, "y": 40, "width": 80, "height": 60},
+        }],
+    }
+
+    mapped = drawing_analysis._source_pixel_view_regions(raster)
+
+    assert len(mapped) == 1
+    assert mapped[0]["classification"] == "isometric_reference"
+    assert mapped[0]["bbox_px"] == {
+        "x": 220.0,
+        "y": 120.0,
+        "width": 160.0,
+        "height": 120.0,
+    }

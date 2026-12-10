@@ -162,3 +162,51 @@ def test_redraw_detects_circles_and_preserves_relative_view_positions():
     right_group = dark_columns[dark_columns > 180]
     assert left_group.size and right_group.size
     assert right_group.min() - left_group.min() == 210
+
+
+def test_redraw_recovers_bright_hole_with_crosshair_and_leader_and_deduplicates_thick_edges():
+    cv2 = pytest.importorskip("cv2")
+    np = pytest.importorskip("numpy")
+    from partbuilder.core.automatic_2d_redraw import redraw_model_views
+
+    image = np.full((320, 320, 3), 255, dtype=np.uint8)
+    # Shaded body with thick outer outline and internal step line
+    cv2.rectangle(image, (40, 40), (280, 260), (90, 90, 90), thickness=-1)
+    cv2.rectangle(image, (40, 40), (280, 260), (0, 0, 0), thickness=3)
+    # Small origin-triad protrusion on top-left corner
+    cv2.rectangle(image, (34, 34), (44, 44), (90, 90, 90), thickness=-1)
+    # Thick internal horizontal edge that previously produced double Canny lines
+    cv2.line(image, (40, 140), (280, 140), (0, 0, 0), thickness=3)
+    # Bright circular hole with + crosshair, extension lines, and diagonal leader arrow
+    cv2.circle(image, (210, 200), 24, (255, 255, 255), thickness=-1)
+    cv2.circle(image, (210, 200), 24, (0, 0, 0), thickness=2)
+    cv2.line(image, (176, 200), (280, 200), (0, 0, 0), thickness=1)
+    cv2.line(image, (210, 166), (210, 260), (0, 0, 0), thickness=1)
+    cv2.line(image, (150, 255), (193, 217), (0, 0, 0), thickness=1)
+
+    predictions = [
+        {"class": "orthographic", "score": 0.99, "box_xyxy": [20, 20, 300, 280]},
+    ]
+
+    result = redraw_model_views(image, predictions)
+
+    assert result["view_count"] == 1
+    view = result["views"][0]
+    assert len(view["circles_px"]) == 1
+    assert view["circles_px"][0]["center_px"] == pytest.approx([210, 200], abs=3)
+    assert view["circles_px"][0]["radius_px"] == pytest.approx(24, abs=3)
+
+    # Thick internal edge at y=140 must be deduplicated to a single line segment
+    horizontal_step_lines = [
+        seg for seg in view["segments_px"]
+        if abs((seg[0][1] + seg[1][1]) / 2 - 140) <= 4
+        and abs(seg[1][0] - seg[0][0]) >= 100
+    ]
+    assert len(horizontal_step_lines) == 1
+
+    # Crosshair, hole extension lines, and diagonal leader must be suppressed
+    assert len(view["segments_px"]) == 1
+
+    # Origin triad ear at (34, 34) should be pruned from the main rectangle corner
+    assert min(pt[0] for pt in view["points_px"]) >= 38
+    assert min(pt[1] for pt in view["points_px"]) >= 38
