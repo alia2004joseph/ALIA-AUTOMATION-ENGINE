@@ -517,3 +517,44 @@ def test_redraw_strips_cylinder_centerline_flattens_wall_notches_and_snaps_angle
         if abs((seg[0][1] + seg[1][1]) / 2 - 210) <= 3
     ]
     assert len(horiz_right) == 1
+
+
+def test_redraw_squares_large_triad_bevel_and_drops_ocr_aligned_leader_line():
+    cv2 = pytest.importorskip("cv2")
+    np = pytest.importorskip("numpy")
+    from partbuilder.core.automatic_2d_redraw import redraw_model_views
+
+    image = np.full((380, 420, 3), 255, dtype=np.uint8)
+    # High-DPI-sized stepped view with a 20px origin-triad ear at bottom-left
+    cv2.rectangle(image, (80, 50), (340, 320), (80, 80, 80), thickness=-1)
+    cv2.rectangle(image, (80, 50), (340, 320), (0, 0, 0), thickness=3)
+    # 20px bottom-left origin triad ear
+    cv2.fillPoly(image, [np.array([[64, 305], [80, 300], [96, 336], [80, 320]], dtype=np.int32)], (80, 80, 80))
+    # Real 3px horizontal step line
+    cv2.line(image, (80, 180), (340, 180), (0, 0, 0), thickness=3)
+    # Thin 1px dimension leader line inside the face pointing straight into external OCR "38"
+    cv2.line(image, (150, 250), (260, 250), (0, 0, 0), thickness=1)
+
+    predictions = [
+        {"class": "orthographic", "score": 0.99, "box_xyxy": [45, 30, 375, 355]},
+    ]
+    ocr_words = [{
+        "text": "38",
+        "bbox_px": {"x0": 278, "top": 240, "x1": 302, "bottom": 260},
+    }]
+
+    result = redraw_model_views(image, predictions, ocr_words=ocr_words)
+
+    assert result["view_count"] == 1
+    view = result["views"][0]
+    assert len(view["points_px"]) == 4
+    # Real horizontal step line at y=180 stays, thin leader pointing to OCR "38" at y=250 is dropped
+    assert any(
+        abs((seg[0][1] + seg[1][1]) / 2 - 180) <= 3
+        and abs(seg[1][0] - seg[0][0]) >= 200
+        for seg in view["segments_px"]
+    )
+    assert not any(
+        abs((seg[0][1] + seg[1][1]) / 2 - 250) <= 4
+        for seg in view["segments_px"]
+    )

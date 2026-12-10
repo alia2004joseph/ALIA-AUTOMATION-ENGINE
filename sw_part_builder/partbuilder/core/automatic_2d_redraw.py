@@ -187,6 +187,7 @@ def redraw_model_views(
         if not is_curved:
             local_points = _snap_axis_aligned_polygon(local_points)
             local_points = _flatten_tiny_wall_notches(local_points, min_dimension)
+            local_points = _snap_axis_aligned_polygon(local_points)
             local_points = _square_tiny_axis_corner_bevels(local_points, min_dimension)
             local_points = _snap_axis_aligned_polygon(local_points)
         if len(local_points) < 3:
@@ -604,18 +605,18 @@ def _flatten_tiny_wall_notches(
     if len(points) < 5:
         return points
 
-    max_depth = min(12.0, max(7.0, float(min_dimension) * 0.06))
-    max_span = min(24.0, max(16.0, float(min_dimension) * 0.12))
-    min_wall_len = 16.0
+    max_depth = min(20.0, max(9.0, float(min_dimension) * 0.06))
+    max_span = min(36.0, max(16.0, float(min_dimension) * 0.12))
+    min_wall_len = 10.0
     cleaned = [list(pt) for pt in points]
 
-    def _edge_axis(a: list[int], b: list[int]) -> str | None:
+    def _edge_axis(a: list[int], b: list[int]) -> tuple[str, float] | None:
         dx = b[0] - a[0]
         dy = b[1] - a[1]
         if abs(dy) <= 2 and abs(dx) >= min_wall_len:
-            return "H"
+            return "H", abs(dx)
         if abs(dx) <= 2 and abs(dy) >= min_wall_len:
-            return "V"
+            return "V", abs(dy)
         return None
 
     changed = True
@@ -631,10 +632,13 @@ def _flatten_tiny_wall_notches(
                 p_end = cleaned[(index + span) % n]
                 p_next = cleaned[(index + span + 1) % n]
 
-                axis_before = _edge_axis(p_prev, p_start)
-                axis_after = _edge_axis(p_end, p_next)
-                if axis_before is None or axis_before != axis_after:
+                res_before = _edge_axis(p_prev, p_start)
+                res_after = _edge_axis(p_end, p_next)
+                if res_before is None or res_after is None or res_before[0] != res_after[0]:
                     continue
+                if max(res_before[1], res_after[1]) < 16.0:
+                    continue
+                axis_before = res_before[0]
 
                 cluster = [cleaned[(index + offset) % n] for offset in range(span + 1)]
                 if axis_before == "H":
@@ -672,16 +676,16 @@ def _square_tiny_axis_corner_bevels(
     if len(points) < 4:
         return points
 
-    max_bevel = min(15.0, max(13.0, float(min_dimension) * 0.09))
-    min_wall_len = 18.0
+    max_bevel = min(28.0, max(14.0, float(min_dimension) * 0.085))
+    min_wall_len = 16.0
     cleaned = [list(pt) for pt in points]
 
     def _edge_axis(a: list[int], b: list[int]) -> str | None:
         dx = b[0] - a[0]
         dy = b[1] - a[1]
-        if dy == 0 and abs(dx) >= min_wall_len:
+        if abs(dy) <= 2 and abs(dx) >= min_wall_len:
             return "H"
-        if dx == 0 and abs(dy) >= min_wall_len:
+        if abs(dx) <= 2 and abs(dy) >= min_wall_len:
             return "V"
         return None
 
@@ -690,7 +694,7 @@ def _square_tiny_axis_corner_bevels(
         changed = False
         n = len(cleaned)
         for index in range(n):
-            for span in (1, 2, 3):
+            for span in (1, 2, 3, 4):
                 if n - span < 3:
                     continue
                 p_prev = cleaned[(index - 1) % n]
@@ -892,6 +896,7 @@ def _extract_internal_segments(
         contour_edges,
         points_px,
         circles_px,
+        raw_ocr_boxes,
         offset_x,
         offset_y,
         min_dimension,
@@ -1014,7 +1019,8 @@ def _has_external_collinear_continuation(
     ux, uy = dx / seg_len, dy / seg_len
     nx, ny = -uy, ux
     h, w = silhouette_mask.shape[:2]
-    max_exit_walk = max(16, int(min_dimension * 0.06))
+    max_exit_walk = max(20, int(min_dimension * 0.08))
+    probe_span = max(26, int(min_dimension * 0.14))
 
     for end_idx in (0, 1):
         ex = (x0 if end_idx == 0 else x1) - offset_x
@@ -1035,18 +1041,18 @@ def _has_external_collinear_continuation(
             if any(
                 0 <= round(ex + ray_x * step + nx * lat) < w
                 and 0 <= round(ey + ray_y * step + ny * lat) < h
-                and unmasked_blackhat[round(ey + ray_y * step + ny * lat), round(ex + ray_x * step + nx * lat)] >= 20
-                for lat in (-1, 0, 1)
+                and unmasked_blackhat[round(ey + ray_y * step + ny * lat), round(ex + ray_x * step + nx * lat)] >= 18
+                for lat in (-2, -1, 0, 1, 2)
             ):
                 reach_hits += 1
         if exit_dist is None:
             continue
-        if exit_dist > 7 and reach_hits / max(exit_dist, 1) < 0.45:
+        if exit_dist > 7 and reach_hits / max(exit_dist, 1) < 0.40:
             continue
 
         valid_steps = 0
         dark_hits = 0
-        for probe in range(exit_dist + 4, exit_dist + 23):
+        for probe in range(exit_dist + 3, exit_dist + 3 + probe_span):
             base_x = ex + ray_x * probe
             base_y = ey + ray_y * probe
             bx = round(base_x)
@@ -1057,21 +1063,21 @@ def _has_external_collinear_continuation(
                 break
             valid_steps += 1
             hit = False
-            for lat in (-1, 0, 1):
+            for lat in (-2, -1, 0, 1, 2):
                 lx = round(base_x + nx * lat)
                 ly = round(base_y + ny * lat)
                 if (
                     0 <= lx < w
                     and 0 <= ly < h
                     and silhouette_mask[ly, lx] == 0
-                    and unmasked_gray[ly, lx] < 175
-                    and unmasked_blackhat[ly, lx] >= 22
+                    and unmasked_gray[ly, lx] < 185
+                    and unmasked_blackhat[ly, lx] >= 20
                 ):
                     hit = True
                     break
             if hit:
                 dark_hits += 1
-        if valid_steps >= 6 and dark_hits / valid_steps >= 0.45:
+        if valid_steps >= 6 and dark_hits / valid_steps >= 0.35:
             return True
     return False
 
@@ -1123,19 +1129,20 @@ def _segment_ink_and_texture_stats(
     offset_x: int,
     offset_y: int,
     np,
-) -> tuple[float, float, float]:
-    """Return (face_std, dark_ink_fraction, continuity_fraction) along a segment."""
+) -> tuple[float, float, float, float]:
+    """Return (face_std, dark_ink_fraction, continuity_fraction, core_thickness) along a segment."""
     (x0, y0), (x1, y1) = segment_global
     dx, dy = x1 - x0, y1 - y0
     seg_len = math.hypot(dx, dy)
     if seg_len < 4.0:
-        return 0.0, 0.0, 0.0
+        return 0.0, 0.0, 0.0, 0.0
     nx, ny = -dy / seg_len, dx / seg_len
     h, w = unmasked_gray.shape[:2]
 
     face_vals = []
     min_grays = []
     max_bhs = []
+    core_widths = []
     sample_steps = max(8, min(24, int(seg_len / 3.0)))
     for idx in range(1, sample_steps):
         frac = idx / sample_steps
@@ -1151,26 +1158,77 @@ def _segment_ink_and_texture_stats(
                         face_vals.append(val)
         local_min = 255
         local_bh = 0
-        for lat in (-2, -1, 0, 1, 2):
+        core_hits = [False] * 7
+        for lat_idx, lat in enumerate(range(-3, 4)):
             px = round(cx + nx * lat)
             py = round(cy + ny * lat)
             if 0 <= px < w and 0 <= py < h and silhouette_mask[py, px] > 0:
-                local_min = min(local_min, int(unmasked_gray[py, px]))
-                local_bh = max(local_bh, int(blackhat[py, px]))
+                g_px = int(unmasked_gray[py, px])
+                bh_px = int(blackhat[py, px])
+                if abs(lat) <= 2:
+                    local_min = min(local_min, g_px)
+                    local_bh = max(local_bh, bh_px)
+                if g_px <= 45 and bh_px >= 42:
+                    core_hits[lat_idx] = True
+        best_core = 0
+        for c_idx in (3, 2, 4):
+            if not core_hits[c_idx]:
+                continue
+            lo = c_idx
+            while lo > 0 and core_hits[lo - 1]:
+                lo -= 1
+            hi = c_idx
+            while hi < 6 and core_hits[hi + 1]:
+                hi += 1
+            best_core = max(best_core, hi - lo + 1)
+        if best_core > 0:
+            core_widths.append(best_core)
         if local_min < 255:
             min_grays.append(local_min)
             max_bhs.append(local_bh)
 
     face_std = float(np.std(face_vals)) if len(face_vals) >= 6 else 0.0
     if not min_grays:
-        return face_std, 0.0, 0.0
+        return face_std, 0.0, 0.0, 0.0
     dark_ink_fraction = sum(
-        1 for g_val, bh_val in zip(min_grays, max_bhs) if g_val <= 60 and bh_val >= 35
+        1 for g_val, bh_val in zip(min_grays, max_bhs) if g_val <= 36 and bh_val >= 48
     ) / len(min_grays)
     continuity_fraction = sum(
         1 for bh_val in max_bhs if bh_val >= 18
     ) / len(max_bhs)
-    return face_std, dark_ink_fraction, continuity_fraction
+    core_thickness = float(np.median(core_widths)) if len(core_widths) >= 3 else 99.0
+    return face_std, dark_ink_fraction, continuity_fraction, core_thickness
+
+
+def _points_to_ocr_dimension_box(
+    segment_global,
+    raw_ocr_boxes: list[tuple[int, int, int, int]],
+    min_dimension: int,
+) -> bool:
+    """Return True when a thin line projects collinearly straight into an OCR dimension label."""
+    if not raw_ocr_boxes:
+        return False
+    (x0, y0), (x1, y1) = segment_global
+    dx, dy = x1 - x0, y1 - y0
+    seg_len = math.hypot(dx, dy)
+    if seg_len < 6.0:
+        return False
+    ux, uy = dx / seg_len, dy / seg_len
+    ray_limit = max(24.0, float(min_dimension) * 0.14)
+
+    for end_idx in (0, 1):
+        ex, ey = segment_global[end_idx]
+        rx, ry = (-ux, -uy) if end_idx == 0 else (ux, uy)
+        for step in range(4, int(ray_limit) + 1, 3):
+            px = ex + rx * step
+            py = ey + ry * step
+            for box_left, box_top, box_right, box_bottom in raw_ocr_boxes:
+                if (
+                    box_left - 4 <= px <= box_right + 4
+                    and box_top - 4 <= py <= box_bottom + 4
+                ):
+                    return True
+    return False
 
 
 def _suppress_extension_and_dangling_strokes(
@@ -1182,6 +1240,7 @@ def _suppress_extension_and_dangling_strokes(
     contour_edges,
     points_px: list[list[int]],
     circles_px,
+    raw_ocr_boxes: list[tuple[int, int, int, int]],
     offset_x: int,
     offset_y: int,
     min_dimension: int,
@@ -1190,8 +1249,9 @@ def _suppress_extension_and_dangling_strokes(
     if not segments:
         return segments
 
-    thin_limit = max(1.6, float(min_dimension) * 0.006)
-    ext_thin_limit = max(2.4, float(min_dimension) * 0.009)
+    thin_limit = min(2.2, max(1.6, float(min_dimension) * 0.005))
+    ext_thin_limit = min(3.2, max(2.4, float(min_dimension) * 0.009))
+    thin_core_limit = min(1.8, max(1.3, float(min_dimension) * 0.004))
     short_stub_limit = max(28.0, float(min_dimension) * 0.14)
     corner_vertices = _sharp_contour_corners(points_px)
 
@@ -1207,7 +1267,7 @@ def _suppress_extension_and_dangling_strokes(
         free1 = d1 > 6.5
 
         thickness = _sample_stroke_thickness(seg, stroke_mask, offset_x, offset_y, np)
-        face_std, _dark_ink, continuity = _segment_ink_and_texture_stats(
+        face_std, _dark_ink, continuity, core_thickness = _segment_ink_and_texture_stats(
             seg, unmasked_gray, unmasked_blackhat, silhouette_mask, offset_x, offset_y, np
         )
         at_corner0 = any(
@@ -1218,13 +1278,14 @@ def _suppress_extension_and_dangling_strokes(
             math.hypot(seg[1][0] - vx, seg[1][1] - vy) <= 8.5
             for vx, vy in corner_vertices
         )
+        is_thin_annotation = thickness <= thin_limit or core_thickness <= thin_core_limit
         # Real CAD step edges span wall-to-step-corner at solid edge weight;
         # dimension extension lines often project outside the wall end of those corners.
         is_corner_anchored_step = (
             not free0
             and not free1
             and (at_corner0 or at_corner1)
-            and thickness > thin_limit
+            and not is_thin_annotation
         )
         has_external = (
             not is_corner_anchored_step
@@ -1242,16 +1303,25 @@ def _suppress_extension_and_dangling_strokes(
         if has_external and (
             face_contrast is None
             or face_contrast < 12.0
-            or thickness <= thin_limit
+            or is_thin_annotation
             or continuity < 0.78
             or face_std >= 12.0
+        ):
+            continue
+
+        # Suppress thin lines projecting straight into OCR dimension numbers/callouts.
+        if (
+            not is_corner_anchored_step
+            and is_thin_annotation
+            and (face_contrast is None or face_contrast < 12.0 or face_std >= 12.0)
+            and _points_to_ocr_dimension_box(seg, raw_ocr_boxes, min_dimension)
         ):
             continue
 
         # Suppress dashed/chain-dot thin centerlines even inside shaded gradients.
         if (
             not is_corner_anchored_step
-            and thickness <= thin_limit
+            and is_thin_annotation
             and continuity < 0.72
             and (face_contrast is None or face_contrast < 12.0 or face_std >= 12.0)
         ):
@@ -1262,7 +1332,7 @@ def _suppress_extension_and_dangling_strokes(
             continue
 
         seg_len = math.hypot(seg[1][0] - seg[0][0], seg[1][1] - seg[0][1])
-        if thickness <= thin_limit and (
+        if is_thin_annotation and (
             (free0 and free1)
             or ((free0 or free1) and seg_len <= short_stub_limit)
         ):
@@ -1290,13 +1360,13 @@ def _suppress_mottled_texture_lines(
     h, w = unmasked_gray.shape[:2]
     min_dimension = min(h, w)
     kept: list[list[list[int]]] = []
-    for idx, seg in enumerate(segments):
+    for seg in segments:
         (x0, y0), (x1, y1) = seg
         seg_len = math.hypot(x1 - x0, y1 - y0)
         if seg_len < 4.0:
             continue
 
-        face_std, dark_ink_fraction, _continuity = _segment_ink_and_texture_stats(
+        face_std, dark_ink_fraction, _continuity, _core = _segment_ink_and_texture_stats(
             seg, unmasked_gray, blackhat, silhouette_mask, offset_x, offset_y, np
         )
         # Flat/smooth CAD faces have very low local texture variance: keep all step edges.
@@ -1305,16 +1375,15 @@ def _suppress_mottled_texture_lines(
             continue
 
         # On mottled metallic faces, mottled blotches themselves differ in shade (>= 12 gray levels),
-        # so retain only lines with real drawn black ink that either span the view or anchor cleanly.
+        # so retain only lines with real black CAD ink that either span the view or anchor to walls/holes.
         if dark_ink_fraction < 0.55:
             continue
         if seg_len >= max(24.0, float(min_dimension) * 0.45):
             kept.append(seg)
             continue
 
-        other_segments = [s for jdx, s in enumerate(segments) if jdx != idx]
-        d0 = _endpoint_anchor_distance(seg[0], contour_edges, circles_px, other_segments)
-        d1 = _endpoint_anchor_distance(seg[1], contour_edges, circles_px, other_segments)
+        d0 = _endpoint_anchor_distance(seg[0], contour_edges, circles_px, [])
+        d1 = _endpoint_anchor_distance(seg[1], contour_edges, circles_px, [])
         if d0 <= 6.5 and d1 <= 6.5 and dark_ink_fraction >= 0.70:
             kept.append(seg)
 
