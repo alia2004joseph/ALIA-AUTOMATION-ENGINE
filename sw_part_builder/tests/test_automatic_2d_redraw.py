@@ -210,3 +210,53 @@ def test_redraw_recovers_bright_hole_with_crosshair_and_leader_and_deduplicates_
     # Origin triad ear at (34, 34) should be pruned from the main rectangle corner
     assert min(pt[0] for pt in view["points_px"]) >= 38
     assert min(pt[1] for pt in view["points_px"]) >= 38
+
+
+def test_redraw_snaps_tilted_edges_closes_junctions_and_ignores_external_ocr():
+    cv2 = pytest.importorskip("cv2")
+    np = pytest.importorskip("numpy")
+    from partbuilder.core.automatic_2d_redraw import redraw_model_views
+
+    image = np.full((260, 320, 3), 255, dtype=np.uint8)
+    # Shaded body with a 3 px slant along top & bottom and thick internal T-junction strokes
+    pts = np.array([[40, 70], [260, 73], [260, 210], [40, 207]], dtype=np.int32)
+    cv2.fillPoly(image, [pts], (90, 90, 90))
+    cv2.polylines(image, [pts], True, (0, 0, 0), thickness=3)
+    cv2.line(image, (40, 150), (260, 150), (0, 0, 0), thickness=3)
+    cv2.line(image, (150, 72), (150, 150), (0, 0, 0), thickness=3)
+
+    predictions = [
+        {"class": "orthographic", "score": 0.99, "box_xyxy": [25, 35, 280, 230]},
+    ]
+    # External dimension number hovering 14 px above the top edge must not carve a notch
+    ocr_words = [{
+        "text": "12",
+        "bbox_px": {"x0": 142, "top": 42, "x1": 162, "bottom": 57},
+    }]
+
+    result = redraw_model_views(image, predictions, ocr_words=ocr_words)
+
+    assert result["view_count"] == 1
+    view = result["views"][0]
+    assert len(view["points_px"]) == 4
+    ys = sorted(pt[1] for pt in view["points_px"])
+    assert ys[0] == ys[1]
+    assert ys[2] == ys[3]
+
+    # Horizontal internal line must bridge cleanly across the T-junction and touch x=40..260
+    horiz = [
+        seg for seg in view["segments_px"]
+        if abs(seg[0][1] - seg[1][1]) <= 2 and abs(seg[0][1] - 150) <= 4
+    ]
+    assert len(horiz) == 1
+    assert min(horiz[0][0][0], horiz[0][1][0]) <= 42
+    assert max(horiz[0][0][0], horiz[0][1][0]) >= 258
+
+    # Vertical internal line must extend cleanly to the top wall and T-junction
+    vert = [
+        seg for seg in view["segments_px"]
+        if abs(seg[0][0] - seg[1][0]) <= 2 and abs(seg[0][0] - 150) <= 4
+    ]
+    assert len(vert) == 1
+    assert min(vert[0][0][1], vert[0][1][1]) <= ys[0] + 2
+    assert max(vert[0][0][1], vert[0][1][1]) >= 148

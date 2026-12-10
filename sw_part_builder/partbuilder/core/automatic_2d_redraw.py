@@ -51,7 +51,7 @@ def redraw_model_views(
         isometric_regions=heuristic_view_regions,
     )
     views = []
-    dimension_boxes, raw_ocr_boxes = _extract_ocr_boxes(ocr_words or [], width, height)
+    _, raw_ocr_boxes = _extract_ocr_boxes(ocr_words or [], width, height)
 
     for region in regions:
         box = region["bbox_px"]
@@ -64,32 +64,33 @@ def redraw_model_views(
 
         crop = source_rgb[top:bottom, left:right]
         unmasked_gray = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY)
-        gray = unmasked_gray.copy()
-        for box_left, box_top, box_right, box_bottom in dimension_boxes:
-            local_left = max(0, box_left - left - 2)
-            local_top = max(0, box_top - top - 2)
-            local_right = min(crop.shape[1], box_right - left + 2)
-            local_bottom = min(crop.shape[0], box_bottom - top + 2)
-            if local_right > local_left and local_bottom > local_top:
-                gray[local_top:local_bottom, local_left:local_right] = 255
 
-        shaded_surface = cv2.inRange(gray, 32, 220)
+        shaded_surface = cv2.inRange(unmasked_gray, 32, 220)
         shaded_ratio = cv2.countNonZero(shaded_surface) / shaded_surface.size
         if shaded_ratio >= 0.05:
+            # Open first to strip thin external origin-triad rays before bridging internal strokes.
             binary = cv2.morphologyEx(
                 shaded_surface,
-                cv2.MORPH_CLOSE,
-                cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3)),
+                cv2.MORPH_OPEN,
+                cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5)),
             )
             binary = cv2.morphologyEx(
                 binary,
-                cv2.MORPH_OPEN,
-                cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3)),
+                cv2.MORPH_CLOSE,
+                cv2.getStructuringElement(cv2.MORPH_RECT, (7, 7)),
             )
             trace_method = "shaded_surface"
         else:
+            silhouette_gray = unmasked_gray.copy()
+            for box_left, box_top, box_right, box_bottom in raw_ocr_boxes:
+                local_left = max(0, box_left - left)
+                local_top = max(0, box_top - top)
+                local_right = min(crop.shape[1], box_right - left)
+                local_bottom = min(crop.shape[0], box_bottom - top)
+                if local_right > local_left and local_bottom > local_top:
+                    silhouette_gray[local_top:local_bottom, local_left:local_right] = 255
             binary = cv2.threshold(
-                gray,
+                silhouette_gray,
                 0,
                 255,
                 cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU,
@@ -100,6 +101,15 @@ def redraw_model_views(
                 cv2.getStructuringElement(cv2.MORPH_RECT, (3, 3)),
             )
             trace_method = "otsu"
+
+        segment_gray = unmasked_gray.copy()
+        for box_left, box_top, box_right, box_bottom in raw_ocr_boxes:
+            local_left = max(0, box_left - left)
+            local_top = max(0, box_top - top)
+            local_right = min(crop.shape[1], box_right - left)
+            local_bottom = min(crop.shape[0], box_bottom - top)
+            if local_right > local_left and local_bottom > local_top:
+                segment_gray[local_top:local_bottom, local_left:local_right] = 255
 
         contours, hierarchy = cv2.findContours(
             binary,
@@ -136,18 +146,18 @@ def redraw_model_views(
         if len(local_points) < 3:
             continue
 
-        silhouette_mask = np.zeros(gray.shape, dtype=np.uint8)
+        silhouette_mask = np.zeros(unmasked_gray.shape, dtype=np.uint8)
         cv2.drawContours(silhouette_mask, [contour], -1, 255, thickness=cv2.FILLED)
         interior_mask = cv2.erode(
             silhouette_mask,
             cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)),
         )
-        edges = cv2.Canny(gray, 50, 150)
+        edges = cv2.Canny(segment_gray, 50, 150)
         internal_edges = cv2.bitwise_and(edges, interior_mask)
 
         circles_px = _detect_internal_circles(
             unmasked_gray,
-            gray,
+            segment_gray,
             binary,
             contours,
             hierarchy,
@@ -169,11 +179,11 @@ def redraw_model_views(
         ]
 
         segments_px = _extract_internal_segments(
-            gray,
+            segment_gray,
             silhouette_mask,
             circles_px,
             points_px,
-            dimension_boxes,
+            raw_ocr_boxes,
             left,
             top,
             cv2,
@@ -295,6 +305,16 @@ def _prune_corner_spikes(
                     continue
                 if _polygon_area_2(cluster) > max_spike_area:
                     continue
+                chord_len = math.hypot(anchor_b[0] - anchor_a[0], anchor_b[1] - anchor_a[1])
+                path_len = sum(
+                    math.hypot(
+                        cluster[idx + 1][0] - cluster[idx][0],
+                        cluster[idx + 1][1] - cluster[idx][1],
+                    )
+                    for idx in range(len(cluster) - 1)
+                )
+                if path_len < max(chord_len * 1.35, chord_len + 4.0):
+                    continue
 
                 remove_indices = {(index + offset) % count for offset in range(1, span + 1)}
                 cleaned = [pt for idx, pt in enumerate(cleaned) if idx not in remove_indices]
@@ -307,29 +327,57 @@ def _prune_corner_spikes(
 
 def _snap_axis_aligned_polygon(
     points: list[list[int]],
-    max_pixel_drift: float = 2.5,
+    max_pixel_drift: float = 5.5,
 ) -> list[list[int]]:
     """Snap near-horizontal or near-vertical contour edges to clean axes."""
     count = len(points)
     if count < 3:
         return points
     snapped = [[float(point[0]), float(point[1])] for point in points]
-    for index in range(count):
-        next_index = (index + 1) % count
-        dx = snapped[next_index][0] - snapped[index][0]
-        dy = snapped[next_index][1] - snapped[index][1]
-        length = math.hypot(dx, dy)
-        if length < 12.0:
-            continue
-        if abs(dy) <= max_pixel_drift and abs(dy) <= 0.045 * abs(dx):
-            avg_y = (snapped[index][1] + snapped[next_index][1]) * 0.5
-            snapped[index][1] = avg_y
-            snapped[next_index][1] = avg_y
-        elif abs(dx) <= max_pixel_drift and abs(dx) <= 0.045 * abs(dy):
-            avg_x = (snapped[index][0] + snapped[next_index][0]) * 0.5
-            snapped[index][0] = avg_x
-            snapped[next_index][0] = avg_x
-    return [[round(point[0]), round(point[1])] for point in snapped]
+    for _pass in range(2):
+        for index in range(count):
+            next_index = (index + 1) % count
+            dx = snapped[next_index][0] - snapped[index][0]
+            dy = snapped[next_index][1] - snapped[index][1]
+            length = math.hypot(dx, dy)
+            if length < 12.0:
+                continue
+            if abs(dy) <= max_pixel_drift and abs(dy) <= 0.055 * abs(dx):
+                avg_y = (snapped[index][1] + snapped[next_index][1]) * 0.5
+                snapped[index][1] = avg_y
+                snapped[next_index][1] = avg_y
+            elif abs(dx) <= max_pixel_drift and abs(dx) <= 0.055 * abs(dy):
+                avg_x = (snapped[index][0] + snapped[next_index][0]) * 0.5
+                snapped[index][0] = avg_x
+                snapped[next_index][0] = avg_x
+
+    rounded = [[round(point[0]), round(point[1])] for point in snapped]
+    deduped: list[list[int]] = []
+    for pt in rounded:
+        if not deduped or pt != deduped[-1]:
+            deduped.append(pt)
+    if len(deduped) > 1 and deduped[-1] == deduped[0]:
+        deduped.pop()
+
+    # Collapse redundant collinear intermediate vertices on axis-aligned runs
+    changed = True
+    while changed and len(deduped) >= 4:
+        changed = False
+        n = len(deduped)
+        for index in range(n):
+            prev_pt = deduped[(index - 1) % n]
+            curr_pt = deduped[index]
+            next_pt = deduped[(index + 1) % n]
+            if (
+                (prev_pt[0] == curr_pt[0] == next_pt[0]
+                 and min(prev_pt[1], next_pt[1]) <= curr_pt[1] <= max(prev_pt[1], next_pt[1]))
+                or (prev_pt[1] == curr_pt[1] == next_pt[1]
+                    and min(prev_pt[0], next_pt[0]) <= curr_pt[0] <= max(prev_pt[0], next_pt[0]))
+            ):
+                deduped.pop(index)
+                changed = True
+                break
+    return deduped
 
 
 def _extract_internal_segments(
@@ -337,7 +385,7 @@ def _extract_internal_segments(
     silhouette_mask,
     circles_px,
     points_px,
-    dimension_boxes,
+    raw_ocr_boxes,
     offset_x,
     offset_y,
     cv2,
@@ -345,7 +393,7 @@ def _extract_internal_segments(
 ):
     stroke_interior_mask = cv2.erode(
         silhouette_mask,
-        cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)),
+        cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)),
     )
     for circle in circles_px:
         local_cx = round(circle["center_px"][0] - offset_x)
@@ -421,11 +469,11 @@ def _extract_internal_segments(
         seg_top = min(segment[0][1], segment[1][1])
         seg_bottom = max(segment[0][1], segment[1][1])
         touches_dimension_text = any(
-            seg_right >= box_left - 12
-            and seg_left <= box_right + 12
-            and seg_bottom >= box_top - 12
-            and seg_top <= box_bottom + 12
-            for box_left, box_top, box_right, box_bottom in dimension_boxes
+            seg_right >= box_left - 8
+            and seg_left <= box_right + 8
+            and seg_bottom >= box_top - 8
+            and seg_top <= box_bottom + 8
+            for box_left, box_top, box_right, box_bottom in raw_ocr_boxes
         )
         if touches_dimension_text:
             continue
@@ -441,7 +489,67 @@ def _extract_internal_segments(
             [round(segment[1][0]), round(segment[1][1])],
         ])
 
-    return _suppress_arrowhead_clusters(filtered_segments, min_dimension)
+    cleaned_segments = _suppress_arrowhead_clusters(filtered_segments, min_dimension)
+    return _extend_segments_to_junctions(cleaned_segments, points_px, min_dimension)
+
+
+def _extend_segments_to_junctions(
+    segments: list[list[list[int]]],
+    points_px: list[list[int]],
+    min_dimension: int,
+) -> list[list[list[int]]]:
+    """Close small erosion/border gaps by snapping endpoints onto walls and T-junctions."""
+    if not segments or len(points_px) < 3:
+        return segments
+
+    max_snap = min(10.0, max(7.0, float(min_dimension) * 0.045))
+    contour_edges = [
+        (points_px[idx], points_px[(idx + 1) % len(points_px)])
+        for idx in range(len(points_px))
+    ]
+    result = [[list(seg[0]), list(seg[1])] for seg in segments]
+
+    for _pass in range(2):
+        for seg_idx, segment in enumerate(result):
+            for end_idx in (0, 1):
+                px, py = segment[end_idx]
+                qx, qy = segment[1 - end_idx]
+                dx = px - qx
+                dy = py - qy
+                seg_len = math.hypot(dx, dy)
+                if seg_len < 4.0:
+                    continue
+                ux = dx / seg_len
+                uy = dy / seg_len
+
+                best_t: float | None = None
+                candidate_edges = [(edge[0], edge[1], 1.5) for edge in contour_edges]
+                for other_idx, other in enumerate(result):
+                    if other_idx != seg_idx:
+                        candidate_edges.append((other[0], other[1], 3.5))
+
+                for a, b, s_pad_px in candidate_edges:
+                    vx = b[0] - a[0]
+                    vy = b[1] - a[1]
+                    v_len = math.hypot(vx, vy)
+                    if v_len < 1e-6:
+                        continue
+                    denom = ux * vy - uy * vx
+                    if abs(denom) / v_len < 0.35:
+                        continue
+                    ap_x = a[0] - px
+                    ap_y = a[1] - py
+                    t = (ap_x * vy - ap_y * vx) / denom
+                    s = (ap_x * uy - ap_y * ux) / denom
+                    s_tol = s_pad_px / v_len
+                    if -1.5 <= t <= max_snap and -s_tol <= s <= 1.0 + s_tol:
+                        if best_t is None or abs(t) < abs(best_t):
+                            best_t = t
+
+                if best_t is not None:
+                    segment[end_idx] = [round(px + best_t * ux), round(py + best_t * uy)]
+
+    return result
 
 
 def _snap_segment(segment: list[list[float]], angle_tol_deg: float = 2.5) -> list[list[float]]:
@@ -464,8 +572,8 @@ def _snap_segment(segment: list[list[float]], angle_tol_deg: float = 2.5) -> lis
 def _merge_parallel_segments(
     segments: list[list[list[float]]],
     angle_tol_deg: float = 6.0,
-    perp_tol_px: float = 6.5,
-    gap_tol_px: float = 8.0,
+    perp_tol_px: float = 5.5,
+    gap_tol_px: float = 12.0,
 ) -> list[list[list[float]]]:
     if len(segments) <= 1:
         return segments
