@@ -49,6 +49,37 @@ def test_non_isometric_view_regions_rejects_detector_detail_overlapping_isometri
     assert regions[0]["classification"] == "orthographic"
 
 
+def test_non_isometric_view_regions_keeps_section_overlapping_tilted_heuristic_box():
+    predictions = [
+        {"class": "orthographic", "score": 0.98, "box_xyxy": [20, 180, 180, 320]},
+        {"class": "section", "score": 0.95, "box_xyxy": [260, 20, 420, 160]},
+    ]
+    heuristic_regions = [{
+        "classification": "isometric_reference",
+        "bbox_px": {"x": 262, "y": 22, "width": 156, "height": 136},
+    }]
+
+    regions = non_isometric_view_regions(
+        predictions,
+        isometric_regions=heuristic_regions,
+    )
+
+    assert [region["classification"] for region in regions] == ["section", "orthographic"]
+
+
+def test_non_isometric_view_regions_rejects_prediction_overlapping_model_isometric():
+    predictions = [
+        {"class": "isometric", "score": 0.96, "box_xyxy": [200, 20, 420, 240]},
+        {"class": "section", "score": 0.72, "box_xyxy": [205, 25, 415, 235]},
+        {"class": "orthographic", "score": 0.97, "box_xyxy": [20, 180, 180, 320]},
+    ]
+
+    regions = non_isometric_view_regions(predictions)
+
+    assert [region["classification"] for region in regions] == ["orthographic"]
+
+
+
 def test_load_detector_model_caches_until_checkpoint_mtime_changes(tmp_path, monkeypatch):
     import os
     import pytest

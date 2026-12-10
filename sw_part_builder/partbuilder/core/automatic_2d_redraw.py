@@ -65,19 +65,25 @@ def redraw_model_views(
         crop = source_rgb[top:bottom, left:right]
         unmasked_gray = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY)
 
-        shaded_surface = cv2.inRange(unmasked_gray, 32, 220)
+        shaded_surface = cv2.inRange(unmasked_gray, 22, 232)
         shaded_ratio = cv2.countNonZero(shaded_surface) / shaded_surface.size
         if shaded_ratio >= 0.05:
-            # Open first to strip thin external origin-triad rays before bridging internal strokes.
+            # Bridge thin internal CAD edge gaps first so dark seams never sever
+            # narrow projections, then strip thin external rays, then fill speckles.
             binary = cv2.morphologyEx(
                 shaded_surface,
+                cv2.MORPH_CLOSE,
+                cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)),
+            )
+            binary = cv2.morphologyEx(
+                binary,
                 cv2.MORPH_OPEN,
-                cv2.getStructuringElement(cv2.MORPH_RECT, (5, 5)),
+                cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)),
             )
             binary = cv2.morphologyEx(
                 binary,
                 cv2.MORPH_CLOSE,
-                cv2.getStructuringElement(cv2.MORPH_RECT, (7, 7)),
+                cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)),
             )
             trace_method = "shaded_surface"
         else:
@@ -127,8 +133,9 @@ def redraw_model_views(
         perimeter = float(cv2.arcLength(contour, True))
         if perimeter <= 0:
             continue
-        approximation = cv2.approxPolyDP(contour, perimeter * 0.004, True)
-        if len(approximation) < 3 or len(approximation) > 256:
+        epsilon = min(2.2, max(1.0, perimeter * 0.0025))
+        approximation = cv2.approxPolyDP(contour, epsilon, True)
+        if len(approximation) < 3 or len(approximation) > 512:
             continue
 
         min_dimension = min(crop.shape[:2])
@@ -153,7 +160,8 @@ def redraw_model_views(
             silhouette_mask,
             cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)),
         )
-        edges = cv2.Canny(segment_gray, 50, 150)
+        blurred_segment_gray = cv2.GaussianBlur(segment_gray, (5, 5), 1.0)
+        edges = cv2.Canny(blurred_segment_gray, 35, 110)
         internal_edges = cv2.bitwise_and(edges, interior_mask)
 
         circles_px = _detect_internal_circles(
@@ -180,6 +188,7 @@ def redraw_model_views(
         ]
 
         segments_px = _extract_internal_segments(
+            unmasked_gray,
             segment_gray,
             silhouette_mask,
             circles_px,
@@ -449,6 +458,7 @@ def _square_tiny_axis_corner_bevels(
 
 
 def _extract_internal_segments(
+    unmasked_gray,
     gray,
     silhouette_mask,
     circles_px,
@@ -469,12 +479,11 @@ def _extract_internal_segments(
         mask_radius = max(2, round(circle["radius_px"] * 1.22) + 2)
         cv2.circle(stroke_interior_mask, (local_cx, local_cy), mask_radius, 0, thickness=-1)
 
-    local_bg = cv2.morphologyEx(
-        gray,
-        cv2.MORPH_CLOSE,
-        cv2.getStructuringElement(cv2.MORPH_RECT, (15, 15)),
-    )
+    close_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (15, 15))
+    local_bg = cv2.morphologyEx(gray, cv2.MORPH_CLOSE, close_kernel)
     blackhat = cv2.subtract(local_bg, gray)
+    unmasked_bg = cv2.morphologyEx(unmasked_gray, cv2.MORPH_CLOSE, close_kernel)
+    unmasked_blackhat = cv2.subtract(unmasked_bg, unmasked_gray)
     stroke_mask = np.where(
         (blackhat >= 28) & (stroke_interior_mask > 0),
         255,
@@ -558,7 +567,341 @@ def _extract_internal_segments(
         ])
 
     cleaned_segments = _suppress_arrowhead_clusters(filtered_segments, min_dimension)
-    return _extend_segments_to_junctions(cleaned_segments, points_px, min_dimension)
+    cleaned_segments = _suppress_extension_and_dangling_strokes(
+        cleaned_segments,
+        unmasked_gray,
+        unmasked_blackhat,
+        stroke_mask,
+        silhouette_mask,
+        contour_edges,
+        circles_px,
+        offset_x,
+        offset_y,
+        min_dimension,
+        np,
+    )
+    extended_segments = _extend_segments_to_junctions(cleaned_segments, points_px, min_dimension)
+    return _trim_dangling_t_junction_overshoots(
+        extended_segments,
+        unmasked_gray,
+        silhouette_mask,
+        contour_edges,
+        circles_px,
+        offset_x,
+        offset_y,
+        np,
+    )
+
+
+def _sample_face_contrast(
+    segment_global,
+    unmasked_gray,
+    silhouette_mask,
+    offset_x: int,
+    offset_y: int,
+    np,
+) -> float | None:
+    (x0, y0), (x1, y1) = segment_global
+    dx = x1 - x0
+    dy = y1 - y0
+    seg_len = math.hypot(dx, dy)
+    if seg_len < 4.0:
+        return None
+    nx, ny = -dy / seg_len, dx / seg_len
+    h, w = unmasked_gray.shape[:2]
+    left_vals = []
+    right_vals = []
+    for frac in (0.18, 0.28, 0.38, 0.5, 0.62, 0.72, 0.82):
+        cx = x0 + frac * dx - offset_x
+        cy = y0 + frac * dy - offset_y
+        for dist_px in (4.0, 5.5):
+            lx, ly = round(cx + nx * dist_px), round(cy + ny * dist_px)
+            if 0 <= lx < w and 0 <= ly < h and silhouette_mask[ly, lx] > 0:
+                left_vals.append(int(unmasked_gray[ly, lx]))
+            rx, ry = round(cx - nx * dist_px), round(cy - ny * dist_px)
+            if 0 <= rx < w and 0 <= ry < h and silhouette_mask[ry, rx] > 0:
+                right_vals.append(int(unmasked_gray[ry, rx]))
+    if len(left_vals) < 3 or len(right_vals) < 3:
+        return None
+    left_face = [v for v in left_vals if v >= 25] or left_vals
+    right_face = [v for v in right_vals if v >= 25] or right_vals
+    return abs(float(np.median(left_face)) - float(np.median(right_face)))
+
+
+def _sample_stroke_thickness(
+    segment_global,
+    stroke_mask,
+    offset_x: int,
+    offset_y: int,
+    np,
+) -> float:
+    (x0, y0), (x1, y1) = segment_global
+    dx = x1 - x0
+    dy = y1 - y0
+    seg_len = math.hypot(dx, dy)
+    if seg_len < 4.0:
+        return 0.0
+    nx, ny = -dy / seg_len, dx / seg_len
+    h, w = stroke_mask.shape[:2]
+    widths = []
+    for frac in (0.18, 0.3, 0.42, 0.5, 0.58, 0.7, 0.82):
+        cx = x0 + frac * dx - offset_x
+        cy = y0 + frac * dy - offset_y
+        hits = [False] * 9
+        for idx, offset in enumerate(range(-4, 5)):
+            px = round(cx + nx * offset)
+            py = round(cy + ny * offset)
+            if 0 <= px < w and 0 <= py < h and stroke_mask[py, px] > 0:
+                hits[idx] = True
+        best_run = 0
+        # Measure contiguous stroke run anchored near the centerline (offsets -1..+1 -> idx 3..5)
+        for center_idx in (4, 3, 5):
+            if not hits[center_idx]:
+                continue
+            lo = center_idx
+            while lo > 0 and hits[lo - 1]:
+                lo -= 1
+            hi = center_idx
+            while hi < 8 and hits[hi + 1]:
+                hi += 1
+            best_run = max(best_run, hi - lo + 1)
+        if best_run > 0:
+            widths.append(best_run)
+    if not widths:
+        return 1.0
+    return float(np.median(widths))
+
+
+def _has_external_collinear_continuation(
+    segment_global,
+    unmasked_gray,
+    unmasked_blackhat,
+    silhouette_mask,
+    offset_x: int,
+    offset_y: int,
+    min_dimension: int,
+) -> bool:
+    (x0, y0), (x1, y1) = segment_global
+    dx = x1 - x0
+    dy = y1 - y0
+    seg_len = math.hypot(dx, dy)
+    if seg_len < 6.0:
+        return False
+    ux, uy = dx / seg_len, dy / seg_len
+    nx, ny = -uy, ux
+    h, w = silhouette_mask.shape[:2]
+    max_exit_walk = max(16, int(min_dimension * 0.06))
+
+    for end_idx in (0, 1):
+        ex = (x0 if end_idx == 0 else x1) - offset_x
+        ey = (y0 if end_idx == 0 else y1) - offset_y
+        ray_x = -ux if end_idx == 0 else ux
+        ray_y = -uy if end_idx == 0 else uy
+
+        exit_dist = None
+        reach_hits = 0
+        for step in range(0, max_exit_walk + 1):
+            px = round(ex + ray_x * step)
+            py = round(ey + ray_y * step)
+            if px < 0 or py < 0 or px >= w or py >= h:
+                break
+            if silhouette_mask[py, px] == 0:
+                exit_dist = step
+                break
+            if any(
+                0 <= round(ex + ray_x * step + nx * lat) < w
+                and 0 <= round(ey + ray_y * step + ny * lat) < h
+                and unmasked_blackhat[round(ey + ray_y * step + ny * lat), round(ex + ray_x * step + nx * lat)] >= 20
+                for lat in (-1, 0, 1)
+            ):
+                reach_hits += 1
+        if exit_dist is None:
+            continue
+        if exit_dist > 7 and reach_hits / max(exit_dist, 1) < 0.6:
+            continue
+
+        valid_steps = 0
+        dark_hits = 0
+        for probe in range(exit_dist + 4, exit_dist + 23):
+            base_x = ex + ray_x * probe
+            base_y = ey + ray_y * probe
+            bx = round(base_x)
+            by = round(base_y)
+            if bx < 0 or by < 0 or bx >= w or by >= h:
+                break
+            if silhouette_mask[by, bx] > 0:
+                break
+            valid_steps += 1
+            hit = False
+            for lat in (-1, 0, 1):
+                lx = round(base_x + nx * lat)
+                ly = round(base_y + ny * lat)
+                if (
+                    0 <= lx < w
+                    and 0 <= ly < h
+                    and silhouette_mask[ly, lx] == 0
+                    and unmasked_gray[ly, lx] < 175
+                    and unmasked_blackhat[ly, lx] >= 22
+                ):
+                    hit = True
+                    break
+            if hit:
+                dark_hits += 1
+        if valid_steps >= 6 and dark_hits / valid_steps >= 0.45:
+            return True
+    return False
+
+
+def _endpoint_anchor_distance(
+    point_global,
+    contour_edges,
+    circles_px,
+    other_segments,
+) -> float:
+    best = float("inf")
+    for p0, p1 in contour_edges:
+        best = min(best, _point_segment_distance(point_global, (p0, p1)))
+    for circle in circles_px:
+        cx, cy = circle["center_px"]
+        radius = circle["radius_px"]
+        best = min(best, abs(math.hypot(point_global[0] - cx, point_global[1] - cy) - radius))
+    for seg in other_segments:
+        best = min(best, _point_segment_distance(point_global, seg))
+    return best
+
+
+def _suppress_extension_and_dangling_strokes(
+    segments: list[list[list[int]]],
+    unmasked_gray,
+    unmasked_blackhat,
+    stroke_mask,
+    silhouette_mask,
+    contour_edges,
+    circles_px,
+    offset_x: int,
+    offset_y: int,
+    min_dimension: int,
+    np,
+) -> list[list[list[int]]]:
+    if not segments:
+        return segments
+
+    thin_limit = max(1.6, float(min_dimension) * 0.006)
+    ext_thin_limit = max(3.5, float(min_dimension) * 0.012)
+    short_stub_limit = max(28.0, float(min_dimension) * 0.14)
+
+    kept: list[list[list[int]]] = []
+    for idx, seg in enumerate(segments):
+        face_contrast = _sample_face_contrast(
+            seg, unmasked_gray, silhouette_mask, offset_x, offset_y, np
+        )
+        if face_contrast is None or face_contrast >= 12.0:
+            kept.append(seg)
+            continue
+
+        thickness = _sample_stroke_thickness(seg, stroke_mask, offset_x, offset_y, np)
+        if thickness <= ext_thin_limit and _has_external_collinear_continuation(
+            seg,
+            unmasked_gray,
+            unmasked_blackhat,
+            silhouette_mask,
+            offset_x,
+            offset_y,
+            min_dimension,
+        ):
+            continue
+
+        other_segments = [s for jdx, s in enumerate(segments) if jdx != idx]
+        d0 = _endpoint_anchor_distance(seg[0], contour_edges, circles_px, other_segments)
+        d1 = _endpoint_anchor_distance(seg[1], contour_edges, circles_px, other_segments)
+        free0 = d0 > 6.5
+        free1 = d1 > 6.5
+        seg_len = math.hypot(seg[1][0] - seg[0][0], seg[1][1] - seg[0][1])
+        if thickness <= thin_limit and (
+            (free0 and free1)
+            or ((free0 or free1) and seg_len <= short_stub_limit)
+        ):
+            continue
+
+        kept.append(seg)
+    return kept
+
+
+def _trim_dangling_t_junction_overshoots(
+    segments: list[list[list[int]]],
+    unmasked_gray,
+    silhouette_mask,
+    contour_edges,
+    circles_px,
+    offset_x: int,
+    offset_y: int,
+    np,
+) -> list[list[list[int]]]:
+    """Trim uniform-face dangling extensions that overshoot an interior T-junction."""
+    if len(segments) < 2:
+        return segments
+
+    result = [[list(seg[0]), list(seg[1])] for seg in segments]
+    for idx, seg in enumerate(result):
+        other_segments = [s for jdx, s in enumerate(result) if jdx != idx]
+        p0, p1 = seg
+        dx = p1[0] - p0[0]
+        dy = p1[1] - p0[1]
+        seg_len = math.hypot(dx, dy)
+        if seg_len < 12.0:
+            continue
+
+        for end_idx in (0, 1):
+            end_pt = seg[end_idx]
+            anchor_dist = _endpoint_anchor_distance(
+                end_pt, contour_edges, circles_px, other_segments
+            )
+            if anchor_dist <= 6.5:
+                continue
+
+            best_t = None
+            best_pt = None
+            for other in other_segments:
+                vx = other[1][0] - other[0][0]
+                vy = other[1][1] - other[0][1]
+                v_len = math.hypot(vx, vy)
+                if v_len < 4.0:
+                    continue
+                denom = dx * vy - dy * vx
+                if abs(denom) / (seg_len * v_len) < 0.35:
+                    continue
+                ap_x = other[0][0] - p0[0]
+                ap_y = other[0][1] - p0[1]
+                t_self = (ap_x * vy - ap_y * vx) / denom
+                s_other = (ap_x * dy - ap_y * dx) / denom
+                s_tol = 3.5 / v_len
+                if not (0.08 <= t_self <= 0.92 and -s_tol <= s_other <= 1.0 + s_tol):
+                    continue
+                # Choose the junction closest to the dangling endpoint so only the overshoot trims.
+                if best_t is None or (
+                    (end_idx == 1 and t_self > best_t)
+                    or (end_idx == 0 and t_self < best_t)
+                ):
+                    best_t = t_self
+                    best_pt = [round(p0[0] + t_self * dx), round(p0[1] + t_self * dy)]
+
+            if best_pt is None:
+                continue
+            other_pt = seg[1 - end_idx]
+            if math.hypot(best_pt[0] - other_pt[0], best_pt[1] - other_pt[1]) < 6.0:
+                continue
+            sub_contrast = _sample_face_contrast(
+                [best_pt, end_pt],
+                unmasked_gray,
+                silhouette_mask,
+                offset_x,
+                offset_y,
+                np,
+            )
+            if sub_contrast is not None and sub_contrast < 12.0:
+                seg[end_idx] = best_pt
+
+    return result
 
 
 def _extend_segments_to_junctions(
@@ -838,8 +1181,8 @@ def _detect_internal_circles(
     min_radius = max(3, int(min_dimension * 0.025))
     max_radius = max(min_radius + 1, int(min_dimension * 0.22))
 
-    # (priority_score, min_edge_support, cx, cy, radius, requires_contrast)
-    raw_candidates: list[tuple[float, float, float, float, float, bool]] = []
+    # (priority_score, min_edge_support, cx, cy, radius, requires_contrast, is_hough)
+    raw_candidates: list[tuple[float, float, float, float, float, bool, bool]] = []
 
     if trace_method == "shaded_surface":
         bright = np.where(
@@ -877,7 +1220,7 @@ def _detect_internal_circles(
                     pass
             (cx, cy), radius = cv2.minEnclosingCircle(hull)
             if min_radius <= radius <= max_radius:
-                raw_candidates.append((1.0 + circularity, 0.42, float(cx), float(cy), float(radius), True))
+                raw_candidates.append((1.0 + circularity, 0.42, float(cx), float(cy), float(radius), True, False))
 
     elif hierarchy is not None:
         tree = hierarchy[0]
@@ -896,34 +1239,55 @@ def _detect_internal_circles(
                 continue
             (cx, cy), radius = cv2.minEnclosingCircle(hull)
             if min_radius <= radius <= max_radius:
-                raw_candidates.append((0.90 + circularity * 0.1, 0.55, float(cx), float(cy), float(radius), False))
+                raw_candidates.append((0.90 + circularity * 0.1, 0.55, float(cx), float(cy), float(radius), False, False))
 
+    blurred_for_hough = cv2.GaussianBlur(gray, (5, 5), 1.0)
     detections = cv2.HoughCircles(
-        gray,
+        blurred_for_hough,
         cv2.HOUGH_GRADIENT,
         dp=1.2,
         minDist=max(10, int(min_dimension * 0.08)),
-        param1=120,
-        param2=22,
+        param1=110,
+        param2=max(24, min(30, int(min_dimension * 0.15))),
         minRadius=min_radius,
         maxRadius=max_radius,
     )
     if detections is not None:
         for center_x, center_y, radius in np.asarray(detections).reshape(-1, 3):
-            raw_candidates.append((0.75, 0.75, float(center_x), float(center_y), float(radius), False))
+            raw_candidates.append((0.75, 0.68, float(center_x), float(center_y), float(radius), False, True))
 
     if not raw_candidates:
         return []
 
-    edge_mask = cv2.dilate(
+    local_bg = cv2.morphologyEx(
+        gray,
+        cv2.MORPH_CLOSE,
+        cv2.getStructuringElement(cv2.MORPH_RECT, (15, 15)),
+    )
+    blackhat = cv2.subtract(local_bg, gray)
+    circle_stroke_mask = np.where(
+        (blackhat >= 24) & (interior_mask > 0),
+        255,
+        0,
+    ).astype(np.uint8)
+    stroke_ring_mask = cv2.dilate(
+        circle_stroke_mask,
+        cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)),
+    )
+    edge_mask_contour = cv2.dilate(
         internal_edges,
         cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)),
     )
+    edge_mask_hough = cv2.dilate(
+        internal_edges,
+        cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3)),
+    )
+
     angles = np.linspace(0.0, 2.0 * np.pi, 48, endpoint=False)
     circles: list[dict[str, Any]] = []
-    raw_candidates.sort(key=lambda item: (-item[0], -item[4]))
+    raw_candidates.sort(key=lambda item: (item[6], -item[0], -item[4]))
 
-    for _score, min_support, center_x, center_y, radius, check_contrast in raw_candidates:
+    for _score, min_support, center_x, center_y, radius, check_contrast, is_hough in raw_candidates:
         if radius < min_radius or radius > max_radius:
             continue
 
@@ -938,9 +1302,19 @@ def _detect_internal_circles(
         ):
             continue
 
-        edge_support = np.count_nonzero(edge_mask[sample_y, sample_x]) / len(angles)
+        active_edge_mask = edge_mask_hough if is_hough else edge_mask_contour
+        edge_support = np.count_nonzero(active_edge_mask[sample_y, sample_x]) / len(angles)
         if edge_support < min_support:
             continue
+
+        if is_hough:
+            stroke_hits = stroke_ring_mask[sample_y, sample_x] > 0
+            stroke_support = int(np.count_nonzero(stroke_hits)) / len(angles)
+            if stroke_support < 0.62:
+                continue
+            octants_covered = int(np.sum(np.sum(stroke_hits.reshape(8, 6), axis=1) >= 2))
+            if octants_covered < 6:
+                continue
 
         if check_contrast:
             in_x = np.clip(np.rint(center_x + radius * 0.5 * np.cos(angles)).astype(int), 0, gray.shape[1] - 1)
@@ -976,13 +1350,11 @@ def _detect_internal_circles(
                 global_center[1] - existing["center_px"][1],
             )
             existing_radius = existing["radius_px"]
-            if center_distance < min(global_radius, existing_radius) * 0.5:
-                duplicate_or_circle_fragment = True
-                break
-            if (
-                global_radius <= existing_radius * 0.65
-                and existing_radius * 0.2 < center_distance < existing_radius * 0.75
-            ):
+            is_concentric_ring = (
+                center_distance <= max(6.0, min(global_radius, existing_radius) * 0.25)
+                and abs(global_radius - existing_radius) >= max(4.0, min(global_radius, existing_radius) * 0.25)
+            )
+            if center_distance < global_radius + existing_radius - 3.0 and not is_concentric_ring:
                 duplicate_or_circle_fragment = True
                 break
         if duplicate_or_circle_fragment:

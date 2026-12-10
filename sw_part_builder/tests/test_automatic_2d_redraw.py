@@ -261,3 +261,99 @@ def test_redraw_snaps_tilted_edges_closes_junctions_and_ignores_external_ocr():
     assert len(vert) == 1
     assert min(vert[0][0][1], vert[0][1][1]) <= ys[0] + 2
     assert max(vert[0][0][1], vert[0][1][1]) >= 148
+
+
+def test_redraw_rejects_mottled_texture_false_circles_and_preserves_seamed_post():
+    cv2 = pytest.importorskip("cv2")
+    np = pytest.importorskip("numpy")
+    from partbuilder.core.automatic_2d_redraw import redraw_model_views
+
+    image = np.full((340, 360, 3), 255, dtype=np.uint8)
+    # Top view: tapered mottled metallic arm with two bright circular holes
+    arm_pts = np.array([[65, 45], [275, 65], [275, 115], [65, 135]], dtype=np.int32)
+    cv2.fillPoly(image, [arm_pts], (125, 125, 125))
+    cv2.circle(image, (75, 90), 46, (125, 125, 125), thickness=-1)
+    cv2.circle(image, (275, 90), 25, (125, 125, 125), thickness=-1)
+
+    # Apply deterministic mottled metallic texture across the top view
+    yy, xx = np.ogrid[:340, :360]
+    mottle = (32 * np.sin(xx * 0.35) * np.cos(yy * 0.32) + 18 * np.sin((xx + yy) * 0.65)).astype(np.int16)
+    arm_mask = np.all(image < 240, axis=2)
+    textured = np.clip(image.astype(np.int16) + mottle[..., None], 35, 220).astype(np.uint8)
+    image[arm_mask] = textured[arm_mask]
+
+    cv2.circle(image, (75, 90), 20, (255, 255, 255), thickness=-1)
+    cv2.circle(image, (75, 90), 20, (0, 0, 0), thickness=2)
+    cv2.circle(image, (275, 90), 10, (255, 255, 255), thickness=-1)
+    cv2.circle(image, (275, 90), 10, (0, 0, 0), thickness=2)
+
+    # Bottom view: horizontal bar with a vertical cylindrical drop separated by a dark seam
+    cv2.rectangle(image, (50, 200), (295, 235), (105, 105, 105), thickness=-1)
+    cv2.rectangle(image, (255, 235), (295, 315), (95, 95, 95), thickness=-1)
+    cv2.line(image, (255, 235), (295, 235), (0, 0, 0), thickness=3)
+
+    predictions = [
+        {"class": "orthographic", "score": 0.99, "box_xyxy": [20, 30, 320, 150]},
+        {"class": "orthographic", "score": 0.98, "box_xyxy": [35, 185, 315, 330]},
+    ]
+
+    result = redraw_model_views(image, predictions)
+
+    assert result["view_count"] == 2
+    top_view, bottom_view = result["views"]
+    assert len(top_view["circles_px"]) == 2
+    radii = sorted(round(c["radius_px"]) for c in top_view["circles_px"])
+    assert radii[0] == pytest.approx(10, abs=3)
+    assert radii[1] == pytest.approx(20, abs=3)
+    assert max(pt[1] for pt in bottom_view["points_px"]) >= 310
+
+
+def test_redraw_suppresses_extension_lines_and_dangling_arc_ticks():
+    cv2 = pytest.importorskip("cv2")
+    np = pytest.importorskip("numpy")
+    from partbuilder.core.automatic_2d_redraw import redraw_model_views
+
+    image = np.full((280, 320, 3), 255, dtype=np.uint8)
+    # Shaded stepped body with two distinct shading regions
+    cv2.rectangle(image, (50, 40), (260, 220), (115, 115, 115), thickness=-1)
+    cv2.rectangle(image, (50, 120), (160, 175), (75, 75, 75), thickness=-1)
+    cv2.rectangle(image, (50, 40), (260, 220), (0, 0, 0), thickness=2)
+    # Real step lines (thick + separating faces)
+    cv2.line(image, (50, 120), (160, 120), (0, 0, 0), thickness=2)
+    cv2.line(image, (50, 175), (160, 175), (0, 0, 0), thickness=2)
+    cv2.line(image, (160, 120), (160, 175), (0, 0, 0), thickness=2)
+    # Thin 1px extension line continuing outside bottom wall & overshooting above y=120
+    cv2.line(image, (160, 75), (160, 120), (0, 0, 0), thickness=1)
+    cv2.line(image, (160, 220), (160, 255), (0, 0, 0), thickness=1)
+    # Thin 1px diagonal extension line crossing uniform face and continuing into whitespace
+    cv2.line(image, (190, 95), (295, 150), (0, 0, 0), thickness=1)
+    # Short dangling 1px tick inside uniform face
+    cv2.line(image, (215, 220), (205, 196), (0, 0, 0), thickness=1)
+
+    predictions = [
+        {"class": "orthographic", "score": 0.99, "box_xyxy": [30, 25, 305, 265]},
+    ]
+
+    result = redraw_model_views(image, predictions)
+
+    assert result["view_count"] == 1
+    segments = result["views"][0]["segments_px"]
+    # Real horizontal step lines must remain
+    assert any(
+        abs((seg[0][1] + seg[1][1]) / 2 - 120) <= 3
+        and max(seg[0][0], seg[1][0]) >= 155
+        for seg in segments
+    )
+    # Vertical step segment at x=160 must NOT overshoot up to y=75
+    vert_steps = [
+        seg for seg in segments
+        if abs((seg[0][0] + seg[1][0]) / 2 - 160) <= 3
+        and abs(seg[1][1] - seg[0][1]) >= 25
+    ]
+    assert len(vert_steps) == 1
+    assert min(vert_steps[0][0][1], vert_steps[0][1][1]) >= 115
+    # Diagonal extension line and dangling tick must be suppressed
+    assert not any(
+        abs(seg[0][1] - seg[1][1]) >= 10 and abs(seg[0][0] - seg[1][0]) >= 8
+        for seg in segments
+    )
