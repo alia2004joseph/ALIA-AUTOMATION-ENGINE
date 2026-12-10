@@ -207,7 +207,8 @@ def test_redraw_recovers_bright_hole_with_crosshair_and_leader_and_deduplicates_
     # Crosshair, hole extension lines, and diagonal leader must be suppressed
     assert len(view["segments_px"]) == 1
 
-    # Origin triad ear at (34, 34) should be pruned from the main rectangle corner
+    # Origin triad ear at (34, 34) should collapse to an exact sharp 4-corner rectangle
+    assert len(view["points_px"]) == 4
     assert min(pt[0] for pt in view["points_px"]) >= 38
     assert min(pt[1] for pt in view["points_px"]) >= 38
 

@@ -143,6 +143,7 @@ def redraw_model_views(
                 min_dimension,
             )
         local_points = _snap_axis_aligned_polygon(local_points)
+        local_points = _square_tiny_axis_corner_bevels(local_points, min_dimension)
         if len(local_points) < 3:
             continue
 
@@ -378,6 +379,73 @@ def _snap_axis_aligned_polygon(
                 changed = True
                 break
     return deduped
+
+
+def _square_tiny_axis_corner_bevels(
+    points: list[list[int]],
+    min_dimension: int,
+) -> list[list[int]]:
+    """Replace tiny corner bevels between long H/V walls with sharp 90-degree corners."""
+    if len(points) < 4:
+        return points
+
+    max_bevel = min(9.0, max(6.0, float(min_dimension) * 0.04))
+    min_wall_len = 18.0
+    cleaned = [list(pt) for pt in points]
+
+    def _edge_axis(a: list[int], b: list[int]) -> str | None:
+        dx = b[0] - a[0]
+        dy = b[1] - a[1]
+        if dy == 0 and abs(dx) >= min_wall_len:
+            return "H"
+        if dx == 0 and abs(dy) >= min_wall_len:
+            return "V"
+        return None
+
+    changed = True
+    while changed and len(cleaned) >= 4:
+        changed = False
+        n = len(cleaned)
+        for index in range(n):
+            for span in (1, 2):
+                if n - span < 3:
+                    continue
+                p_prev = cleaned[(index - 1) % n]
+                p_start = cleaned[index]
+                p_end = cleaned[(index + span) % n]
+                p_next = cleaned[(index + span + 1) % n]
+
+                axis_before = _edge_axis(p_prev, p_start)
+                axis_after = _edge_axis(p_end, p_next)
+                if axis_before is None or axis_after is None or axis_before == axis_after:
+                    continue
+
+                if abs(p_end[0] - p_start[0]) > max_bevel or abs(p_end[1] - p_start[1]) > max_bevel:
+                    continue
+
+                if axis_before == "H":
+                    corner = [p_end[0], p_start[1]]
+                else:
+                    corner = [p_start[0], p_end[1]]
+
+                # Replace p_start .. p_end (span + 1 vertices) with the exact 90-degree intersection
+                replace_indices = {(index + offset) % n for offset in range(span + 1)}
+                rebuilt: list[list[int]] = []
+                inserted = False
+                for idx, pt in enumerate(cleaned):
+                    if idx in replace_indices:
+                        if not inserted:
+                            rebuilt.append(corner)
+                            inserted = True
+                    else:
+                        rebuilt.append(pt)
+                cleaned = rebuilt
+                changed = True
+                break
+            if changed:
+                break
+
+    return cleaned
 
 
 def _extract_internal_segments(
