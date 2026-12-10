@@ -1,0 +1,164 @@
+import pytest
+
+
+def test_automatic_redraw_traces_2d_views_and_omits_isometric():
+    cv2 = pytest.importorskip("cv2")
+    np = pytest.importorskip("numpy")
+    from partbuilder.core.automatic_2d_redraw import redraw_model_views
+
+    image = np.full((240, 340, 3), 255, dtype=np.uint8)
+    cv2.rectangle(image, (35, 125), (125, 195), (70, 70, 70), thickness=-1)
+    cv2.line(image, (80, 140), (80, 180), (0, 0, 0), thickness=2)
+    cv2.line(image, (25, 210), (135, 210), (0, 0, 0), thickness=2)
+    cv2.rectangle(image, (190, 25), (290, 115), (90, 90, 90), thickness=-1)
+    predictions = [
+        {"class": "orthographic", "score": 0.98, "box_xyxy": [25, 115, 135, 225]},
+        {"class": "orthographic", "score": 0.91, "box_xyxy": [45, 135, 100, 180]},
+        {"class": "isometric", "score": 0.99, "box_xyxy": [180, 15, 300, 125]},
+    ]
+
+    result = redraw_model_views(image, predictions)
+
+    assert result["status"] == "ok"
+    assert result["coordinate_system"] == {
+        "unit": "pixels",
+        "origin": "source image top-left",
+    }
+    assert result["view_count"] == 1
+    assert len(result["views"][0]["points_px"]) == 4
+    assert result["views"][0]["trace_method"] == "shaded_surface"
+    segments = result["views"][0]["segments_px"]
+    assert any(
+        abs((segment[0][0] + segment[1][0]) / 2 - 80) <= 3
+        and min(segment[0][1], segment[1][1]) >= 138
+        and max(segment[0][1], segment[1][1]) <= 182
+        for segment in segments
+    )
+    assert all(
+        not (
+            min(segment[0][1], segment[1][1]) <= 212
+            and max(segment[0][1], segment[1][1]) >= 208
+        )
+        for segment in segments
+    )
+    assert min(point[0] for point in result["views"][0]["points_px"]) >= 35
+    assert max(point[0] for point in result["views"][0]["points_px"]) <= 125
+
+
+def test_automatic_redraw_falls_back_to_otsu_for_unfilled_line_drawing():
+    cv2 = pytest.importorskip("cv2")
+    np = pytest.importorskip("numpy")
+    from partbuilder.core.automatic_2d_redraw import redraw_model_views
+
+    image = np.full((180, 220, 3), 255, dtype=np.uint8)
+    cv2.rectangle(image, (35, 40), (155, 140), (0, 0, 0), thickness=3)
+    predictions = [
+        {"class": "orthographic", "score": 0.97, "box_xyxy": [25, 30, 165, 150]},
+    ]
+
+    result = redraw_model_views(image, predictions)
+
+    assert result["view_count"] == 1
+    assert result["views"][0]["trace_method"] == "otsu"
+    points = result["views"][0]["points_px"]
+    assert 4 <= len(points) <= 8
+    assert min(point[0] for point in points) == pytest.approx(33, abs=2)
+    assert max(point[0] for point in points) == pytest.approx(157, abs=2)
+
+
+def test_automatic_redraw_masks_dimension_line_around_numeric_ocr_word():
+    cv2 = pytest.importorskip("cv2")
+    np = pytest.importorskip("numpy")
+    from partbuilder.core.automatic_2d_redraw import redraw_model_views
+
+    image = np.full((220, 260, 3), 255, dtype=np.uint8)
+    cv2.rectangle(image, (40, 40), (220, 180), (70, 70, 70), thickness=-1)
+    cv2.line(image, (80, 60), (80, 155), (0, 0, 0), thickness=2)
+    cv2.line(image, (125, 110), (205, 110), (0, 0, 0), thickness=2)
+    predictions = [
+        {"class": "orthographic", "score": 0.97, "box_xyxy": [30, 30, 230, 190]},
+    ]
+    ocr_words = [{
+        "text": "8.00",
+        "bbox_px": {"x0": 148, "top": 100, "x1": 164, "bottom": 118},
+    }]
+
+    result = redraw_model_views(image, predictions, ocr_words=ocr_words)
+
+    segments = result["views"][0]["segments_px"]
+    assert any(
+        abs((segment[0][0] + segment[1][0]) / 2 - 80) <= 3
+        and min(segment[0][1], segment[1][1]) <= 70
+        and max(segment[0][1], segment[1][1]) >= 145
+        for segment in segments
+    )
+    assert not any(
+        abs((segment[0][1] + segment[1][1]) / 2 - 110) <= 3
+        and max(segment[0][0], segment[1][0]) - min(segment[0][0], segment[1][0]) >= 20
+        for segment in segments
+    )
+
+
+def test_redraw_detects_circles_and_preserves_relative_view_positions():
+    cv2 = pytest.importorskip("cv2")
+    np = pytest.importorskip("numpy")
+    from partbuilder.core.automatic_2d_redraw import redraw_model_views
+
+    image = np.full((240, 380, 3), 255, dtype=np.uint8)
+    cv2.rectangle(image, (30, 60), (130, 180), (70, 70, 70), thickness=-1)
+    cv2.circle(image, (80, 120), 22, (0, 0, 0), thickness=2)
+    cv2.line(image, (50, 120), (110, 120), (0, 0, 0), thickness=2)
+    cv2.line(image, (80, 90), (80, 150), (0, 0, 0), thickness=2)
+    cv2.rectangle(image, (240, 30), (340, 150), (70, 70, 70), thickness=-1)
+    cv2.circle(image, (290, 90), 18, (0, 0, 0), thickness=2)
+    predictions = [
+        {"class": "orthographic", "score": 0.98, "box_xyxy": [20, 50, 140, 190]},
+        {"class": "orthographic", "score": 0.97, "box_xyxy": [230, 20, 350, 160]},
+        {"class": "isometric", "score": 0.99, "box_xyxy": [150, 180, 220, 235]},
+    ]
+
+    result = redraw_model_views(image, predictions)
+
+    assert result["view_count"] == 2
+    assert [len(view["circles_px"]) for view in result["views"]] == [1, 1]
+    assert result["views"][0]["circles_px"][0]["center_px"] == pytest.approx(
+        [290, 90], abs=3
+    )
+    assert result["views"][1]["circles_px"][0]["center_px"] == pytest.approx(
+        [80, 120], abs=3
+    )
+    first_circle = result["views"][1]["circles_px"][0]
+    for segment in result["views"][1]["segments_px"]:
+        (x0, y0), (x1, y1) = segment
+        dx = x1 - x0
+        dy = y1 - y0
+        length_squared = dx * dx + dy * dy
+        projection = max(
+            0.0,
+            min(
+                1.0,
+                (
+                    (first_circle["center_px"][0] - x0) * dx
+                    + (first_circle["center_px"][1] - y0) * dy
+                )
+                / length_squared,
+            ),
+        )
+        closest = (x0 + projection * dx, y0 + projection * dy)
+        distance = (
+            (first_circle["center_px"][0] - closest[0]) ** 2
+            + (first_circle["center_px"][1] - closest[1]) ** 2
+        ) ** 0.5
+        assert distance > max(2.0, first_circle["radius_px"] * 0.08)
+    assert (
+        result["views"][0]["bbox_px"]["x"]
+        - result["views"][1]["bbox_px"]["x"]
+        == 210
+    )
+
+    sheet = result["sketch_sheet_rgb"]
+    dark_columns = np.flatnonzero(np.any(np.any(sheet < 100, axis=2), axis=0))
+    left_group = dark_columns[dark_columns < 180]
+    right_group = dark_columns[dark_columns > 180]
+    assert left_group.size and right_group.size
+    assert right_group.min() - left_group.min() == 210

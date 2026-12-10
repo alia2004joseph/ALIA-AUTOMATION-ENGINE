@@ -296,6 +296,16 @@ def parse_blueprint_vectors(file_path: str, log=None) -> list:
                     start, end = entity.dxf.start, entity.dxf.end
                     segments.append(((start.x * scale, start.y * scale),
                                      (end.x * scale, end.y * scale)))
+                elif kind == "CIRCLE":
+                    center = entity.dxf.center
+                    diameter = float(entity.dxf.radius) * 2.0 * scale
+                    if diameter > 0:
+                        shapes.append({
+                            "type": "circle",
+                            "cx": float(center.x) * scale,
+                            "cy": float(center.y) * scale,
+                            "diameter": diameter,
+                        })
                 elif kind == "LWPOLYLINE" and entity.closed:
                     points = [(point[0] * scale, point[1] * scale) for point in entity.get_points()]
                     shapes.extend(_shape_from_closed_points(points))

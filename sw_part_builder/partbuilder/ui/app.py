@@ -290,8 +290,6 @@ class App(ctk.CTk):
 
         pdf_path = Path(file_path)
         output_dir = Path(tempfile.mkdtemp(prefix="part-builder-drawing-analysis-"))
-        report_path = output_dir / "report.json"
-        interpretation_path = output_dir / "drawing-interpretation.json"
         self.btn_pdf_analysis.configure(state="disabled")
         self.safe_log_to_sw_panel(
             f"[DRAWING ANALYSIS] Processing {pdf_path.name}; model output will be archived centrally."
@@ -299,54 +297,9 @@ class App(ctk.CTk):
 
         def worker():
             try:
-                from ..core.drawing_interpreter import interpret_drawing
-                from ..core.drawing_sources import inspect_drawing_source
+                from ..services.drawing_analysis import analyze_drawing_source
 
-                output_dir.mkdir(parents=True, exist_ok=True)
-                report = inspect_drawing_source(
-                    pdf_path,
-                    dpi=300,
-                    output_dir=output_dir,
-                    run_ocr=True,
-                )
-                interpretation = interpret_drawing(report)
-                checkpoint = (
-                    Path(__file__).resolve().parents[2]
-                    / "data"
-                    / "training"
-                    / "view_detection"
-                    / "models"
-                    / "view_detector.pt"
-                )
-                if checkpoint.is_file():
-                    from ..core.view_detector import evaluate_report
-
-                    report["view_detector_evaluation"] = evaluate_report(
-                        report,
-                        checkpoint,
-                        Path(__file__).resolve().parents[2]
-                        / "data"
-                        / "training"
-                        / "view_detection"
-                        / "images"
-                        / "model-predictions",
-                        output_prefix=pdf_path.stem,
-                    )
-                else:
-                    report["view_detector_evaluation"] = {
-                        "status": "checkpoint_missing",
-                        "checkpoint": str(checkpoint),
-                        "prediction_count": 0,
-                        "pages": [],
-                    }
-                report_path.write_text(
-                    json.dumps(report, indent=2, ensure_ascii=False) + "\n",
-                    encoding="utf-8",
-                )
-                interpretation_path.write_text(
-                    json.dumps(interpretation, indent=2, ensure_ascii=False) + "\n",
-                    encoding="utf-8",
-                )
+                report, interpretation = analyze_drawing_source(pdf_path, output_dir)
             except Exception as exc:
                 self.after(
                     0,
@@ -385,7 +338,150 @@ class App(ctk.CTk):
             f"model prediction(s) archived centrally. "
             f"Temporary analysis files will be removed when the preview closes."
         )
-        self._show_pdf_analysis(pdf_path, output_dir, report, interpretation)
+        self._show_reconstructed_sketch_page(
+            pdf_path,
+            output_dir,
+            report,
+            interpretation,
+        )
+
+    def _show_reconstructed_sketch_page(
+        self,
+        pdf_path,
+        output_dir,
+        report,
+        interpretation,
+    ):
+        window = ctk.CTkToplevel(self)
+
+        def close_sketch_page():
+            window.destroy()
+            shutil.rmtree(output_dir, ignore_errors=True)
+
+        window.protocol("WM_DELETE_WINDOW", close_sketch_page)
+        window.title(f"Reconstructed 2D sketches: {pdf_path.name}")
+        window.geometry("1240x900")
+        window.minsize(900, 640)
+        window.grid_columnconfigure(0, weight=1)
+        window.grid_rowconfigure(2, weight=1)
+
+        ctk.CTkLabel(
+            window,
+            text=f"Reconstructed 2D sketches: {pdf_path.name}",
+            font=ctk.CTkFont(size=16, weight="bold"),
+        ).grid(row=0, column=0, sticky="w", padx=12, pady=(12, 4))
+        ctk.CTkLabel(
+            window,
+            text=(
+                "Only model-detected 2D views are reconstructed; isometric views "
+                "are excluded. OCR dimensions are listed separately as "
+                "unverified values and are not drawn as sketch geometry. "
+                "Sketch coordinates are currently in source-image pixels."
+            ),
+            wraplength=1180,
+            justify="left",
+        ).grid(row=1, column=0, sticky="ew", padx=12, pady=6)
+
+        page_values = [f"Page {page['page_number']}" for page in report["pages"]]
+        selected_page = ctk.StringVar(value=page_values[0])
+        controls = ctk.CTkFrame(window, fg_color="transparent")
+        controls.grid(row=2, column=0, sticky="nsew", padx=12, pady=6)
+        controls.grid_columnconfigure(0, weight=1)
+        controls.grid_rowconfigure(1, weight=1)
+        if len(page_values) > 1:
+            ctk.CTkOptionMenu(
+                controls,
+                values=page_values,
+                variable=selected_page,
+                command=lambda _value: show_page(),
+            ).grid(row=0, column=0, sticky="e", padx=8, pady=(0, 6))
+        else:
+            ctk.CTkLabel(
+                controls,
+                text=page_values[0],
+                text_color="#9A9A9A",
+            ).grid(row=0, column=0, sticky="e", padx=8, pady=(0, 6))
+
+        sketch_frame = ctk.CTkFrame(controls)
+        sketch_frame.grid(row=1, column=0, sticky="nsew")
+        sketch_frame.grid_columnconfigure(0, weight=1)
+        sketch_frame.grid_rowconfigure(0, weight=1)
+        sketch_label = ctk.CTkLabel(sketch_frame, text="Loading reconstructed sketches...")
+        sketch_label.grid(row=0, column=0, sticky="nsew", padx=8, pady=8)
+        dimensions_box = ctk.CTkTextbox(controls, height=150, wrap="word")
+        dimensions_box.grid(row=2, column=0, sticky="ew", pady=(8, 0))
+        source_image = [None]
+
+        def resize_sketch_sheet(_event=None):
+            if source_image[0] is None:
+                return
+            available_width = max(120, sketch_frame.winfo_width() - 24)
+            available_height = max(120, sketch_frame.winfo_height() - 24)
+            preview = source_image[0].copy()
+            preview.thumbnail((available_width, available_height))
+            window.sketch_sheet_image = ctk.CTkImage(
+                light_image=preview,
+                dark_image=preview,
+                size=preview.size,
+            )
+            sketch_label.configure(image=window.sketch_sheet_image, text="")
+
+        sketch_frame.bind("<Configure>", resize_sketch_sheet)
+
+        def show_page():
+            page_number = int(selected_page.get().split()[-1])
+            report_page = report["pages"][page_number - 1]
+            redraw = report_page.get("raster_analysis", {}).get("automatic_2d_redraw", {})
+            sketch_path = redraw.get("sketch_sheet_png")
+            if sketch_path and Path(sketch_path).is_file():
+                from PIL import Image
+
+                with Image.open(sketch_path) as source:
+                    source_image[0] = source.convert("RGB")
+                resize_sketch_sheet()
+                window.after_idle(resize_sketch_sheet)
+            else:
+                source_image[0] = None
+                window.sketch_sheet_image = None
+                sketch_label.configure(
+                    image=None,
+                    text=(
+                        "No reconstructed 2D sketches were produced for this page. "
+                        f"Status: {redraw.get('status', 'view detector unavailable')}"
+                    ),
+                )
+
+            interpretation_page = next(
+                (
+                    page for page in interpretation.get("pages", [])
+                    if page.get("page_number") == page_number
+                ),
+                {},
+            )
+            dimension_lines = ["OCR dimension candidates (not sketch geometry):"]
+            for dimension in interpretation_page.get("dimensions", []):
+                raw_text = dimension.get("raw_text") or dimension.get("nominal_value", "")
+                nominal = dimension.get("nominal_value", "")
+                unit = dimension.get("unit") or "unit not detected"
+                dimension_lines.append(
+                    f"{raw_text}: {nominal} {unit}; "
+                    f"{dimension.get('confidence_status', 'unknown confidence')}; "
+                    f"{dimension.get('association_status', 'unassigned')}"
+                )
+            if len(dimension_lines) == 1:
+                dimension_lines.append("No dimension candidates were recognized.")
+            dimensions_box.configure(state="normal")
+            dimensions_box.delete("1.0", "end")
+            dimensions_box.insert("1.0", "\n".join(dimension_lines))
+            dimensions_box.configure(state="disabled")
+
+        show_page()
+        ctk.CTkButton(
+            window,
+            text="Close",
+            command=close_sketch_page,
+            width=100,
+        ).grid(row=3, column=0, sticky="e", padx=12, pady=10)
 
     def _show_pdf_analysis(self, pdf_path, output_dir, report, interpretation):
         window = ctk.CTkToplevel(self)
@@ -395,9 +491,10 @@ class App(ctk.CTk):
 
         window.protocol("WM_DELETE_WINDOW", close_analysis_window)
         window.title(f"Drawing analysis: {pdf_path.name}")
-        window.geometry("1120x820")
-        window.minsize(720, 560)
+        window.geometry("1420x900")
+        window.minsize(1080, 700)
         window.grid_columnconfigure(0, weight=1)
+        window.grid_columnconfigure(1, weight=1)
         window.grid_rowconfigure(2, weight=1)
 
         ctk.CTkLabel(
@@ -440,7 +537,7 @@ class App(ctk.CTk):
         current_image_path: list[Path | None] = [None]
 
         controls = ctk.CTkFrame(window, fg_color="transparent")
-        controls.grid(row=1, column=0, sticky="ew", padx=12, pady=4)
+        controls.grid(row=1, column=0, columnspan=2, sticky="ew", padx=12, pady=4)
         controls.grid_columnconfigure(1, weight=1)
         image_mode = ctk.CTkSegmentedButton(
             controls,
@@ -507,46 +604,56 @@ class App(ctk.CTk):
             ),
         )
         review_button.grid(row=0, column=3, sticky="e", padx=(8, 0))
-        raster_views = [
-            view
-            for page in report["pages"]
-            for view in page.get("raster_analysis", {}).get("view_regions", [])
-            if view.get("classification") == "orthographic"
-        ]
-        reconstruct_button = ctk.CTkButton(
-            controls,
-            text="Reconstruct 2D sketch...",
-            width=175,
-            command=lambda: self._show_sketch_reconstruction(
-                window,
-                report["pages"][int(selected_page.get().split()[-1]) - 1],
-                next(
-                    (
-                        page for page in interpretation.get("pages", [])
-                        if page.get("page_number")
-                        == int(selected_page.get().split()[-1])
-                    ),
-                    None,
-                ),
-            ),
-            state="normal" if raster_views else "disabled",
-        )
-        reconstruct_button.grid(row=0, column=4, sticky="e", padx=(8, 0))
-
         image_frame = ctk.CTkFrame(window)
-        image_frame.grid(row=2, column=0, sticky="nsew", padx=12, pady=8)
+        image_frame.grid(row=2, column=0, sticky="nsew", padx=(12, 6), pady=8)
         image_frame.grid_columnconfigure(0, weight=1)
-        image_frame.grid_rowconfigure(0, weight=1)
+        image_frame.grid_rowconfigure(1, weight=1)
+        ctk.CTkLabel(
+            image_frame,
+            text="PDF analysis source",
+            font=ctk.CTkFont(size=14, weight="bold"),
+        ).grid(row=0, column=0, sticky="w", padx=8, pady=8)
         image_label = ctk.CTkLabel(image_frame, text="Loading PNG preview...")
-        image_label.grid(row=0, column=0, sticky="nsew", padx=6, pady=6)
+        image_label.grid(row=1, column=0, sticky="nsew", padx=6, pady=6)
         source_preview = [None]
+
+        redraw_frame = ctk.CTkFrame(window)
+        redraw_frame.grid(row=2, column=1, sticky="nsew", padx=(6, 12), pady=8)
+        redraw_frame.grid_columnconfigure(0, weight=1)
+        redraw_frame.grid_rowconfigure(1, weight=1)
+        ctk.CTkLabel(
+            redraw_frame,
+            text="Automatic 2D redraw (isometric view excluded)",
+            font=ctk.CTkFont(size=14, weight="bold"),
+        ).grid(row=0, column=0, sticky="w", padx=8, pady=8)
+        redraw_label = ctk.CTkLabel(redraw_frame, text="Waiting for view detector...")
+        redraw_label.grid(row=1, column=0, sticky="nsew", padx=6, pady=6)
+        redraw_preview = [None]
+        redraw_status = ctk.CTkLabel(
+            redraw_frame,
+            text="",
+            anchor="w",
+            wraplength=660,
+        )
+        redraw_status.grid(row=2, column=0, sticky="ew", padx=8, pady=(0, 8))
+
+        dimension_frame = ctk.CTkFrame(window)
+        dimension_frame.grid(row=3, column=0, columnspan=2, sticky="ew", padx=12, pady=4)
+        dimension_frame.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(
+            dimension_frame,
+            text="OCR dimension candidates (unverified; view associations are tentative)",
+            font=ctk.CTkFont(size=13, weight="bold"),
+        ).grid(row=0, column=0, sticky="w", padx=8, pady=(8, 4))
+        dimension_box = ctk.CTkTextbox(dimension_frame, height=115, wrap="word")
+        dimension_box.grid(row=1, column=0, sticky="ew", padx=8, pady=(0, 8))
 
         def resize_preview(_event=None):
             source = source_preview[0]
             if source is None:
                 return
             available_width = max(100, image_frame.winfo_width() - 20)
-            available_height = max(100, image_frame.winfo_height() - 20)
+            available_height = max(100, image_frame.winfo_height() - 48)
             preview = source.copy()
             preview.thumbnail((available_width, available_height))
             window.preview_image = ctk.CTkImage(
@@ -557,13 +664,29 @@ class App(ctk.CTk):
             image_label.configure(image=window.preview_image, text="")
 
         image_frame.bind("<Configure>", resize_preview)
+        def resize_redraw_preview(_event=None):
+            source = redraw_preview[0]
+            if source is None:
+                return
+            available_width = max(100, redraw_frame.winfo_width() - 20)
+            available_height = max(100, redraw_frame.winfo_height() - 76)
+            preview = source.copy()
+            preview.thumbnail((available_width, available_height))
+            window.redraw_image = ctk.CTkImage(
+                light_image=preview,
+                dark_image=preview,
+                size=preview.size,
+            )
+            redraw_label.configure(image=window.redraw_image, text="")
+
+        redraw_frame.bind("<Configure>", resize_redraw_preview)
         output_label = ctk.CTkLabel(
             window,
             text="",
             text_color="#9A9A9A",
-            wraplength=1080,
+            wraplength=1380,
         )
-        output_label.grid(row=3, column=0, sticky="w", padx=12, pady=(0, 12))
+        output_label.grid(row=4, column=0, columnspan=2, sticky="w", padx=12, pady=(0, 12))
 
         def show_page():
             page_number = int(selected_page.get().split()[-1])
@@ -578,6 +701,11 @@ class App(ctk.CTk):
             )
             has_overlay = bool(overlay and Path(overlay).is_file())
             has_model_overlay = bool(model_overlay and Path(model_overlay).is_file())
+            automatic_redraw = raster.get("automatic_2d_redraw", {})
+            redraw_image_path = automatic_redraw.get("overlay_png")
+            has_automatic_redraw = bool(
+                redraw_image_path and Path(redraw_image_path).is_file()
+            )
             has_rendered = bool(rendered and (output_dir / rendered).is_file())
             has_preview = (
                 has_drawing_layout
@@ -615,29 +743,6 @@ class App(ctk.CTk):
             open_png_button.configure(
                 state="normal" if image_path is not None and image_path.is_file() else "disabled"
             )
-            reviewed_page = next(
-                (
-                    item for item in interpretation.get("pages", [])
-                    if item.get("page_number") == page_number
-                ),
-                {},
-            )
-            from ..core.sketch_reconstructor import (
-                orthographic_reconstruction_candidates,
-            )
-
-            has_orthographic_candidate = bool(
-                orthographic_reconstruction_candidates(raster, reviewed_page)
-            )
-            reconstruct_button.configure(
-                state=(
-                    "normal"
-                    if has_orthographic_candidate
-                    and drawing_layout
-                    and Path(drawing_layout).is_file()
-                    else "disabled"
-                )
-            )
             if image_path is not None and image_path.is_file():
                 from PIL import Image
 
@@ -658,8 +763,67 @@ class App(ctk.CTk):
                     ),
                 )
 
+            if has_automatic_redraw:
+                from PIL import Image
+
+                with Image.open(redraw_image_path) as source:
+                    redraw_preview[0] = source.convert("RGB")
+                resize_redraw_preview()
+                window.after_idle(resize_redraw_preview)
+                redraw_status.configure(
+                    text=(
+                        f"{automatic_redraw.get('view_count', 0)} model-selected "
+                        "2D view(s); isometric views excluded. "
+                        "Vector coordinates are still in pixels."
+                    )
+                )
+            else:
+                redraw_preview[0] = None
+                window.redraw_image = None
+                redraw_label.configure(image=None, text="No automatic redraw available.")
+                redraw_status.configure(
+                    text=automatic_redraw.get(
+                        "status", "The trained view detector is unavailable."
+                    )
+                )
+
+            interpreted_page = next(
+                (
+                    item for item in interpretation.get("pages", [])
+                    if item.get("page_number") == page_number
+                ),
+                {},
+            )
+            dimensions = interpreted_page.get("dimensions", [])
+            dimension_lines = []
+            for dimension in dimensions:
+                raw_text = dimension.get("raw_text") or dimension.get("nominal_value", "")
+                nominal = dimension.get("nominal_value", "")
+                unit = dimension.get("unit") or "unit not detected"
+                association = dimension.get("candidate_view_id")
+                association_status = dimension.get("association_status", "unassigned")
+                view_note = f"{association_status}: {association}" if association else association_status
+                dimension_lines.append(
+                    f"{raw_text} -> {nominal} {unit} | "
+                    f"{dimension.get('dimension_type', 'unknown type')} | "
+                    f"{view_note} | "
+                    f"{dimension.get('recognition_method', 'unknown source')}"
+                )
+            dimension_box.configure(state="normal")
+            dimension_box.delete("1.0", "end")
+            dimension_box.insert(
+                "1.0",
+                "\n".join(dimension_lines)
+                if dimension_lines
+                else "No OCR dimension candidates were detected on this page.",
+            )
+            dimension_box.configure(state="disabled")
+
             output_label.configure(
-                text=f"PNG: {image_path}" if image_path is not None else f"Output folder: {output_dir}"
+                text=(
+                    f"Source PNG: {image_path or output_dir} | "
+                    f"Automatic redraw: {redraw_image_path or 'unavailable'}"
+                )
             )
 
         show_page()
@@ -717,24 +881,26 @@ class App(ctk.CTk):
         window = ctk.CTkToplevel(parent)
         source_confirmed = BooleanVar(master=window, value=False)
         window.title("Reconstruct a reviewed 2D sketch")
-        window.geometry("900x760")
-        window.minsize(720, 580)
+        window.geometry("1240x820")
+        window.minsize(940, 640)
         window.grid_columnconfigure(0, weight=1)
+        window.grid_columnconfigure(1, weight=1)
         window.grid_rowconfigure(2, weight=1)
         ctk.CTkLabel(
             window,
             text=(
-                "This first version traces only one clean outer profile from a "
-                "candidate orthographic raster view. It does not read drawing "
-                "dimensions. Enter a width you have verified from the drawing; "
-                "holes, multiple outlines, and uncertain contours are rejected."
+                "Compare the analyzed drawing and OCR dimension candidates with "
+                "the redrawn profile. OCR values and view associations are "
+                "unverified; enter a width you have confirmed from the drawing. "
+                "This preview traces one outer profile and does not infer holes "
+                "or multiple outlines."
             ),
-            wraplength=860,
+            wraplength=1180,
             justify="left",
-        ).grid(row=0, column=0, sticky="ew", padx=12, pady=10)
+        ).grid(row=0, column=0, columnspan=2, sticky="ew", padx=12, pady=10)
 
         controls = ctk.CTkFrame(window)
-        controls.grid(row=1, column=0, sticky="ew", padx=12, pady=6)
+        controls.grid(row=1, column=0, columnspan=2, sticky="ew", padx=12, pady=6)
         controls.grid_columnconfigure(1, weight=1)
         ctk.CTkLabel(controls, text="Source view").grid(
             row=0, column=0, sticky="w", padx=8, pady=8
@@ -763,16 +929,27 @@ class App(ctk.CTk):
             command=lambda: reset_preview(),
         ).grid(row=2, column=0, columnspan=3, sticky="w", padx=8, pady=8)
 
+        source_frame = ctk.CTkFrame(window)
+        source_frame.grid(row=2, column=0, sticky="nsew", padx=(12, 6), pady=6)
+        source_frame.grid_columnconfigure(0, weight=1)
+        source_frame.grid_rowconfigure(1, weight=1)
+        ctk.CTkLabel(
+            source_frame,
+            text="PDF analysis source and OCR dimension candidates",
+            font=ctk.CTkFont(size=14, weight="bold"),
+        ).grid(row=0, column=0, sticky="w", padx=8, pady=8)
+        source_label = ctk.CTkLabel(source_frame, text="Loading source image...")
+        source_label.grid(row=1, column=0, sticky="nsew", padx=8, pady=(0, 6))
+        dimension_box = ctk.CTkTextbox(source_frame, height=170, wrap="word")
+        dimension_box.grid(row=2, column=0, sticky="ew", padx=8, pady=(0, 8))
+
         preview_frame = ctk.CTkFrame(window)
-        preview_frame.grid(row=2, column=0, sticky="nsew", padx=12, pady=6)
+        preview_frame.grid(row=2, column=1, sticky="nsew", padx=(6, 12), pady=6)
         preview_frame.grid_columnconfigure(0, weight=1)
         preview_frame.grid_rowconfigure(0, weight=1)
         preview_label = ctk.CTkLabel(
             preview_frame,
-            text=(
-                "Choose a view and enter its verified overall width, then preview "
-                "the detected outer contour."
-            ),
+            text="Choose a view and verified width to preview the redrawn profile.",
             wraplength=820,
         )
         preview_label.grid(row=0, column=0, sticky="nsew", padx=8, pady=8)
@@ -780,9 +957,54 @@ class App(ctk.CTk):
             window,
             text="No sketch has been added to the part.",
             anchor="w",
-            wraplength=860,
+            wraplength=1180,
         )
-        status_label.grid(row=3, column=0, sticky="ew", padx=12, pady=6)
+        status_label.grid(row=3, column=0, columnspan=2, sticky="ew", padx=12, pady=6)
+
+        def resize_source_preview(_event=None):
+            available_width = max(120, source_frame.winfo_width() - 24)
+            available_height = max(120, source_frame.winfo_height() - 230)
+            preview = Image.fromarray(source_image)
+            preview.thumbnail((available_width, available_height))
+            window.source_image_preview = ctk.CTkImage(
+                light_image=preview,
+                dark_image=preview,
+                size=preview.size,
+            )
+            source_label.configure(image=window.source_image_preview, text="")
+
+        source_frame.bind("<Configure>", resize_source_preview)
+
+        def update_dimension_candidates():
+            view_id = choices[selected_view.get()]
+            dimension_candidates = (interpretation_page or {}).get("dimensions", [])
+            lines = ["OCR dimension candidates (unverified):"]
+            matching_dimensions = []
+            for dimension in dimension_candidates:
+                associated_views = set(dimension.get("candidate_view_ids", []))
+                if dimension.get("candidate_view_id"):
+                    associated_views.add(dimension["candidate_view_id"])
+                if associated_views and view_id not in associated_views:
+                    continue
+                matching_dimensions.append(dimension)
+
+            if not matching_dimensions:
+                lines.append("No dimension candidates are associated with this view.")
+            for dimension in matching_dimensions:
+                raw_text = dimension.get("raw_text") or dimension.get("nominal_value", "")
+                nominal = dimension.get("nominal_value", "")
+                unit = dimension.get("unit") or "unit not detected"
+                lines.append(
+                    f"{raw_text}: {nominal} {unit}; "
+                    f"{dimension.get('dimension_type', 'unknown type')}; "
+                    f"{dimension.get('association_status', 'unassigned')}; "
+                    f"{dimension.get('confidence_status', 'unknown confidence')}"
+                )
+
+            dimension_box.configure(state="normal")
+            dimension_box.delete("1.0", "end")
+            dimension_box.insert("1.0", "\n".join(lines))
+            dimension_box.configure(state="disabled")
 
         def preview_profile():
             from ..core.sketch_reconstructor import (
@@ -859,8 +1081,13 @@ class App(ctk.CTk):
             )
             window.profile_preview = None
 
-        selected_view_option.configure(command=reset_preview)
+        def on_view_change(_value=None):
+            reset_preview()
+            update_dimension_candidates()
+
+        selected_view_option.configure(command=on_view_change)
         known_width.trace_add("write", reset_preview)
+        update_dimension_candidates()
 
         def add_sketch():
             result = reconstruction[0]
@@ -902,7 +1129,7 @@ class App(ctk.CTk):
             close_button.configure(text="Close")
 
         footer = ctk.CTkFrame(window, fg_color="transparent")
-        footer.grid(row=4, column=0, sticky="e", padx=12, pady=10)
+        footer.grid(row=4, column=0, columnspan=2, sticky="e", padx=12, pady=10)
         add_button = ctk.CTkButton(
             footer,
             text="Add reviewed sketch to Part",
@@ -1647,50 +1874,24 @@ class App(ctk.CTk):
             self.safe_log_to_sw_panel(f"FAILED to start SolidWorks worker: {exc}")
 
     def _threaded_build_worker(self, part_data):
-        """Build the snapshotted part in a worker thread with initialized COM."""
+        """Run the SolidWorks service in a worker and report completion to Tk."""
         started = time.perf_counter()
         try:
-            from ..core.validate import segment_and_flatten_blueprint
-
             if len(part_data) == 3:
                 part, expected, raster_source = part_data
             else:
                 part, expected = part_data
                 raster_source = None
 
-            if raster_source:
-                blueprint_report = segment_and_flatten_blueprint(raster_source)
-                if blueprint_report["status"] != "ok":
-                    self.safe_log_to_sw_panel(
-                        f"⚠️ Validation Warning: {blueprint_report['note']}"
-                    )
-                    return
-                self.safe_log_to_sw_panel(
-                    "[ALIA ENGINE]: Pre-flight Input Diagnosis Checked. "
-                    f"Snapped {len(blueprint_report['features'])} lines to "
-                    "90-degree orthogonal constraints."
-                )
-            else:
-                self.safe_log_to_sw_panel(
-                    "[ALIA ENGINE]: No raster blueprint source is attached; "
-                    "using the validated feature tree."
-                )
+            from ..services.solidworks_build import build_part_in_solidworks
 
-            from ..backends import solidworks
-            with solidworks.com_thread():
-                builder = solidworks.SolidWorksBuilder(log=self.safe_log_to_sw_panel)
-                self.safe_log_to_sw_panel(
-                    "[COM CONNECT]: Starting SolidWorks connection and feature build..."
-                )
-                builder.connect()
-                builder.app.UserControlBackground = True
-                builder.call(
-                    "SetUserPreferenceToggle(192)",
-                    builder.app.SetUserPreferenceToggle,
-                    192,
-                    True,
-                )
-                report = builder.build(part, expected)
+            report = build_part_in_solidworks(
+                part,
+                expected,
+                raster_source=raster_source,
+                log=self.safe_log_to_sw_panel,
+            )
+            if report is not None:
                 self.safe_log_to_sw_panel(report.summary())
         except Exception as exc:
             self.safe_log_to_sw_panel(f"FAILED: {exc}")

@@ -9,6 +9,97 @@ from typing import Any
 CLASS_NAMES = ("__background__", "orthographic", "section", "detail", "isometric")
 
 
+def non_isometric_view_regions(
+    predictions: list[dict[str, Any]],
+    *,
+    score_threshold: float = 0.50,
+    containment_threshold: float = 0.90,
+    isometric_regions: list[dict[str, Any]] | None = None,
+) -> list[dict[str, Any]]:
+    """Return top-level 2D model-view predictions, excluding isometric views."""
+    included_classes = {"orthographic", "section", "detail"}
+    candidates = [
+        prediction
+        for prediction in predictions
+        if prediction.get("class") in included_classes
+        and float(prediction.get("score", 0.0)) >= score_threshold
+    ]
+    candidates.sort(
+        key=lambda prediction: (
+            -(
+                max(0.0, prediction["box_xyxy"][2] - prediction["box_xyxy"][0])
+                * max(0.0, prediction["box_xyxy"][3] - prediction["box_xyxy"][1])
+            ),
+            -float(prediction.get("score", 0.0)),
+        )
+    )
+
+    regions = []
+    accepted_boxes = []
+    isometric_boxes = [
+        region["bbox_px"]
+        for region in isometric_regions or []
+        if region.get("classification") == "isometric_reference"
+        and isinstance(region.get("bbox_px"), dict)
+    ]
+    for prediction in candidates:
+        left, top, right, bottom = map(float, prediction["box_xyxy"])
+        width = max(0.0, right - left)
+        height = max(0.0, bottom - top)
+        area = width * height
+        if area <= 0:
+            continue
+
+        overlaps_isometric = False
+        for box in isometric_boxes:
+            iso_left = float(box["x"])
+            iso_top = float(box["y"])
+            iso_right = iso_left + float(box["width"])
+            iso_bottom = iso_top + float(box["height"])
+            intersection_width = max(0.0, min(right, iso_right) - max(left, iso_left))
+            intersection_height = max(0.0, min(bottom, iso_bottom) - max(top, iso_top))
+            intersection = intersection_width * intersection_height
+            union = area + float(box["width"]) * float(box["height"]) - intersection
+            if union > 0 and intersection / union >= 0.30:
+                overlaps_isometric = True
+                break
+        if overlaps_isometric:
+            continue
+
+        contained = False
+        for accepted_left, accepted_top, accepted_right, accepted_bottom in accepted_boxes:
+            intersection_width = max(
+                0.0, min(right, accepted_right) - max(left, accepted_left)
+            )
+            intersection_height = max(
+                0.0, min(bottom, accepted_bottom) - max(top, accepted_top)
+            )
+            if intersection_width * intersection_height / area >= containment_threshold:
+                contained = True
+                break
+        if contained:
+            continue
+
+        accepted_boxes.append((left, top, right, bottom))
+        regions.append({
+            "view_id": "",
+            "bbox_px": {
+                "x": left,
+                "y": top,
+                "width": width,
+                "height": height,
+            },
+            "classification": prediction["class"],
+            "classification_method": "trained_view_detector",
+            "score": float(prediction["score"]),
+        })
+
+    regions.sort(key=lambda region: (region["bbox_px"]["y"], region["bbox_px"]["x"]))
+    for index, region in enumerate(regions, start=1):
+        region["view_id"] = f"model-{region['classification']}-{index:02d}"
+    return regions
+
+
 def _safe_stem(value: str) -> str:
     stem = re.sub(r"[^A-Za-z0-9._-]+", "_", value).strip("._")
     return stem or "drawing"

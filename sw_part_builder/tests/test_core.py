@@ -224,6 +224,25 @@ def test_dxf_closed_polyline_is_converted_to_mm_rectangle(tmp_path):
     }]
 
 
+def test_dxf_circle_is_converted_to_mm_circle(tmp_path):
+    ezdxf = pytest.importorskip("ezdxf")
+    from ezdxf import units
+
+    drawing = ezdxf.new()
+    drawing.units = units.IN
+    drawing.modelspace().add_circle((1, 2), radius=0.25)
+    path = tmp_path / "circle.dxf"
+    drawing.saveas(path)
+
+    shapes = parse_blueprint_vectors(str(path))
+
+    assert len(shapes) == 1
+    assert shapes[0]["type"] == "circle"
+    assert shapes[0]["cx"] == pytest.approx(25.4)
+    assert shapes[0]["cy"] == pytest.approx(50.8)
+    assert shapes[0]["diameter"] == pytest.approx(12.7)
+
+
 def test_universal_dxf_groups_outer_profile_and_nested_hole_and_ignores_text(tmp_path):
     ezdxf = pytest.importorskip("ezdxf")
     from ezdxf import units
