@@ -65,13 +65,33 @@ def redraw_model_views(
         crop = source_rgb[top:bottom, left:right]
         unmasked_gray = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY)
 
+        # Step 1: Mask detected OCR annotation text boxes on grayscale copies first
+        ocr_masked_gray = unmasked_gray.copy()
+        for box_left, box_top, box_right, box_bottom in raw_ocr_boxes:
+            local_left = max(0, box_left - left)
+            local_top = max(0, box_top - top)
+            local_right = min(crop.shape[1], box_right - left)
+            local_bottom = min(crop.shape[0], box_bottom - top)
+            if local_right > local_left and local_bottom > local_top:
+                ocr_masked_gray[local_top:local_bottom, local_left:local_right] = 255
+        segment_gray = ocr_masked_gray.copy()
+
+        # Step 2: Flatten shaded textures via medianBlur(5) + Otsu / shaded mask,
+        # then apply Step 3: MORPH_OPEN to erase 1-2 px centerlines & arrow spikes.
         shaded_surface = cv2.inRange(unmasked_gray, 22, 232)
         shaded_ratio = cv2.countNonZero(shaded_surface) / shaded_surface.size
         if shaded_ratio >= 0.05:
-            # Bridge thin internal CAD edge gaps first so dark seams never sever
-            # narrow projections, then strip thin external rays, then fill speckles.
+            flattened_gray = cv2.medianBlur(ocr_masked_gray, 5)
+            otsu_fg = cv2.threshold(
+                flattened_gray,
+                0,
+                255,
+                cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU,
+            )[1]
+            shaded_fg = cv2.inRange(flattened_gray, 22, 232)
+            combined_fg = cv2.bitwise_or(otsu_fg, shaded_fg)
             binary = cv2.morphologyEx(
-                shaded_surface,
+                combined_fg,
                 cv2.MORPH_CLOSE,
                 cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)),
             )
@@ -87,16 +107,8 @@ def redraw_model_views(
             )
             trace_method = "shaded_surface"
         else:
-            silhouette_gray = unmasked_gray.copy()
-            for box_left, box_top, box_right, box_bottom in raw_ocr_boxes:
-                local_left = max(0, box_left - left)
-                local_top = max(0, box_top - top)
-                local_right = min(crop.shape[1], box_right - left)
-                local_bottom = min(crop.shape[0], box_bottom - top)
-                if local_right > local_left and local_bottom > local_top:
-                    silhouette_gray[local_top:local_bottom, local_left:local_right] = 255
             binary = cv2.threshold(
-                silhouette_gray,
+                ocr_masked_gray,
                 0,
                 255,
                 cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU,
@@ -108,24 +120,24 @@ def redraw_model_views(
             )
             trace_method = "otsu"
 
-        segment_gray = unmasked_gray.copy()
-        for box_left, box_top, box_right, box_bottom in raw_ocr_boxes:
-            local_left = max(0, box_left - left)
-            local_top = max(0, box_top - top)
-            local_right = min(crop.shape[1], box_right - left)
-            local_bottom = min(crop.shape[0], box_bottom - top)
-            if local_right > local_left and local_bottom > local_top:
-                segment_gray[local_top:local_bottom, local_left:local_right] = 255
-
+        # Step 4: Extract two-level structural contours (outer boundary + through-holes)
         contours, hierarchy = cv2.findContours(
             binary,
-            cv2.RETR_TREE,
+            cv2.RETR_CCOMP,
             cv2.CHAIN_APPROX_SIMPLE,
         )
         if not contours:
             continue
 
-        contour_index = max(range(len(contours)), key=lambda idx: cv2.contourArea(contours[idx]))
+        tree = hierarchy[0] if hierarchy is not None else None
+        top_level_indices = (
+            [idx for idx in range(len(contours)) if tree[idx][3] == -1]
+            if tree is not None
+            else list(range(len(contours)))
+        )
+        if not top_level_indices:
+            top_level_indices = list(range(len(contours)))
+        contour_index = max(top_level_indices, key=lambda idx: cv2.contourArea(contours[idx]))
         contour = contours[contour_index]
         contour_area = float(cv2.contourArea(contour))
         if contour_area < max(20.0, crop.shape[0] * crop.shape[1] * 0.002):
@@ -133,12 +145,25 @@ def redraw_model_views(
         perimeter = float(cv2.arcLength(contour, True))
         if perimeter <= 0:
             continue
-        epsilon = min(2.2, max(1.0, perimeter * 0.0025))
-        approximation = cv2.approxPolyDP(contour, epsilon, True)
+
+        # Step 5: Smooth curved boundaries tightly (~0.0025 * perimeter) and
+        # straight rectilinear contours cleanly (0.01 * perimeter, capped to keep pins/slots).
+        min_dimension = min(crop.shape[:2])
+        fine_eps = min(2.0, max(1.0, perimeter * 0.0025))
+        fine_approx = cv2.approxPolyDP(contour, fine_eps, True)
+        fine_points = [
+            [int(point[0]), int(point[1])]
+            for point in fine_approx.reshape(-1, 2)
+        ]
+        if _has_curved_boundary(fine_points, perimeter):
+            approximation = fine_approx
+        else:
+            straight_eps = min(4.0, max(1.0, min(perimeter * 0.01, min_dimension * 0.015)))
+            approximation = cv2.approxPolyDP(contour, straight_eps, True)
+
         if len(approximation) < 3 or len(approximation) > 512:
             continue
 
-        min_dimension = min(crop.shape[:2])
         local_points = [
             [int(point[0]), int(point[1])]
             for point in approximation.reshape(-1, 2)
@@ -190,6 +215,7 @@ def redraw_model_views(
         segments_px = _extract_internal_segments(
             unmasked_gray,
             segment_gray,
+            trace_method,
             silhouette_mask,
             circles_px,
             points_px,
@@ -457,9 +483,35 @@ def _square_tiny_axis_corner_bevels(
     return cleaned
 
 
+def _has_curved_boundary(points: list[list[int]], perimeter: float) -> bool:
+    """Return True when a fine polygon contains smooth arc sequences rather than straight walls."""
+    count = len(points)
+    if count < 7 or perimeter <= 0:
+        return False
+    arc_turn_edges = 0
+    arc_length = 0.0
+    for idx in range(count):
+        p_prev = points[(idx - 1) % count]
+        p_curr = points[idx]
+        p_next = points[(idx + 1) % count]
+        dx1, dy1 = p_curr[0] - p_prev[0], p_curr[1] - p_prev[1]
+        dx2, dy2 = p_next[0] - p_curr[0], p_next[1] - p_curr[1]
+        len1 = math.hypot(dx1, dy1)
+        len2 = math.hypot(dx2, dy2)
+        if len1 < 2.0 or len2 < 2.0:
+            continue
+        dot = max(-1.0, min(1.0, (dx1 * dx2 + dy1 * dy2) / (len1 * len2)))
+        turn_deg = math.degrees(math.acos(dot))
+        if 5.0 <= turn_deg <= 42.0 and max(len1, len2) <= perimeter * 0.12:
+            arc_turn_edges += 1
+            arc_length += len2
+    return arc_turn_edges >= 4 and arc_length >= perimeter * 0.12
+
+
 def _extract_internal_segments(
     unmasked_gray,
     gray,
+    trace_method,
     silhouette_mask,
     circles_px,
     points_px,
@@ -479,13 +531,14 @@ def _extract_internal_segments(
         mask_radius = max(2, round(circle["radius_px"] * 1.22) + 2)
         cv2.circle(stroke_interior_mask, (local_cx, local_cy), mask_radius, 0, thickness=-1)
 
+    denoised_gray = cv2.medianBlur(gray, 3)
     close_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (15, 15))
-    local_bg = cv2.morphologyEx(gray, cv2.MORPH_CLOSE, close_kernel)
-    blackhat = cv2.subtract(local_bg, gray)
+    local_bg = cv2.morphologyEx(denoised_gray, cv2.MORPH_CLOSE, close_kernel)
+    blackhat = cv2.subtract(local_bg, denoised_gray)
     unmasked_bg = cv2.morphologyEx(unmasked_gray, cv2.MORPH_CLOSE, close_kernel)
     unmasked_blackhat = cv2.subtract(unmasked_bg, unmasked_gray)
     stroke_mask = np.where(
-        (blackhat >= 28) & (stroke_interior_mask > 0),
+        (blackhat >= 30) & (stroke_interior_mask > 0),
         255,
         0,
     ).astype(np.uint8)
@@ -567,6 +620,16 @@ def _extract_internal_segments(
         ])
 
     cleaned_segments = _suppress_arrowhead_clusters(filtered_segments, min_dimension)
+    if trace_method == "shaded_surface":
+        cleaned_segments = _suppress_mottled_texture_lines(
+            cleaned_segments,
+            unmasked_gray,
+            blackhat,
+            silhouette_mask,
+            offset_x,
+            offset_y,
+            np,
+        )
     cleaned_segments = _suppress_extension_and_dangling_strokes(
         cleaned_segments,
         unmasked_gray,
@@ -824,6 +887,65 @@ def _suppress_extension_and_dangling_strokes(
             continue
 
         kept.append(seg)
+    return kept
+
+
+def _suppress_mottled_texture_lines(
+    segments: list[list[list[int]]],
+    unmasked_gray,
+    blackhat,
+    silhouette_mask,
+    offset_x: int,
+    offset_y: int,
+    np,
+) -> list[list[list[int]]]:
+    """Drop low-ink mottled shading ripples inside uniform shaded faces."""
+    if not segments:
+        return segments
+
+    h, w = unmasked_gray.shape[:2]
+    kept: list[list[list[int]]] = []
+    for seg in segments:
+        face_contrast = _sample_face_contrast(
+            seg, unmasked_gray, silhouette_mask, offset_x, offset_y, np
+        )
+        if face_contrast is None or face_contrast >= 12.0:
+            kept.append(seg)
+            continue
+
+        (x0, y0), (x1, y1) = seg
+        dx, dy = x1 - x0, y1 - y0
+        seg_len = math.hypot(dx, dy)
+        if seg_len < 4.0:
+            continue
+        nx, ny = -dy / seg_len, dx / seg_len
+
+        min_grays = []
+        max_bhs = []
+        for frac in (0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85):
+            cx = x0 + frac * dx - offset_x
+            cy = y0 + frac * dy - offset_y
+            local_min = 255
+            local_bh = 0
+            for lat in (-2, -1, 0, 1, 2):
+                px = round(cx + nx * lat)
+                py = round(cy + ny * lat)
+                if 0 <= px < w and 0 <= py < h and silhouette_mask[py, px] > 0:
+                    local_min = min(local_min, int(unmasked_gray[py, px]))
+                    local_bh = max(local_bh, int(blackhat[py, px]))
+            if local_min < 255:
+                min_grays.append(local_min)
+                max_bhs.append(local_bh)
+
+        if not min_grays:
+            continue
+        dark_ink_fraction = sum(
+            1 for g_val, bh_val in zip(min_grays, max_bhs) if g_val <= 52 and bh_val >= 35
+        ) / len(min_grays)
+        if dark_ink_fraction < 0.5:
+            continue
+        kept.append(seg)
+
     return kept
 
 
@@ -1197,7 +1319,7 @@ def _detect_internal_circles(
         )
         bright_contours, _ = cv2.findContours(
             bright_closed,
-            cv2.RETR_EXTERNAL,
+            cv2.RETR_CCOMP,
             cv2.CHAIN_APPROX_SIMPLE,
         )
         for contour in bright_contours:
@@ -1209,7 +1331,7 @@ def _detect_internal_circles(
             if area > np.pi * (max_radius ** 2) * 1.35:
                 continue
             circularity = 4.0 * np.pi * area / (perim * perim)
-            if circularity < 0.78:
+            if circularity <= 0.80:
                 continue
             if len(hull) >= 5:
                 try:
@@ -1222,7 +1344,7 @@ def _detect_internal_circles(
             if min_radius <= radius <= max_radius:
                 raw_candidates.append((1.0 + circularity, 0.42, float(cx), float(cy), float(radius), True, False))
 
-    elif hierarchy is not None:
+    if hierarchy is not None:
         tree = hierarchy[0]
         for idx, contour in enumerate(contours):
             if idx == primary_contour_index or tree[idx][3] != primary_contour_index:
@@ -1235,11 +1357,11 @@ def _detect_internal_circles(
             if area > np.pi * (max_radius ** 2) * 1.35:
                 continue
             circularity = 4.0 * np.pi * area / (perim * perim)
-            if circularity < 0.84:
+            if circularity <= 0.80:
                 continue
             (cx, cy), radius = cv2.minEnclosingCircle(hull)
             if min_radius <= radius <= max_radius:
-                raw_candidates.append((0.90 + circularity * 0.1, 0.55, float(cx), float(cy), float(radius), False, False))
+                raw_candidates.append((0.95 + circularity * 0.1, 0.45, float(cx), float(cy), float(radius), trace_method == "shaded_surface", False))
 
     blurred_for_hough = cv2.GaussianBlur(gray, (5, 5), 1.0)
     detections = cv2.HoughCircles(

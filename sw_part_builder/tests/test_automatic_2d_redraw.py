@@ -305,6 +305,8 @@ def test_redraw_rejects_mottled_texture_false_circles_and_preserves_seamed_post(
     radii = sorted(round(c["radius_px"]) for c in top_view["circles_px"])
     assert radii[0] == pytest.approx(10, abs=3)
     assert radii[1] == pytest.approx(20, abs=3)
+    assert top_view["segments_px"] == []
+    assert len(top_view["points_px"]) >= 10
     assert max(pt[1] for pt in bottom_view["points_px"]) >= 310
 
 
