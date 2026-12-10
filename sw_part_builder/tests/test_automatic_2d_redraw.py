@@ -454,3 +454,66 @@ def test_redraw_preserves_flat_dark_face_step_lines_with_external_extension_line
     ys = sorted(round((seg[0][1] + seg[1][1]) / 2) for seg in horiz_steps)
     assert any(abs(y - 100) <= 3 for y in ys)
     assert any(abs(y - 150) <= 3 for y in ys)
+
+
+def test_redraw_strips_cylinder_centerline_flattens_wall_notches_and_snaps_angled_step():
+    cv2 = pytest.importorskip("cv2")
+    np = pytest.importorskip("numpy")
+    from partbuilder.core.automatic_2d_redraw import redraw_model_views
+
+    image = np.full((320, 340, 3), 255, dtype=np.uint8)
+    # Left view: shaded post with cylindrical shading gradient + 1px dashed centerline exiting bottom,
+    # real 2px top seam, and a small notch from an external extension line on the left wall
+    cv2.rectangle(image, (40, 40), (140, 260), (95, 95, 95), thickness=-1)
+    for x in range(40, 140):
+        grad = int(75 + 45 * ((x - 40) / 100.0))
+        image[130:260, x] = (grad, grad, grad)
+    # Apply slight metallic mottling on cylinder
+    yy, xx = np.ogrid[:320, :340]
+    mottle = (18 * np.sin(xx * 0.4) * np.cos(yy * 0.4)).astype(np.int16)
+    cyl_mask = np.zeros((320, 340), dtype=bool)
+    cyl_mask[130:260, 40:140] = True
+    textured = np.clip(image.astype(np.int16) + mottle[..., None], 40, 220).astype(np.uint8)
+    image[cyl_mask] = textured[cyl_mask]
+    # Real 2px horizontal seam at y=130
+    cv2.line(image, (40, 130), (140, 130), (0, 0, 0), thickness=2)
+    # 1px vertical centerline down cylinder exiting below y=260
+    cv2.line(image, (90, 132), (90, 285), (0, 0, 0), thickness=1)
+    # Small extension-line notch on left wall at y=180
+    cv2.rectangle(image, (40, 177), (45, 183), (255, 255, 255), thickness=-1)
+
+    # Right view: polygon with 65-degree slanted wall and horizontal step line stopping 13px short
+    poly = np.array([[185, 160], [235, 160], [275, 65], [315, 65], [315, 250], [185, 250]], dtype=np.int32)
+    cv2.fillPoly(image, [poly], (105, 105, 105))
+    cv2.polylines(image, [poly], True, (0, 0, 0), thickness=2)
+    # Draw ink step line all the way to x=255, simulating a gap in thinned ridge detection near diagonal wall
+    cv2.line(image, (185, 210), (255, 210), (0, 0, 0), thickness=2)
+
+    predictions = [
+        {"class": "orthographic", "score": 0.99, "box_xyxy": [25, 25, 155, 295]},
+        {"class": "orthographic", "score": 0.98, "box_xyxy": [170, 50, 330, 265]},
+    ]
+
+    result = redraw_model_views(image, predictions)
+
+    assert result["view_count"] == 2
+    left_view, right_view = result["views"]
+    # Left wall notch should be flattened to a clean rectangle
+    assert len(left_view["points_px"]) == 4
+    # Centerline at x=90 must be suppressed while real horizontal seam at y=130 stays
+    assert not any(
+        abs((seg[0][0] + seg[1][0]) / 2 - 90) <= 4
+        and abs(seg[1][1] - seg[0][1]) >= 40
+        for seg in left_view["segments_px"]
+    )
+    assert any(
+        abs((seg[0][1] + seg[1][1]) / 2 - 130) <= 3
+        and abs(seg[1][0] - seg[0][0]) >= 60
+        for seg in left_view["segments_px"]
+    )
+    # Right view horizontal step line must snap close to the wall/boundary
+    horiz_right = [
+        seg for seg in right_view["segments_px"]
+        if abs((seg[0][1] + seg[1][1]) / 2 - 210) <= 3
+    ]
+    assert len(horiz_right) == 1

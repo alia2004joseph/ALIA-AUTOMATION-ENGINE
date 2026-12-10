@@ -158,7 +158,7 @@ def redraw_model_views(
         # Step 5: Smooth curved boundaries tightly (~0.0025 * perimeter) and
         # keep straight rectilinear walls tight enough to preserve orthogonal steps.
         min_dimension = min(crop.shape[:2])
-        fine_eps = min(2.0, max(1.0, perimeter * 0.0025))
+        fine_eps = min(2.4, max(1.3, perimeter * 0.0035))
         fine_approx = cv2.approxPolyDP(contour, fine_eps, True)
         fine_points = [
             [int(point[0]), int(point[1])]
@@ -186,7 +186,9 @@ def redraw_model_views(
             )
         if not is_curved:
             local_points = _snap_axis_aligned_polygon(local_points)
+            local_points = _flatten_tiny_wall_notches(local_points, min_dimension)
             local_points = _square_tiny_axis_corner_bevels(local_points, min_dimension)
+            local_points = _snap_axis_aligned_polygon(local_points)
         if len(local_points) < 3:
             continue
 
@@ -491,7 +493,7 @@ def _prune_corner_spikes(
         changed = False
         count = len(cleaned)
         for index in range(count):
-            for span in (1, 2, 3):
+            for span in (1, 2, 3, 4, 5):
                 if count - span < 4:
                     continue
                 anchor_a = cleaned[index]
@@ -594,6 +596,74 @@ def _snap_axis_aligned_polygon(
     return deduped
 
 
+def _flatten_tiny_wall_notches(
+    points: list[list[int]],
+    min_dimension: int,
+) -> list[list[int]]:
+    """Remove tiny extension-line or arrow notches interrupting collinear H/V walls."""
+    if len(points) < 5:
+        return points
+
+    max_depth = min(12.0, max(7.0, float(min_dimension) * 0.06))
+    max_span = min(24.0, max(16.0, float(min_dimension) * 0.12))
+    min_wall_len = 16.0
+    cleaned = [list(pt) for pt in points]
+
+    def _edge_axis(a: list[int], b: list[int]) -> str | None:
+        dx = b[0] - a[0]
+        dy = b[1] - a[1]
+        if abs(dy) <= 2 and abs(dx) >= min_wall_len:
+            return "H"
+        if abs(dx) <= 2 and abs(dy) >= min_wall_len:
+            return "V"
+        return None
+
+    changed = True
+    while changed and len(cleaned) >= 5:
+        changed = False
+        n = len(cleaned)
+        for index in range(n):
+            for span in (1, 2, 3, 4):
+                if n - span < 4:
+                    continue
+                p_prev = cleaned[(index - 1) % n]
+                p_start = cleaned[index]
+                p_end = cleaned[(index + span) % n]
+                p_next = cleaned[(index + span + 1) % n]
+
+                axis_before = _edge_axis(p_prev, p_start)
+                axis_after = _edge_axis(p_end, p_next)
+                if axis_before is None or axis_before != axis_after:
+                    continue
+
+                cluster = [cleaned[(index + offset) % n] for offset in range(span + 1)]
+                if axis_before == "H":
+                    wall_y = (p_start[1] + p_end[1]) * 0.5
+                    if abs(p_end[1] - p_start[1]) > 5.0:
+                        continue
+                    if abs(p_end[0] - p_start[0]) > max_span:
+                        continue
+                    if any(abs(pt[1] - wall_y) > max_depth for pt in cluster):
+                        continue
+                else:
+                    wall_x = (p_start[0] + p_end[0]) * 0.5
+                    if abs(p_end[0] - p_start[0]) > 5.0:
+                        continue
+                    if abs(p_end[1] - p_start[1]) > max_span:
+                        continue
+                    if any(abs(pt[0] - wall_x) > max_depth for pt in cluster):
+                        continue
+
+                drop_indices = {(index + offset) % n for offset in range(span + 1)}
+                cleaned = [pt for idx, pt in enumerate(cleaned) if idx not in drop_indices]
+                changed = True
+                break
+            if changed:
+                break
+
+    return cleaned
+
+
 def _square_tiny_axis_corner_bevels(
     points: list[list[int]],
     min_dimension: int,
@@ -602,7 +672,7 @@ def _square_tiny_axis_corner_bevels(
     if len(points) < 4:
         return points
 
-    max_bevel = min(12.0, max(7.0, float(min_dimension) * 0.055))
+    max_bevel = min(15.0, max(13.0, float(min_dimension) * 0.09))
     min_wall_len = 18.0
     cleaned = [list(pt) for pt in points]
 
@@ -807,6 +877,8 @@ def _extract_internal_segments(
             unmasked_gray,
             blackhat,
             silhouette_mask,
+            contour_edges,
+            circles_px,
             offset_x,
             offset_y,
             np,
@@ -825,7 +897,14 @@ def _extract_internal_segments(
         min_dimension,
         np,
     )
-    extended_segments = _extend_segments_to_junctions(cleaned_segments, points_px, min_dimension)
+    extended_segments = _extend_segments_to_junctions(
+        cleaned_segments,
+        points_px,
+        min_dimension,
+        unmasked_blackhat=unmasked_blackhat,
+        offset_x=offset_x,
+        offset_y=offset_y,
+    )
     return _trim_dangling_t_junction_overshoots(
         extended_segments,
         unmasked_gray,
@@ -962,7 +1041,7 @@ def _has_external_collinear_continuation(
                 reach_hits += 1
         if exit_dist is None:
             continue
-        if exit_dist > 7 and reach_hits / max(exit_dist, 1) < 0.6:
+        if exit_dist > 7 and reach_hits / max(exit_dist, 1) < 0.45:
             continue
 
         valid_steps = 0
@@ -1036,6 +1115,64 @@ def _sharp_contour_corners(points_px: list[list[int]]) -> list[list[int]]:
     return corners
 
 
+def _segment_ink_and_texture_stats(
+    segment_global,
+    unmasked_gray,
+    blackhat,
+    silhouette_mask,
+    offset_x: int,
+    offset_y: int,
+    np,
+) -> tuple[float, float, float]:
+    """Return (face_std, dark_ink_fraction, continuity_fraction) along a segment."""
+    (x0, y0), (x1, y1) = segment_global
+    dx, dy = x1 - x0, y1 - y0
+    seg_len = math.hypot(dx, dy)
+    if seg_len < 4.0:
+        return 0.0, 0.0, 0.0
+    nx, ny = -dy / seg_len, dx / seg_len
+    h, w = unmasked_gray.shape[:2]
+
+    face_vals = []
+    min_grays = []
+    max_bhs = []
+    sample_steps = max(8, min(24, int(seg_len / 3.0)))
+    for idx in range(1, sample_steps):
+        frac = idx / sample_steps
+        cx = x0 + frac * dx - offset_x
+        cy = y0 + frac * dy - offset_y
+        if idx % max(1, sample_steps // 8) == 0:
+            for dist_px in (-6.0, -4.5, 4.5, 6.0):
+                fx = round(cx + nx * dist_px)
+                fy = round(cy + ny * dist_px)
+                if 0 <= fx < w and 0 <= fy < h and silhouette_mask[fy, fx] > 0:
+                    val = int(unmasked_gray[fy, fx])
+                    if val >= 25:
+                        face_vals.append(val)
+        local_min = 255
+        local_bh = 0
+        for lat in (-2, -1, 0, 1, 2):
+            px = round(cx + nx * lat)
+            py = round(cy + ny * lat)
+            if 0 <= px < w and 0 <= py < h and silhouette_mask[py, px] > 0:
+                local_min = min(local_min, int(unmasked_gray[py, px]))
+                local_bh = max(local_bh, int(blackhat[py, px]))
+        if local_min < 255:
+            min_grays.append(local_min)
+            max_bhs.append(local_bh)
+
+    face_std = float(np.std(face_vals)) if len(face_vals) >= 6 else 0.0
+    if not min_grays:
+        return face_std, 0.0, 0.0
+    dark_ink_fraction = sum(
+        1 for g_val, bh_val in zip(min_grays, max_bhs) if g_val <= 60 and bh_val >= 35
+    ) / len(min_grays)
+    continuity_fraction = sum(
+        1 for bh_val in max_bhs if bh_val >= 18
+    ) / len(max_bhs)
+    return face_std, dark_ink_fraction, continuity_fraction
+
+
 def _suppress_extension_and_dangling_strokes(
     segments: list[list[list[int]]],
     unmasked_gray,
@@ -1063,10 +1200,6 @@ def _suppress_extension_and_dangling_strokes(
         face_contrast = _sample_face_contrast(
             seg, unmasked_gray, silhouette_mask, offset_x, offset_y, np
         )
-        if face_contrast is None or face_contrast >= 12.0:
-            kept.append(seg)
-            continue
-
         other_segments = [s for jdx, s in enumerate(segments) if jdx != idx]
         d0 = _endpoint_anchor_distance(seg[0], contour_edges, circles_px, other_segments)
         d1 = _endpoint_anchor_distance(seg[1], contour_edges, circles_px, other_segments)
@@ -1074,6 +1207,9 @@ def _suppress_extension_and_dangling_strokes(
         free1 = d1 > 6.5
 
         thickness = _sample_stroke_thickness(seg, stroke_mask, offset_x, offset_y, np)
+        face_std, _dark_ink, continuity = _segment_ink_and_texture_stats(
+            seg, unmasked_gray, unmasked_blackhat, silhouette_mask, offset_x, offset_y, np
+        )
         at_corner0 = any(
             math.hypot(seg[0][0] - vx, seg[0][1] - vy) <= 8.5
             for vx, vy in corner_vertices
@@ -1090,7 +1226,7 @@ def _suppress_extension_and_dangling_strokes(
             and (at_corner0 or at_corner1)
             and thickness > thin_limit
         )
-        if (
+        has_external = (
             not is_corner_anchored_step
             and thickness <= ext_thin_limit
             and _has_external_collinear_continuation(
@@ -1102,7 +1238,27 @@ def _suppress_extension_and_dangling_strokes(
                 offset_y,
                 min_dimension,
             )
+        )
+        if has_external and (
+            face_contrast is None
+            or face_contrast < 12.0
+            or thickness <= thin_limit
+            or continuity < 0.78
+            or face_std >= 12.0
         ):
+            continue
+
+        # Suppress dashed/chain-dot thin centerlines even inside shaded gradients.
+        if (
+            not is_corner_anchored_step
+            and thickness <= thin_limit
+            and continuity < 0.72
+            and (face_contrast is None or face_contrast < 12.0 or face_std >= 12.0)
+        ):
+            continue
+
+        if face_contrast is None or face_contrast >= 12.0:
+            kept.append(seg)
             continue
 
         seg_len = math.hypot(seg[1][0] - seg[0][0], seg[1][1] - seg[0][1])
@@ -1121,6 +1277,8 @@ def _suppress_mottled_texture_lines(
     unmasked_gray,
     blackhat,
     silhouette_mask,
+    contour_edges,
+    circles_px,
     offset_x: int,
     offset_y: int,
     np,
@@ -1132,61 +1290,33 @@ def _suppress_mottled_texture_lines(
     h, w = unmasked_gray.shape[:2]
     min_dimension = min(h, w)
     kept: list[list[list[int]]] = []
-    for seg in segments:
+    for idx, seg in enumerate(segments):
         (x0, y0), (x1, y1) = seg
-        dx, dy = x1 - x0, y1 - y0
-        seg_len = math.hypot(dx, dy)
+        seg_len = math.hypot(x1 - x0, y1 - y0)
         if seg_len < 4.0:
             continue
-        nx, ny = -dy / seg_len, dx / seg_len
 
-        face_vals = []
-        min_grays = []
-        max_bhs = []
-        for frac in (0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85):
-            cx = x0 + frac * dx - offset_x
-            cy = y0 + frac * dy - offset_y
-            for dist_px in (-6.0, -4.5, 4.5, 6.0):
-                fx = round(cx + nx * dist_px)
-                fy = round(cy + ny * dist_px)
-                if 0 <= fx < w and 0 <= fy < h and silhouette_mask[fy, fx] > 0:
-                    val = int(unmasked_gray[fy, fx])
-                    if val >= 25:
-                        face_vals.append(val)
-            local_min = 255
-            local_bh = 0
-            for lat in (-2, -1, 0, 1, 2):
-                px = round(cx + nx * lat)
-                py = round(cy + ny * lat)
-                if 0 <= px < w and 0 <= py < h and silhouette_mask[py, px] > 0:
-                    local_min = min(local_min, int(unmasked_gray[py, px]))
-                    local_bh = max(local_bh, int(blackhat[py, px]))
-            if local_min < 255:
-                min_grays.append(local_min)
-                max_bhs.append(local_bh)
-
+        face_std, dark_ink_fraction, _continuity = _segment_ink_and_texture_stats(
+            seg, unmasked_gray, blackhat, silhouette_mask, offset_x, offset_y, np
+        )
         # Flat/smooth CAD faces have very low local texture variance: keep all step edges.
-        face_std = float(np.std(face_vals)) if len(face_vals) >= 6 else 0.0
         if face_std < 12.0:
             kept.append(seg)
             continue
 
-        face_contrast = _sample_face_contrast(
-            seg, unmasked_gray, silhouette_mask, offset_x, offset_y, np
-        )
-        if face_contrast is None or face_contrast >= 12.0:
+        # On mottled metallic faces, mottled blotches themselves differ in shade (>= 12 gray levels),
+        # so retain only lines with real drawn black ink that either span the view or anchor cleanly.
+        if dark_ink_fraction < 0.55:
+            continue
+        if seg_len >= max(24.0, float(min_dimension) * 0.45):
             kept.append(seg)
             continue
 
-        # On mottled metallic faces, only retain strong full-span step/shoulder lines.
-        if not min_grays or seg_len < max(24.0, float(min_dimension) * 0.45):
-            continue
-        dark_ink_fraction = sum(
-            1 for g_val, bh_val in zip(min_grays, max_bhs) if g_val <= 60 and bh_val >= 35
-        ) / len(min_grays)
-        if dark_ink_fraction < 0.5:
-            continue
-        kept.append(seg)
+        other_segments = [s for jdx, s in enumerate(segments) if jdx != idx]
+        d0 = _endpoint_anchor_distance(seg[0], contour_edges, circles_px, other_segments)
+        d1 = _endpoint_anchor_distance(seg[1], contour_edges, circles_px, other_segments)
+        if d0 <= 6.5 and d1 <= 6.5 and dark_ink_fraction >= 0.70:
+            kept.append(seg)
 
     return kept
 
@@ -1272,17 +1402,22 @@ def _extend_segments_to_junctions(
     segments: list[list[list[int]]],
     points_px: list[list[int]],
     min_dimension: int,
+    unmasked_blackhat=None,
+    offset_x: int = 0,
+    offset_y: int = 0,
 ) -> list[list[list[int]]]:
     """Close small erosion/border gaps by snapping endpoints onto walls and T-junctions."""
     if not segments or len(points_px) < 3:
         return segments
 
-    max_snap = min(10.0, max(7.0, float(min_dimension) * 0.045))
+    base_max_snap = min(10.0, max(7.0, float(min_dimension) * 0.045))
+    ink_max_snap = min(24.0, max(15.0, float(min_dimension) * 0.10))
     contour_edges = [
         (points_px[idx], points_px[(idx + 1) % len(points_px)])
         for idx in range(len(points_px))
     ]
     result = [[list(seg[0]), list(seg[1])] for seg in segments]
+    bh_shape = unmasked_blackhat.shape[:2] if unmasked_blackhat is not None else None
 
     for _pass in range(2):
         for seg_idx, segment in enumerate(result):
@@ -1296,6 +1431,7 @@ def _extend_segments_to_junctions(
                     continue
                 ux = dx / seg_len
                 uy = dy / seg_len
+                nx, ny = -uy, ux
 
                 best_t: float | None = None
                 candidate_edges = [(edge[0], edge[1], 1.5) for edge in contour_edges]
@@ -1317,9 +1453,29 @@ def _extend_segments_to_junctions(
                     t = (ap_x * vy - ap_y * vx) / denom
                     s = (ap_x * uy - ap_y * ux) / denom
                     s_tol = s_pad_px / v_len
-                    if -1.5 <= t <= max_snap and -s_tol <= s <= 1.0 + s_tol:
+                    if not (-s_tol <= s <= 1.0 + s_tol):
+                        continue
+                    if -1.5 <= t <= base_max_snap:
                         if best_t is None or abs(t) < abs(best_t):
                             best_t = t
+                    elif base_max_snap < t <= ink_max_snap and bh_shape is not None:
+                        bh_h, bh_w = bh_shape
+                        steps = max(3, int(t))
+                        ink_hits = 0
+                        for step in range(1, steps + 1):
+                            dist = t * step / (steps + 1)
+                            rx = px + ux * dist - offset_x
+                            ry = py + uy * dist - offset_y
+                            if any(
+                                0 <= round(rx + nx * lat) < bh_w
+                                and 0 <= round(ry + ny * lat) < bh_h
+                                and int(unmasked_blackhat[round(ry + ny * lat), round(rx + nx * lat)]) >= 16
+                                for lat in (-1, 0, 1)
+                            ):
+                                ink_hits += 1
+                        if ink_hits / steps >= 0.5:
+                            if best_t is None or abs(t) < abs(best_t):
+                                best_t = t
 
                 if best_t is not None:
                     segment[end_idx] = [round(px + best_t * ux), round(py + best_t * uy)]
