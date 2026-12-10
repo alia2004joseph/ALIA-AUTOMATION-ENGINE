@@ -359,3 +359,98 @@ def test_redraw_suppresses_extension_lines_and_dangling_arc_ticks():
         abs(seg[0][1] - seg[1][1]) >= 10 and abs(seg[0][0] - seg[1][0]) >= 8
         for seg in segments
     )
+
+
+def test_redraw_expands_clipped_post_recovers_large_hole_and_blocks_arrow_spike():
+    cv2 = pytest.importorskip("cv2")
+    np = pytest.importorskip("numpy")
+    from partbuilder.core.automatic_2d_redraw import redraw_model_views
+
+    image = np.full((340, 320, 3), 255, dtype=np.uint8)
+    # Top view: tight crop around circular boss with large hole (radius ~ 0.28 * min_dim)
+    cv2.circle(image, (85, 75), 50, (115, 115, 115), thickness=-1)
+    arm = np.array([[85, 25], [250, 48], [250, 102], [85, 125]], dtype=np.int32)
+    cv2.fillPoly(image, [arm], (115, 115, 115))
+    cv2.circle(image, (250, 75), 27, (115, 115, 115), thickness=-1)
+    cv2.circle(image, (85, 75), 31, (255, 255, 255), thickness=-1)
+    cv2.circle(image, (85, 75), 31, (0, 0, 0), thickness=2)
+    cv2.line(image, (30, 75), (140, 75), (0, 0, 0), thickness=1)
+    cv2.line(image, (85, 20), (85, 130), (0, 0, 0), thickness=1)
+
+    # Bottom view: horizontal bar with vertical cylinder post extending well past predicted box
+    cv2.rectangle(image, (40, 175), (275, 215), (90, 90, 90), thickness=-1)
+    cv2.rectangle(image, (235, 215), (275, 305), (90, 90, 90), thickness=-1)
+    cv2.line(image, (235, 215), (275, 215), (0, 0, 0), thickness=2)
+    # External black arrow below bottom edge must NOT weld onto the silhouette
+    cv2.line(image, (115, 215), (115, 232), (0, 0, 0), thickness=2)
+    cv2.line(image, (109, 222), (115, 215), (0, 0, 0), thickness=2)
+    cv2.line(image, (121, 222), (115, 215), (0, 0, 0), thickness=2)
+
+    predictions = [
+        {"class": "orthographic", "score": 0.99, "box_xyxy": [25, 20, 290, 132]},
+        {"class": "orthographic", "score": 0.98, "box_xyxy": [25, 160, 290, 245]},
+    ]
+
+    result = redraw_model_views(image, predictions)
+
+    assert result["view_count"] == 2
+    top_view, bottom_view = result["views"]
+    assert any(
+        circle["center_px"] == pytest.approx([85, 75], abs=4)
+        and circle["radius_px"] == pytest.approx(31, abs=4)
+        for circle in top_view["circles_px"]
+    )
+    assert max(pt[1] for pt in bottom_view["points_px"]) >= 300
+    # Ensure bottom edge at x=115 is clean (no arrow spike protruding past y=218)
+    bar_bottom_points = [
+        pt for pt in bottom_view["points_px"]
+        if 90 <= pt[0] <= 140 and pt[1] >= 205
+    ]
+    assert all(pt[1] <= 218 for pt in bar_bottom_points)
+    # Ensure sketch_sheet_rgb includes the expanded post without clipping
+    sheet = result["sketch_sheet_rgb"]
+    origin_y = result["sketch_sheet_origin_px"][1]
+    bottom_row = 305 - origin_y
+    assert bottom_row < sheet.shape[0]
+    assert np.any(sheet[max(0, bottom_row - 5):bottom_row + 3, :, :] < 100)
+
+
+def test_redraw_preserves_flat_dark_face_step_lines_with_external_extension_lines():
+    cv2 = pytest.importorskip("cv2")
+    np = pytest.importorskip("numpy")
+    from partbuilder.core.automatic_2d_redraw import redraw_model_views
+
+    image = np.full((300, 280, 3), 255, dtype=np.uint8)
+    # Uniform dark-gray stepped profile (L + 2 steps) with corner bevel and extension lines
+    step_pts = np.array([
+        [70, 40], [125, 40], [125, 100], [165, 100],
+        [165, 150], [220, 150], [220, 245], [70, 245],
+    ], dtype=np.int32)
+    cv2.fillPoly(image, [step_pts], (75, 75, 75))
+    cv2.polylines(image, [step_pts], True, (0, 0, 0), thickness=2)
+    # Small top-left origin triad ear
+    cv2.rectangle(image, (63, 35), (74, 46), (75, 75, 75), thickness=-1)
+    # Two internal horizontal step lines spanning wall-to-step-corner across uniform faces
+    cv2.line(image, (70, 100), (125, 100), (0, 0, 0), thickness=2)
+    cv2.line(image, (70, 150), (165, 150), (0, 0, 0), thickness=2)
+    # External 1px dimension extension lines collinear with those horizontal step lines
+    cv2.line(image, (25, 100), (64, 100), (0, 0, 0), thickness=1)
+    cv2.line(image, (25, 150), (64, 150), (0, 0, 0), thickness=1)
+
+    predictions = [
+        {"class": "orthographic", "score": 0.99, "box_xyxy": [20, 25, 245, 265]},
+    ]
+
+    result = redraw_model_views(image, predictions)
+
+    assert result["view_count"] == 1
+    view = result["views"][0]
+    assert len(view["points_px"]) == 8
+    horiz_steps = [
+        seg for seg in view["segments_px"]
+        if abs(seg[0][1] - seg[1][1]) <= 2
+        and abs(seg[1][0] - seg[0][0]) >= 35
+    ]
+    ys = sorted(round((seg[0][1] + seg[1][1]) / 2) for seg in horiz_steps)
+    assert any(abs(y - 100) <= 3 for y in ys)
+    assert any(abs(y - 150) <= 3 for y in ys)

@@ -46,6 +46,7 @@ def redraw_model_views(
         raise ValueError("The drawing image must be a non-empty grayscale or RGB image.")
 
     height, width = source_rgb.shape[:2]
+    source_gray = cv2.cvtColor(source_rgb, cv2.COLOR_RGB2GRAY)
     regions = non_isometric_view_regions(
         predictions,
         isometric_regions=heuristic_view_regions,
@@ -53,7 +54,7 @@ def redraw_model_views(
     views = []
     _, raw_ocr_boxes = _extract_ocr_boxes(ocr_words or [], width, height)
 
-    for region in regions:
+    for region_idx, region in enumerate(regions):
         box = region["bbox_px"]
         left = max(0, int(box["x"]))
         top = max(0, int(box["y"]))
@@ -62,8 +63,23 @@ def redraw_model_views(
         if right - left < 8 or bottom - top < 8:
             continue
 
+        other_boxes = [
+            regions[idx]["bbox_px"]
+            for idx in range(len(regions))
+            if idx != region_idx
+        ]
+        left, top, right, bottom = _expand_clipped_view_bounds(
+            source_gray,
+            left,
+            top,
+            right,
+            bottom,
+            other_boxes,
+            np,
+        )
+
         crop = source_rgb[top:bottom, left:right]
-        unmasked_gray = cv2.cvtColor(crop, cv2.COLOR_RGB2GRAY)
+        unmasked_gray = source_gray[top:bottom, left:right]
 
         # Step 1: Mask detected OCR annotation text boxes on grayscale copies first
         ocr_masked_gray = unmasked_gray.copy()
@@ -76,22 +92,15 @@ def redraw_model_views(
                 ocr_masked_gray[local_top:local_bottom, local_left:local_right] = 255
         segment_gray = ocr_masked_gray.copy()
 
-        # Step 2: Flatten shaded textures via medianBlur(5) + Otsu / shaded mask,
-        # then apply Step 3: MORPH_OPEN to erase 1-2 px centerlines & arrow spikes.
+        # Step 2: Flatten shaded textures via medianBlur(5) and isolate shaded surfaces,
+        # then bridge thin internal seams and strip residual external rays via MORPH_OPEN.
+        flattened_gray = cv2.medianBlur(ocr_masked_gray, 5)
         shaded_surface = cv2.inRange(unmasked_gray, 22, 232)
         shaded_ratio = cv2.countNonZero(shaded_surface) / shaded_surface.size
         if shaded_ratio >= 0.05:
-            flattened_gray = cv2.medianBlur(ocr_masked_gray, 5)
-            otsu_fg = cv2.threshold(
-                flattened_gray,
-                0,
-                255,
-                cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU,
-            )[1]
             shaded_fg = cv2.inRange(flattened_gray, 22, 232)
-            combined_fg = cv2.bitwise_or(otsu_fg, shaded_fg)
             binary = cv2.morphologyEx(
-                combined_fg,
+                shaded_fg,
                 cv2.MORPH_CLOSE,
                 cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)),
             )
@@ -147,7 +156,7 @@ def redraw_model_views(
             continue
 
         # Step 5: Smooth curved boundaries tightly (~0.0025 * perimeter) and
-        # straight rectilinear contours cleanly (0.01 * perimeter, capped to keep pins/slots).
+        # keep straight rectilinear walls tight enough to preserve orthogonal steps.
         min_dimension = min(crop.shape[:2])
         fine_eps = min(2.0, max(1.0, perimeter * 0.0025))
         fine_approx = cv2.approxPolyDP(contour, fine_eps, True)
@@ -155,10 +164,11 @@ def redraw_model_views(
             [int(point[0]), int(point[1])]
             for point in fine_approx.reshape(-1, 2)
         ]
-        if _has_curved_boundary(fine_points, perimeter):
+        is_curved = _has_curved_boundary(fine_points, perimeter)
+        if is_curved:
             approximation = fine_approx
         else:
-            straight_eps = min(4.0, max(1.0, min(perimeter * 0.01, min_dimension * 0.015)))
+            straight_eps = min(1.8, max(1.0, perimeter * 0.0035))
             approximation = cv2.approxPolyDP(contour, straight_eps, True)
 
         if len(approximation) < 3 or len(approximation) > 512:
@@ -174,8 +184,9 @@ def redraw_model_views(
                 contour_area,
                 min_dimension,
             )
-        local_points = _snap_axis_aligned_polygon(local_points)
-        local_points = _square_tiny_axis_corner_bevels(local_points, min_dimension)
+        if not is_curved:
+            local_points = _snap_axis_aligned_polygon(local_points)
+            local_points = _square_tiny_axis_corner_bevels(local_points, min_dimension)
         if len(local_points) < 3:
             continue
 
@@ -188,9 +199,14 @@ def redraw_model_views(
         blurred_segment_gray = cv2.GaussianBlur(segment_gray, (5, 5), 1.0)
         edges = cv2.Canny(blurred_segment_gray, 35, 110)
         internal_edges = cv2.bitwise_and(edges, interior_mask)
+        circle_source_gray = (
+            cv2.medianBlur(unmasked_gray, 5)
+            if trace_method == "shaded_surface"
+            else unmasked_gray
+        )
 
         circles_px = _detect_internal_circles(
-            unmasked_gray,
+            circle_source_gray,
             segment_gray,
             binary,
             contours,
@@ -253,6 +269,168 @@ def redraw_model_views(
         "view_count": len(views),
         "sketch_sheet_rgb": sketch_sheet,
     }
+
+
+def _longest_shaded_run(row_or_col, np) -> tuple[int, int, int] | None:
+    """Return (length, start, end) of the longest contiguous shaded run >= 8 px."""
+    shaded = (row_or_col >= 22) & (row_or_col <= 232)
+    best_len = 0
+    best_span: tuple[int, int] | None = None
+    start = None
+    for idx, flag in enumerate(shaded):
+        if flag and start is None:
+            start = idx
+        elif not flag and start is not None:
+            run_len = idx - start
+            if run_len > best_len:
+                best_len = run_len
+                best_span = (start, idx)
+            start = None
+    if start is not None:
+        run_len = len(shaded) - start
+        if run_len > best_len:
+            best_len = run_len
+            best_span = (start, len(shaded))
+    if best_span is None or best_len < 8:
+        return None
+    return best_len, best_span[0], best_span[1]
+
+
+def _expand_clipped_view_bounds(
+    gray,
+    left: int,
+    top: int,
+    right: int,
+    bottom: int,
+    other_boxes: list[dict[str, Any]],
+    np,
+) -> tuple[int, int, int, int]:
+    """Expand crop bounds if a solid shaded body touches the predicted box border."""
+    img_h, img_w = gray.shape[:2]
+    box_h = bottom - top
+    box_w = right - left
+
+    def _border_run(is_row: bool, indices, slice_start: int, slice_end: int):
+        for coord in indices:
+            line = (
+                gray[coord, slice_start:slice_end]
+                if is_row
+                else gray[slice_start:slice_end, coord]
+            )
+            run = _longest_shaded_run(line, np)
+            if run is not None:
+                return run
+        return None
+
+    def _scan_outward(
+        start_coord: int,
+        limit_coord: int,
+        step: int,
+        is_row: bool,
+        span_start: int,
+        span_end: int,
+    ) -> int:
+        best = start_coord
+        gap = 0
+        consec_after_gap = 0
+        saw_gap = False
+        for coord in range(start_coord, limit_coord, step):
+            line = (
+                gray[coord, span_start:span_end]
+                if is_row
+                else gray[span_start:span_end, coord]
+            )
+            if _longest_shaded_run(line, np) is not None:
+                if not saw_gap:
+                    best = coord + (1 if step > 0 else 0)
+                else:
+                    consec_after_gap += 1
+                    if consec_after_gap >= 2:
+                        best = coord + (1 if step > 0 else 0)
+                        gap = 0
+                        saw_gap = False
+                        consec_after_gap = 0
+                gap = 0
+            else:
+                gap += 1
+                saw_gap = True
+                consec_after_gap = 0
+                if gap >= 5:
+                    break
+        return best
+
+    # Expand bottom border if clipped through a vertical post/projection
+    if bottom < img_h:
+        run = _border_run(True, range(bottom - 1, max(top, bottom - 4) - 1, -1), left, right)
+        if run is not None:
+            _, s0, s1 = run
+            span_l = max(0, left + s0 - 4)
+            span_r = min(img_w, left + s1 + 4)
+            limit = min(img_h, bottom + max(40, int(box_h * 1.35)))
+            for ob in other_boxes:
+                ob_l = float(ob["x"])
+                ob_r = ob_l + float(ob["width"])
+                ob_t = float(ob["y"])
+                if ob_r > left and ob_l < right and ob_t >= bottom - 4:
+                    limit = min(limit, int(ob_t) - 2)
+            new_bottom = _scan_outward(bottom, limit, 1, True, span_l, span_r)
+            if new_bottom > bottom:
+                bottom = min(img_h, new_bottom + 4)
+
+    # Expand top border if clipped
+    if top > 0:
+        run = _border_run(True, range(top, min(bottom, top + 4)), left, right)
+        if run is not None:
+            _, s0, s1 = run
+            span_l = max(0, left + s0 - 4)
+            span_r = min(img_w, left + s1 + 4)
+            limit = max(0, top - max(40, int(box_h * 1.35)))
+            for ob in other_boxes:
+                ob_l = float(ob["x"])
+                ob_r = ob_l + float(ob["width"])
+                ob_b = float(ob["y"]) + float(ob["height"])
+                if ob_r > left and ob_l < right and ob_b <= top + 4:
+                    limit = max(limit, int(ob_b) + 2)
+            new_top = _scan_outward(top - 1, limit - 1, -1, True, span_l, span_r)
+            if new_top < top:
+                top = max(0, new_top - 4)
+
+    # Expand right/left borders if clipped
+    if right < img_w:
+        run = _border_run(False, range(right - 1, max(left, right - 4) - 1, -1), top, bottom)
+        if run is not None:
+            _, s0, s1 = run
+            span_t = max(0, top + s0 - 4)
+            span_b = min(img_h, top + s1 + 4)
+            limit = min(img_w, right + max(40, int(box_w * 1.35)))
+            for ob in other_boxes:
+                ob_t = float(ob["y"])
+                ob_b = ob_t + float(ob["height"])
+                ob_l = float(ob["x"])
+                if ob_b > top and ob_t < bottom and ob_l >= right - 4:
+                    limit = min(limit, int(ob_l) - 2)
+            new_right = _scan_outward(right, limit, 1, False, span_t, span_b)
+            if new_right > right:
+                right = min(img_w, new_right + 4)
+
+    if left > 0:
+        run = _border_run(False, range(left, min(right, left + 4)), top, bottom)
+        if run is not None:
+            _, s0, s1 = run
+            span_t = max(0, top + s0 - 4)
+            span_b = min(img_h, top + s1 + 4)
+            limit = max(0, left - max(40, int(box_w * 1.35)))
+            for ob in other_boxes:
+                ob_t = float(ob["y"])
+                ob_b = ob_t + float(ob["height"])
+                ob_r = float(ob["x"]) + float(ob["width"])
+                if ob_b > top and ob_t < bottom and ob_r <= left + 4:
+                    limit = max(limit, int(ob_r) + 2)
+            new_left = _scan_outward(left - 1, limit - 1, -1, False, span_t, span_b)
+            if new_left < left:
+                left = max(0, new_left - 4)
+
+    return left, top, right, bottom
 
 
 def _extract_ocr_boxes(
@@ -424,7 +602,7 @@ def _square_tiny_axis_corner_bevels(
     if len(points) < 4:
         return points
 
-    max_bevel = min(9.0, max(6.0, float(min_dimension) * 0.04))
+    max_bevel = min(12.0, max(7.0, float(min_dimension) * 0.055))
     min_wall_len = 18.0
     cleaned = [list(pt) for pt in points]
 
@@ -442,7 +620,7 @@ def _square_tiny_axis_corner_bevels(
         changed = False
         n = len(cleaned)
         for index in range(n):
-            for span in (1, 2):
+            for span in (1, 2, 3):
                 if n - span < 3:
                     continue
                 p_prev = cleaned[(index - 1) % n]
@@ -455,13 +633,17 @@ def _square_tiny_axis_corner_bevels(
                 if axis_before is None or axis_after is None or axis_before == axis_after:
                     continue
 
-                if abs(p_end[0] - p_start[0]) > max_bevel or abs(p_end[1] - p_start[1]) > max_bevel:
-                    continue
-
                 if axis_before == "H":
                     corner = [p_end[0], p_start[1]]
                 else:
                     corner = [p_start[0], p_end[1]]
+
+                cluster_verts = [cleaned[(index + offset) % n] for offset in range(span + 1)]
+                if any(
+                    abs(pt[0] - corner[0]) > max_bevel or abs(pt[1] - corner[1]) > max_bevel
+                    for pt in cluster_verts
+                ):
+                    continue
 
                 # Replace p_start .. p_end (span + 1 vertices) with the exact 90-degree intersection
                 replace_indices = {(index + offset) % n for offset in range(span + 1)}
@@ -531,14 +713,13 @@ def _extract_internal_segments(
         mask_radius = max(2, round(circle["radius_px"] * 1.22) + 2)
         cv2.circle(stroke_interior_mask, (local_cx, local_cy), mask_radius, 0, thickness=-1)
 
-    denoised_gray = cv2.medianBlur(gray, 3)
     close_kernel = cv2.getStructuringElement(cv2.MORPH_RECT, (15, 15))
-    local_bg = cv2.morphologyEx(denoised_gray, cv2.MORPH_CLOSE, close_kernel)
-    blackhat = cv2.subtract(local_bg, denoised_gray)
+    local_bg = cv2.morphologyEx(gray, cv2.MORPH_CLOSE, close_kernel)
+    blackhat = cv2.subtract(local_bg, gray)
     unmasked_bg = cv2.morphologyEx(unmasked_gray, cv2.MORPH_CLOSE, close_kernel)
     unmasked_blackhat = cv2.subtract(unmasked_bg, unmasked_gray)
     stroke_mask = np.where(
-        (blackhat >= 30) & (stroke_interior_mask > 0),
+        (blackhat >= 28) & (stroke_interior_mask > 0),
         255,
         0,
     ).astype(np.uint8)
@@ -637,6 +818,7 @@ def _extract_internal_segments(
         stroke_mask,
         silhouette_mask,
         contour_edges,
+        points_px,
         circles_px,
         offset_x,
         offset_y,
@@ -833,6 +1015,27 @@ def _endpoint_anchor_distance(
     return best
 
 
+def _sharp_contour_corners(points_px: list[list[int]]) -> list[list[int]]:
+    corners: list[list[int]] = []
+    n = len(points_px)
+    if n < 3:
+        return corners
+    for idx in range(n):
+        p_prev = points_px[(idx - 1) % n]
+        p_curr = points_px[idx]
+        p_next = points_px[(idx + 1) % n]
+        dx1, dy1 = p_curr[0] - p_prev[0], p_curr[1] - p_prev[1]
+        dx2, dy2 = p_next[0] - p_curr[0], p_next[1] - p_curr[1]
+        l1 = math.hypot(dx1, dy1)
+        l2 = math.hypot(dx2, dy2)
+        if l1 < 4.0 or l2 < 4.0:
+            continue
+        dot = max(-1.0, min(1.0, (dx1 * dx2 + dy1 * dy2) / (l1 * l2)))
+        if math.degrees(math.acos(dot)) >= 25.0:
+            corners.append(p_curr)
+    return corners
+
+
 def _suppress_extension_and_dangling_strokes(
     segments: list[list[list[int]]],
     unmasked_gray,
@@ -840,6 +1043,7 @@ def _suppress_extension_and_dangling_strokes(
     stroke_mask,
     silhouette_mask,
     contour_edges,
+    points_px: list[list[int]],
     circles_px,
     offset_x: int,
     offset_y: int,
@@ -850,8 +1054,9 @@ def _suppress_extension_and_dangling_strokes(
         return segments
 
     thin_limit = max(1.6, float(min_dimension) * 0.006)
-    ext_thin_limit = max(3.5, float(min_dimension) * 0.012)
+    ext_thin_limit = max(2.4, float(min_dimension) * 0.009)
     short_stub_limit = max(28.0, float(min_dimension) * 0.14)
+    corner_vertices = _sharp_contour_corners(points_px)
 
     kept: list[list[list[int]]] = []
     for idx, seg in enumerate(segments):
@@ -862,23 +1067,44 @@ def _suppress_extension_and_dangling_strokes(
             kept.append(seg)
             continue
 
-        thickness = _sample_stroke_thickness(seg, stroke_mask, offset_x, offset_y, np)
-        if thickness <= ext_thin_limit and _has_external_collinear_continuation(
-            seg,
-            unmasked_gray,
-            unmasked_blackhat,
-            silhouette_mask,
-            offset_x,
-            offset_y,
-            min_dimension,
-        ):
-            continue
-
         other_segments = [s for jdx, s in enumerate(segments) if jdx != idx]
         d0 = _endpoint_anchor_distance(seg[0], contour_edges, circles_px, other_segments)
         d1 = _endpoint_anchor_distance(seg[1], contour_edges, circles_px, other_segments)
         free0 = d0 > 6.5
         free1 = d1 > 6.5
+
+        thickness = _sample_stroke_thickness(seg, stroke_mask, offset_x, offset_y, np)
+        at_corner0 = any(
+            math.hypot(seg[0][0] - vx, seg[0][1] - vy) <= 8.5
+            for vx, vy in corner_vertices
+        )
+        at_corner1 = any(
+            math.hypot(seg[1][0] - vx, seg[1][1] - vy) <= 8.5
+            for vx, vy in corner_vertices
+        )
+        # Real CAD step edges span wall-to-step-corner at solid edge weight;
+        # dimension extension lines often project outside the wall end of those corners.
+        is_corner_anchored_step = (
+            not free0
+            and not free1
+            and (at_corner0 or at_corner1)
+            and thickness > thin_limit
+        )
+        if (
+            not is_corner_anchored_step
+            and thickness <= ext_thin_limit
+            and _has_external_collinear_continuation(
+                seg,
+                unmasked_gray,
+                unmasked_blackhat,
+                silhouette_mask,
+                offset_x,
+                offset_y,
+                min_dimension,
+            )
+        ):
+            continue
+
         seg_len = math.hypot(seg[1][0] - seg[0][0], seg[1][1] - seg[0][1])
         if thickness <= thin_limit and (
             (free0 and free1)
@@ -899,20 +1125,14 @@ def _suppress_mottled_texture_lines(
     offset_y: int,
     np,
 ) -> list[list[list[int]]]:
-    """Drop low-ink mottled shading ripples inside uniform shaded faces."""
+    """Drop low-ink mottled shading ripples inside textured faces while keeping flat-face edges."""
     if not segments:
         return segments
 
     h, w = unmasked_gray.shape[:2]
+    min_dimension = min(h, w)
     kept: list[list[list[int]]] = []
     for seg in segments:
-        face_contrast = _sample_face_contrast(
-            seg, unmasked_gray, silhouette_mask, offset_x, offset_y, np
-        )
-        if face_contrast is None or face_contrast >= 12.0:
-            kept.append(seg)
-            continue
-
         (x0, y0), (x1, y1) = seg
         dx, dy = x1 - x0, y1 - y0
         seg_len = math.hypot(dx, dy)
@@ -920,11 +1140,19 @@ def _suppress_mottled_texture_lines(
             continue
         nx, ny = -dy / seg_len, dx / seg_len
 
+        face_vals = []
         min_grays = []
         max_bhs = []
         for frac in (0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85):
             cx = x0 + frac * dx - offset_x
             cy = y0 + frac * dy - offset_y
+            for dist_px in (-6.0, -4.5, 4.5, 6.0):
+                fx = round(cx + nx * dist_px)
+                fy = round(cy + ny * dist_px)
+                if 0 <= fx < w and 0 <= fy < h and silhouette_mask[fy, fx] > 0:
+                    val = int(unmasked_gray[fy, fx])
+                    if val >= 25:
+                        face_vals.append(val)
             local_min = 255
             local_bh = 0
             for lat in (-2, -1, 0, 1, 2):
@@ -937,10 +1165,24 @@ def _suppress_mottled_texture_lines(
                 min_grays.append(local_min)
                 max_bhs.append(local_bh)
 
-        if not min_grays:
+        # Flat/smooth CAD faces have very low local texture variance: keep all step edges.
+        face_std = float(np.std(face_vals)) if len(face_vals) >= 6 else 0.0
+        if face_std < 12.0:
+            kept.append(seg)
+            continue
+
+        face_contrast = _sample_face_contrast(
+            seg, unmasked_gray, silhouette_mask, offset_x, offset_y, np
+        )
+        if face_contrast is None or face_contrast >= 12.0:
+            kept.append(seg)
+            continue
+
+        # On mottled metallic faces, only retain strong full-span step/shoulder lines.
+        if not min_grays or seg_len < max(24.0, float(min_dimension) * 0.45):
             continue
         dark_ink_fraction = sum(
-            1 for g_val, bh_val in zip(min_grays, max_bhs) if g_val <= 52 and bh_val >= 35
+            1 for g_val, bh_val in zip(min_grays, max_bhs) if g_val <= 60 and bh_val >= 35
         ) / len(min_grays)
         if dark_ink_fraction < 0.5:
             continue
@@ -1301,7 +1543,7 @@ def _detect_internal_circles(
 ):
     min_dimension = min(gray.shape[:2])
     min_radius = max(3, int(min_dimension * 0.025))
-    max_radius = max(min_radius + 1, int(min_dimension * 0.22))
+    max_radius = max(min_radius + 1, int(min_dimension * 0.42))
 
     # (priority_score, min_edge_support, cx, cy, radius, requires_contrast, is_hough)
     raw_candidates: list[tuple[float, float, float, float, float, bool, bool]] = []
@@ -1315,7 +1557,7 @@ def _detect_internal_circles(
         bright_closed = cv2.morphologyEx(
             bright,
             cv2.MORPH_CLOSE,
-            cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)),
+            cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (7, 7)),
         )
         bright_contours, _ = cv2.findContours(
             bright_closed,
@@ -1443,7 +1685,13 @@ def _detect_internal_circles(
             in_y = np.clip(np.rint(center_y + radius * 0.5 * np.sin(angles)).astype(int), 0, gray.shape[0] - 1)
             out_x = np.clip(np.rint(center_x + radius * 1.3 * np.cos(angles)).astype(int), 0, gray.shape[1] - 1)
             out_y = np.clip(np.rint(center_y + radius * 1.3 * np.sin(angles)).astype(int), 0, gray.shape[0] - 1)
-            if float(np.percentile(unmasked_gray[in_y, in_x], 75)) - float(np.median(unmasked_gray[out_y, out_x])) < 35.0:
+            inside_ring = silhouette_mask[out_y, out_x] > 0
+            if int(np.count_nonzero(inside_ring)) < 6:
+                out_x = np.clip(np.rint(center_x + (radius + 4.0) * np.cos(angles)).astype(int), 0, gray.shape[1] - 1)
+                out_y = np.clip(np.rint(center_y + (radius + 4.0) * np.sin(angles)).astype(int), 0, gray.shape[0] - 1)
+                inside_ring = silhouette_mask[out_y, out_x] > 0
+            ring_vals = unmasked_gray[out_y[inside_ring], out_x[inside_ring]] if np.any(inside_ring) else unmasked_gray[out_y, out_x]
+            if float(np.percentile(unmasked_gray[in_y, in_x], 75)) - float(np.median(ring_vals)) < 35.0:
                 continue
 
         global_center = [
@@ -1521,16 +1769,34 @@ def _render_sketch_sheet(views, source_shape, cv2, np):
         return np.full((1, 1, 3), 255, dtype=np.uint8), [0, 0]
 
     boxes = [view["bbox_px"] for view in views]
-    left = max(0, int(min(box["x"] for box in boxes)))
-    top = max(0, int(min(box["y"] for box in boxes)))
-    right = min(
-        source_width,
-        int(max(box["x"] + box["width"] for box in boxes) + 0.999),
-    )
-    bottom = min(
-        source_height,
-        int(max(box["y"] + box["height"] for box in boxes) + 0.999),
-    )
+    xs_min = [float(box["x"]) for box in boxes]
+    ys_min = [float(box["y"]) for box in boxes]
+    xs_max = [float(box["x"]) + float(box["width"]) for box in boxes]
+    ys_max = [float(box["y"]) + float(box["height"]) for box in boxes]
+    for view in views:
+        for pt in view.get("points_px", []):
+            xs_min.append(float(pt[0]))
+            xs_max.append(float(pt[0]))
+            ys_min.append(float(pt[1]))
+            ys_max.append(float(pt[1]))
+        for seg in view.get("segments_px", []):
+            for pt in seg:
+                xs_min.append(float(pt[0]))
+                xs_max.append(float(pt[0]))
+                ys_min.append(float(pt[1]))
+                ys_max.append(float(pt[1]))
+        for circle in view.get("circles_px", []):
+            cx, cy = circle["center_px"]
+            r = float(circle["radius_px"])
+            xs_min.append(cx - r)
+            xs_max.append(cx + r)
+            ys_min.append(cy - r)
+            ys_max.append(cy + r)
+
+    left = max(0, int(min(xs_min)))
+    top = max(0, int(min(ys_min)))
+    right = min(source_width, int(max(xs_max) + 0.999))
+    bottom = min(source_height, int(max(ys_max) + 0.999))
     margin = 16
     sheet_origin = [left - margin, top - margin]
     canvas = np.full(
