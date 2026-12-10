@@ -295,6 +295,8 @@ class App(ctk.CTk):
             f"[DRAWING ANALYSIS] Processing {pdf_path.name}; model output will be archived centrally."
         )
 
+        started_at = time.perf_counter()
+
         def worker():
             try:
                 from ..services.drawing_analysis import analyze_drawing_source
@@ -304,14 +306,14 @@ class App(ctk.CTk):
                 self.after(
                     0,
                     lambda error=exc: self._pdf_analysis_finished(
-                        pdf_path, output_dir, None, None, error
+                        pdf_path, output_dir, None, None, error, time.perf_counter() - started_at
                     ),
                 )
             else:
                 self.after(
                     0,
                     lambda: self._pdf_analysis_finished(
-                        pdf_path, output_dir, report, interpretation, None
+                        pdf_path, output_dir, report, interpretation, None, time.perf_counter() - started_at
                     ),
                 )
 
@@ -321,7 +323,9 @@ class App(ctk.CTk):
             self.btn_pdf_analysis.configure(state="normal")
             messagebox.showerror("PDF analysis", f"Could not start analysis:\n{exc}")
 
-    def _pdf_analysis_finished(self, pdf_path, output_dir, report, interpretation, error):
+    def _pdf_analysis_finished(
+        self, pdf_path, output_dir, report, interpretation, error, elapsed_seconds=None
+    ):
         self.btn_pdf_analysis.configure(state="normal")
         if error is not None:
             shutil.rmtree(output_dir, ignore_errors=True)
@@ -329,8 +333,9 @@ class App(ctk.CTk):
             messagebox.showerror("Drawing analysis failed", str(error))
             return
 
+        duration_note = f" in {elapsed_seconds:.1f}s" if elapsed_seconds is not None else ""
         self.safe_log_to_sw_panel(
-            f"[DRAWING ANALYSIS] Complete: {report['page_count']} page(s), "
+            f"[DRAWING ANALYSIS] Complete{duration_note}: {report['page_count']} page(s), "
             f"{interpretation['summary']['dimension_candidate_count']} dimension candidate(s), "
             f"{interpretation['summary']['symbol_annotation_count']} symbol annotation(s). "
             f"Offline OCR: {report.get('offline_ocr', {}).get('status', 'not reported')}. "

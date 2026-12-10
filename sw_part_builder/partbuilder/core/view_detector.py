@@ -118,6 +118,37 @@ def _build_model(num_classes: int):
     return model
 
 
+_MODEL_CACHE_LOCK = None
+_MODEL_CACHE: dict[tuple[str, int, str], Any] = {}
+
+
+def _load_detector_model(checkpoint_path: Path, device):
+    import threading
+    import torch
+
+    global _MODEL_CACHE_LOCK
+    if _MODEL_CACHE_LOCK is None:
+        _MODEL_CACHE_LOCK = threading.Lock()
+
+    resolved = checkpoint_path.resolve()
+    mtime_ns = resolved.stat().st_mtime_ns
+    cache_key = (str(resolved), mtime_ns, str(device))
+    with _MODEL_CACHE_LOCK:
+        cached = _MODEL_CACHE.get(cache_key)
+        if cached is not None:
+            return cached
+
+        model = _build_model(len(CLASS_NAMES)).to(device)
+        checkpoint = torch.load(resolved, map_location=device)
+        if not isinstance(checkpoint, dict) or "model" not in checkpoint:
+            raise ValueError(f"Unsupported detector checkpoint: {checkpoint_path}")
+        model.load_state_dict(checkpoint["model"])
+        model.eval()
+        _MODEL_CACHE.clear()
+        _MODEL_CACHE[cache_key] = model
+        return model
+
+
 def evaluate_image(
     image_path: str | Path,
     checkpoint_path: str | Path,
@@ -139,12 +170,7 @@ def evaluate_image(
         raise FileNotFoundError(f"Detector checkpoint does not exist: {checkpoint_path}")
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
-    model = _build_model(len(CLASS_NAMES)).to(device)
-    checkpoint = torch.load(checkpoint_path, map_location=device)
-    if not isinstance(checkpoint, dict) or "model" not in checkpoint:
-        raise ValueError(f"Unsupported detector checkpoint: {checkpoint_path}")
-    model.load_state_dict(checkpoint["model"])
-    model.eval()
+    model = _load_detector_model(checkpoint_path, device)
 
     with Image.open(image_path) as source:
         image = source.convert("RGB")
@@ -175,7 +201,7 @@ def evaluate_image(
         )
 
     output_path.parent.mkdir(parents=True, exist_ok=True)
-    preview.save(output_path)
+    preview.save(output_path, compress_level=1)
     return {
         "status": "ok",
         "device": str(device),

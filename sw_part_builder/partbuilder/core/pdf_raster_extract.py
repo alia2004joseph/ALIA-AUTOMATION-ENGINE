@@ -142,6 +142,7 @@ def extract_page_drawing_raster(
     page_index: int,
     *,
     dpi: int = 300,
+    rendered_gray: np.ndarray | None = None,
 ) -> tuple[np.ndarray | None, dict[str, Any]]:
     """Extract a likely drawing raster from a PDF page.
 
@@ -168,7 +169,11 @@ def extract_page_drawing_raster(
                 },
             }
 
-        rendered = _render_page_grayscale(path, page_index, dpi)
+        rendered = (
+            rendered_gray
+            if rendered_gray is not None and rendered_gray.size
+            else _render_page_grayscale(path, page_index, dpi)
+        )
         if rendered is not None and rendered.size:
             sx = rendered.shape[1] / max(float(page.width), 1.0)
             sy = rendered.shape[0] / max(float(page.height), 1.0)
@@ -190,7 +195,11 @@ def extract_page_drawing_raster(
                     },
                 }
 
-    full_page = _render_page_grayscale(path, page_index, dpi)
+    full_page = (
+        rendered_gray
+        if rendered_gray is not None and rendered_gray.size
+        else _render_page_grayscale(path, page_index, dpi)
+    )
     if full_page is not None and full_page.size:
         return full_page, {
             "extraction_method": "page-render-fallback",

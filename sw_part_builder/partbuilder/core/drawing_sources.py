@@ -36,27 +36,37 @@ def _inspect_raster(
     overlay_png = analysis_dir / "page-001-raster-overlay.png"
     orthographic_png = analysis_dir / "page-001-orthographic-views.png"
     drawing_layout_png = analysis_dir / "page-001-drawing-view-layout.png"
+    from .offline_ocr import get_offline_ocr_status, recognize_image_text
     from .raster_drawing_analyzer import analyze_raster_drawing
 
-    raster_report = analyze_raster_drawing(
-        image,
-        output_png=overlay_png,
-        orthographic_views_png=orthographic_png,
-        drawing_layout_png=drawing_layout_png,
-        preserve_full_frame=True,
-    )
-    from .offline_ocr import get_offline_ocr_status, recognize_image_text
-
     if run_ocr:
-        ocr_words, ocr_status = recognize_image_text(image)
+        from concurrent.futures import ThreadPoolExecutor
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            ocr_future = pool.submit(recognize_image_text, image)
+            raster_report = analyze_raster_drawing(
+                image,
+                output_png=overlay_png,
+                orthographic_views_png=orthographic_png,
+                drawing_layout_png=drawing_layout_png,
+                preserve_full_frame=True,
+            )
+            ocr_words, ocr_status = ocr_future.result()
     else:
+        raster_report = analyze_raster_drawing(
+            image,
+            output_png=overlay_png,
+            orthographic_views_png=orthographic_png,
+            drawing_layout_png=drawing_layout_png,
+            preserve_full_frame=True,
+        )
         ocr_words = []
         ocr_status = {
             **get_offline_ocr_status(),
             "status": "not_requested",
         }
     with Image.fromarray(image) as rendered:
-        rendered.save(page_png, format="PNG")
+        rendered.save(page_png, format="PNG", compress_level=1)
 
     return {
         "status": "ok",

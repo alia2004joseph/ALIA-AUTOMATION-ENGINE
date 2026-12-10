@@ -130,6 +130,7 @@ def inspect_pdf(
         ) from exc
 
     pages = []
+    raster_page_refs: list[tuple[int, Any]] = []
     try:
         with pdfplumber.open(path) as document:
             if not document.pages:
@@ -170,17 +171,33 @@ def inspect_pdf(
                 }
                 if classify:
                     page_report["classified_entities"] = _classify_page_entities(page_report)
-                if analyze_raster and images:
-                    page_report["raster_analysis"] = _analyze_page_raster(
-                        pdf_path=path,
-                        page=page,
-                        page_number=page_index + 1,
-                        dpi=render_dpi,
-                        output_dir=analysis_dir,
-                        preserve_full_frame=preserve_overlay_frame,
-                        run_ocr=run_ocr,
-                    )
                 pages.append(page_report)
+                if analyze_raster and images:
+                    raster_page_refs.append((page_index, page_report))
+
+            rendered_grays: dict[int, Any] = {}
+            if render_dir is not None:
+                rendered_grays = _render_pages(
+                    path,
+                    Path(render_dir),
+                    render_dpi,
+                    pages,
+                    return_grayscale=analyze_raster,
+                )
+
+            for page_index, page_report in raster_page_refs:
+                page = document.pages[page_index]
+                page_number = page_index + 1
+                page_report["raster_analysis"] = _analyze_page_raster(
+                    pdf_path=path,
+                    page=page,
+                    page_number=page_number,
+                    dpi=render_dpi,
+                    output_dir=analysis_dir,
+                    preserve_full_frame=preserve_overlay_frame,
+                    run_ocr=run_ocr,
+                    rendered_gray=rendered_grays.pop(page_number, None),
+                )
     except PdfInspectionError:
         raise
     except Exception as exc:
@@ -248,7 +265,6 @@ def inspect_pdf(
         report["summary"]["classified_role_counts"] = _summarize_roles(pages)
 
     if render_dir is not None:
-        _render_pages(path, Path(render_dir), render_dpi, report["pages"])
         if preserve_overlay_frame and analyze_raster:
             for page_report in report["pages"]:
                 raster = page_report.get("raster_analysis")
@@ -349,7 +365,7 @@ def _write_full_page_raster_overlay(
     overlay_path = render_dir / (
         f"page-{int(page_report['page_number']):03d}-full-page-overlay.png"
     )
-    canvas.save(overlay_path, format="PNG")
+    canvas.save(overlay_path, format="PNG", compress_level=1)
     canvas.close()
     return overlay_path
 
@@ -431,6 +447,7 @@ def _analyze_page_raster(
     output_dir: str | os.PathLike[str] | None = None,
     preserve_full_frame: bool = False,
     run_ocr: bool = False,
+    rendered_gray: Any = None,
 ) -> dict[str, Any]:
     try:
         from .raster_drawing_analyzer import analyze_raster_drawing
@@ -440,7 +457,13 @@ def _analyze_page_raster(
             "note": f"Raster analysis unavailable: {exc}",
         }
 
-    image, extraction = extract_page_drawing_raster(pdf_path, page, page_number - 1, dpi=dpi)
+    image, extraction = extract_page_drawing_raster(
+        pdf_path,
+        page,
+        page_number - 1,
+        dpi=dpi,
+        rendered_gray=rendered_gray,
+    )
     if image is None:
         return {
             "status": "error",
@@ -459,18 +482,32 @@ def _analyze_page_raster(
         drawing_layout_path = (
             Path(output_dir) / f"page-{page_number:03d}-drawing-view-layout.png"
         )
-    result = analyze_raster_drawing(
-        image,
-        output_png=overlay_path,
-        orthographic_views_png=orthographic_views_path,
-        drawing_layout_png=drawing_layout_path,
-        extraction=extraction,
-        preserve_full_frame=preserve_full_frame,
-    )
+
     if run_ocr:
+        from concurrent.futures import ThreadPoolExecutor
+
         from .offline_ocr import recognize_image_text
 
-        result["ocr_text"], result["offline_ocr"] = recognize_image_text(image)
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            ocr_future = pool.submit(recognize_image_text, image)
+            result = analyze_raster_drawing(
+                image,
+                output_png=overlay_path,
+                orthographic_views_png=orthographic_views_path,
+                drawing_layout_png=drawing_layout_path,
+                extraction=extraction,
+                preserve_full_frame=preserve_full_frame,
+            )
+            result["ocr_text"], result["offline_ocr"] = ocr_future.result()
+    else:
+        result = analyze_raster_drawing(
+            image,
+            output_png=overlay_path,
+            orthographic_views_png=orthographic_views_path,
+            drawing_layout_png=drawing_layout_path,
+            extraction=extraction,
+            preserve_full_frame=preserve_full_frame,
+        )
     return result
 
 
@@ -479,7 +516,9 @@ def _render_pages(
     render_dir: Path,
     dpi: int,
     pages: list[dict[str, Any]],
-) -> None:
+    *,
+    return_grayscale: bool = False,
+) -> dict[int, Any]:
     try:
         import pypdfium2 as pdfium
     except ImportError as exc:
@@ -490,8 +529,11 @@ def _render_pages(
 
     render_dir.mkdir(parents=True, exist_ok=True)
     document = None
+    rendered_grays: dict[int, Any] = {}
     try:
         document = pdfium.PdfDocument(str(pdf_path))
+        if return_grayscale:
+            import numpy as np
         for page_index, page_report in enumerate(pages):
             pdf_page = document[page_index]
             bitmap = None
@@ -500,7 +542,9 @@ def _render_pages(
                 bitmap = pdf_page.render(scale=dpi / 72.0)
                 image = bitmap.to_pil()
                 filename = f"page-{page_index + 1:03d}.png"
-                image.save(render_dir / filename, format="PNG")
+                image.save(render_dir / filename, format="PNG", compress_level=1)
+                if return_grayscale:
+                    rendered_grays[page_index + 1] = np.asarray(image.convert("L"))
                 page_report["render"] = {
                     "file": filename,
                     "width_px": int(image.width),
@@ -519,6 +563,7 @@ def _render_pages(
     finally:
         if document is not None:
             document.close()
+    return rendered_grays
 
 
 def main(argv: list[str] | None = None) -> int:

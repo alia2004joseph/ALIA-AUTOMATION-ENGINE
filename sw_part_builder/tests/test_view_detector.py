@@ -47,3 +47,44 @@ def test_non_isometric_view_regions_rejects_detector_detail_overlapping_isometri
 
     assert len(regions) == 1
     assert regions[0]["classification"] == "orthographic"
+
+
+def test_load_detector_model_caches_until_checkpoint_mtime_changes(tmp_path, monkeypatch):
+    import os
+    import pytest
+
+    torch = pytest.importorskip("torch")
+    from partbuilder.core import view_detector
+
+    checkpoint = tmp_path / "detector.pt"
+    checkpoint.write_bytes(b"v1")
+
+    class DummyModel:
+        def to(self, _device):
+            return self
+
+        def load_state_dict(self, _state):
+            return None
+
+        def eval(self):
+            return self
+
+    build_calls = []
+    monkeypatch.setattr(view_detector, "_MODEL_CACHE", {})
+    monkeypatch.setattr(
+        view_detector,
+        "_build_model",
+        lambda num_classes: build_calls.append(num_classes) or DummyModel(),
+    )
+    monkeypatch.setattr(torch, "load", lambda *_args, **_kwargs: {"model": {}})
+
+    first = view_detector._load_detector_model(checkpoint, torch.device("cpu"))
+    second = view_detector._load_detector_model(checkpoint, torch.device("cpu"))
+    assert first is second
+    assert len(build_calls) == 1
+
+    stat = checkpoint.stat()
+    os.utime(checkpoint, ns=(stat.st_atime_ns, stat.st_mtime_ns + 1_000_000))
+    third = view_detector._load_detector_model(checkpoint, torch.device("cpu"))
+    assert third is not first
+    assert len(build_calls) == 2

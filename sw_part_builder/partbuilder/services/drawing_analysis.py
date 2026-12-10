@@ -24,18 +24,26 @@ def analyze_drawing_source(source_path, output_dir):
         output_dir=output_dir,
         run_ocr=True,
     )
-    interpretation = interpret_drawing(report)
 
     if VIEW_DETECTOR_CHECKPOINT.is_file():
+        from concurrent.futures import ThreadPoolExecutor
+
         from ..core.view_detector import evaluate_report
 
-        report["view_detector_evaluation"] = evaluate_report(
-            report,
-            VIEW_DETECTOR_CHECKPOINT,
-            VIEW_DETECTOR_PREDICTIONS,
-            output_prefix=source_path.stem,
-        )
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            detector_future = pool.submit(
+                evaluate_report,
+                report,
+                VIEW_DETECTOR_CHECKPOINT,
+                VIEW_DETECTOR_PREDICTIONS,
+                output_prefix=source_path.stem,
+            )
+            interpretation = interpret_drawing(report)
+            _add_ocr_overlay_pngs(report, output_dir)
+            report["view_detector_evaluation"] = detector_future.result()
     else:
+        interpretation = interpret_drawing(report)
+        _add_ocr_overlay_pngs(report, output_dir)
         report["view_detector_evaluation"] = {
             "status": "checkpoint_missing",
             "checkpoint": str(VIEW_DETECTOR_CHECKPOINT),
@@ -44,7 +52,6 @@ def analyze_drawing_source(source_path, output_dir):
         }
 
     _add_automatic_2d_redraws(report, output_dir)
-    _add_ocr_overlay_pngs(report, output_dir)
 
     (output_dir / "report.json").write_text(
         json.dumps(report, indent=2, ensure_ascii=False) + "\n",
@@ -118,7 +125,7 @@ def _add_ocr_overlay_pngs(report: dict, output_dir: Path) -> None:
             if text:
                 label_y = max(0, top - 12)
                 draw.text((x0, label_y), text, fill=color)
-        canvas.save(overlay_path, format="PNG")
+        canvas.save(overlay_path, format="PNG", compress_level=1)
         canvas.close()
         raster["ocr_overlay_png"] = str(overlay_path)
 
@@ -157,7 +164,9 @@ def _add_automatic_2d_redraws(report, output_dir):
         sketch_sheet_path = Path(output_dir) / (
             f"page-{int(page['page_number']):03d}-reconstructed-sketches.png"
         )
-        Image.fromarray(result["sketch_sheet_rgb"]).save(sketch_sheet_path)
+        Image.fromarray(result["sketch_sheet_rgb"]).save(
+            sketch_sheet_path, format="PNG", compress_level=1
+        )
         raster["automatic_2d_redraw"] = {
             "status": result["status"],
             "coordinate_system": result["coordinate_system"],
