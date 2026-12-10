@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from partbuilder.services import drawing_analysis
 
 
@@ -64,3 +66,47 @@ def test_source_pixel_view_regions_maps_scaled_analyzer_boxes():
         "width": 160.0,
         "height": 120.0,
     }
+
+
+def test_resolve_ocr_source_png_prefers_drawing_views_and_falls_back_to_render(tmp_path):
+    rendered_png = tmp_path / "page-001.png"
+    rendered_png.write_bytes(b"png")
+    drawing_png = tmp_path / "page-001-drawing-view-layout.png"
+    drawing_png.write_bytes(b"png")
+
+    page_with_drawing = {
+        "render": {"file": rendered_png.name},
+        "raster_analysis": {"drawing_views_png": str(drawing_png)},
+    }
+    assert drawing_analysis._resolve_ocr_source_png(page_with_drawing, tmp_path) == drawing_png
+
+    page_render_only = {"render": {"file": rendered_png.name}, "raster_analysis": {}}
+    assert drawing_analysis._resolve_ocr_source_png(page_render_only, tmp_path) == rendered_png
+
+
+def test_add_ocr_overlay_pngs_writes_annotated_png_and_keeps_source(tmp_path):
+    Image = pytest.importorskip("PIL.Image")
+
+    source_png = tmp_path / "page-001-drawing-view-layout.png"
+    Image.new("RGB", (120, 80), color=(255, 255, 255)).save(source_png)
+
+    report = {
+        "pages": [{
+            "page_number": 1,
+            "raster_analysis": {
+                "drawing_views_png": str(source_png),
+                "ocr_text": [{
+                    "text": "12",
+                    "bbox_px": {"x0": 20, "top": 20, "x1": 45, "bottom": 40},
+                }],
+            },
+        }]
+    }
+
+    drawing_analysis._add_ocr_overlay_pngs(report, tmp_path)
+
+    raster = report["pages"][0]["raster_analysis"]
+    assert raster["ocr_source_png"] == str(source_png)
+    overlay_path = tmp_path / "page-001-ocr-overlay.png"
+    assert raster["ocr_overlay_png"] == str(overlay_path)
+    assert overlay_path.is_file()

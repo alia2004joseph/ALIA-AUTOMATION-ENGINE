@@ -44,6 +44,7 @@ def analyze_drawing_source(source_path, output_dir):
         }
 
     _add_automatic_2d_redraws(report, output_dir)
+    _add_ocr_overlay_pngs(report, output_dir)
 
     (output_dir / "report.json").write_text(
         json.dumps(report, indent=2, ensure_ascii=False) + "\n",
@@ -54,6 +55,72 @@ def analyze_drawing_source(source_path, output_dir):
         encoding="utf-8",
     )
     return report, interpretation
+
+
+def _resolve_ocr_source_png(page: dict, output_dir: Path) -> Path | None:
+    """Return the extracted drawing or rendered page PNG used for OCR/visual inspection."""
+    raster = page.get("raster_analysis") or {}
+    candidates = [
+        raster.get("ocr_source_png"),
+        raster.get("drawing_views_png"),
+        raster.get("full_page_overlay_png"),
+        raster.get("overlay_png"),
+    ]
+    rendered = (page.get("render") or {}).get("file")
+    if rendered:
+        candidates.append(Path(output_dir) / rendered)
+
+    for candidate in candidates:
+        if candidate:
+            path = Path(candidate)
+            if path.is_file():
+                return path
+    return None
+
+
+def _add_ocr_overlay_pngs(report: dict, output_dir: Path) -> None:
+    """Attach source PNG and optional OCR-annotated overlay PNG paths per page."""
+    pages = report.get("pages", [])
+    if not pages:
+        return
+
+    for page in pages:
+        source_png = _resolve_ocr_source_png(page, Path(output_dir))
+        if source_png is None:
+            continue
+        raster = page.setdefault("raster_analysis", {})
+        raster["ocr_source_png"] = str(source_png)
+
+        ocr_words = raster.get("ocr_text") or page.get("ocr_text") or []
+        if not ocr_words:
+            continue
+
+        from PIL import Image, ImageDraw
+
+        overlay_path = Path(output_dir) / (
+            f"page-{int(page.get('page_number', 1)):03d}-ocr-overlay.png"
+        )
+        with Image.open(source_png) as source:
+            canvas = source.convert("RGB")
+        draw = ImageDraw.Draw(canvas)
+        for word in ocr_words:
+            box = word.get("bbox_px") or {}
+            if not all(key in box for key in ("x0", "top", "x1", "bottom")):
+                continue
+            x0 = int(box["x0"])
+            top = int(box["top"])
+            x1 = int(box["x1"])
+            bottom = int(box["bottom"])
+            text = str(word.get("text", "")).strip()
+            has_digit = any(ch.isdigit() for ch in text)
+            color = (0, 140, 220) if has_digit else (130, 130, 130)
+            draw.rectangle((x0, top, x1, bottom), outline=color, width=2)
+            if text:
+                label_y = max(0, top - 12)
+                draw.text((x0, label_y), text, fill=color)
+        canvas.save(overlay_path, format="PNG")
+        canvas.close()
+        raster["ocr_overlay_png"] = str(overlay_path)
 
 
 def _add_automatic_2d_redraws(report, output_dir):

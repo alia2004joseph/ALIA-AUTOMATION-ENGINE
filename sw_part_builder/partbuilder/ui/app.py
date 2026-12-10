@@ -360,8 +360,8 @@ class App(ctk.CTk):
 
         window.protocol("WM_DELETE_WINDOW", close_sketch_page)
         window.title(f"Reconstructed 2D sketches: {pdf_path.name}")
-        window.geometry("1240x900")
-        window.minsize(900, 640)
+        window.geometry("1420x900")
+        window.minsize(1040, 680)
         window.grid_columnconfigure(0, weight=1)
         window.grid_rowconfigure(2, weight=1)
 
@@ -378,46 +378,139 @@ class App(ctk.CTk):
                 "unverified values and are not drawn as sketch geometry. "
                 "Sketch coordinates are currently in source-image pixels."
             ),
-            wraplength=1180,
+            wraplength=1360,
             justify="left",
         ).grid(row=1, column=0, sticky="ew", padx=12, pady=6)
 
         page_values = [f"Page {page['page_number']}" for page in report["pages"]]
         selected_page = ctk.StringVar(value=page_values[0])
+        selected_ocr_mode = ctk.StringVar(value="Source / OCR PNG")
+        current_ocr_path: list[Path | None] = [None]
+        current_sketch_path: list[Path | None] = [None]
+
         controls = ctk.CTkFrame(window, fg_color="transparent")
         controls.grid(row=2, column=0, sticky="nsew", padx=12, pady=6)
         controls.grid_columnconfigure(0, weight=1)
+        controls.grid_columnconfigure(1, weight=1)
         controls.grid_rowconfigure(1, weight=1)
+
+        toolbar = ctk.CTkFrame(controls, fg_color="transparent")
+        toolbar.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 6))
+        toolbar.grid_columnconfigure(0, weight=1)
+        ocr_mode_switch = ctk.CTkSegmentedButton(
+            toolbar,
+            values=["Source / OCR PNG"],
+            variable=selected_ocr_mode,
+            command=lambda _value: show_page(),
+        )
+        ocr_mode_switch.grid(row=0, column=0, sticky="w")
         if len(page_values) > 1:
             ctk.CTkOptionMenu(
-                controls,
+                toolbar,
                 values=page_values,
                 variable=selected_page,
                 command=lambda _value: show_page(),
-            ).grid(row=0, column=0, sticky="e", padx=8, pady=(0, 6))
+            ).grid(row=0, column=1, sticky="e", padx=(8, 0))
         else:
             ctk.CTkLabel(
-                controls,
+                toolbar,
                 text=page_values[0],
                 text_color="#9A9A9A",
-            ).grid(row=0, column=0, sticky="e", padx=8, pady=(0, 6))
+            ).grid(row=0, column=1, sticky="e", padx=(8, 0))
+
+        def open_png_file(image_path: Path | None, label_name: str):
+            if image_path is None or not image_path.is_file():
+                messagebox.showerror(
+                    label_name,
+                    f"The {label_name} file is no longer available.",
+                    parent=window,
+                )
+                return
+            try:
+                if sys.platform.startswith("win"):
+                    os.startfile(str(image_path))
+                elif sys.platform == "darwin":
+                    subprocess.Popen(["open", str(image_path)])
+                else:
+                    subprocess.Popen(["xdg-open", str(image_path)])
+            except OSError as exc:
+                messagebox.showerror(
+                    f"Could not open {label_name}",
+                    f"Could not open {image_path}:\n{exc}",
+                    parent=window,
+                )
+
+        ocr_frame = ctk.CTkFrame(controls)
+        ocr_frame.grid(row=1, column=0, sticky="nsew", padx=(0, 6))
+        ocr_frame.grid_columnconfigure(0, weight=1)
+        ocr_frame.grid_rowconfigure(1, weight=1)
+        ocr_header = ctk.CTkFrame(ocr_frame, fg_color="transparent")
+        ocr_header.grid(row=0, column=0, sticky="ew", padx=8, pady=(8, 4))
+        ocr_header.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(
+            ocr_header,
+            text="OCR / Source PNG",
+            font=ctk.CTkFont(size=14, weight="bold"),
+        ).grid(row=0, column=0, sticky="w")
+        open_ocr_button = ctk.CTkButton(
+            ocr_header,
+            text="Open PNG",
+            width=110,
+            command=lambda: open_png_file(current_ocr_path[0], "OCR / Source PNG"),
+        )
+        open_ocr_button.grid(row=0, column=1, sticky="e")
+        ocr_image_label = ctk.CTkLabel(ocr_frame, text="Loading OCR / source PNG...")
+        ocr_image_label.grid(row=1, column=0, sticky="nsew", padx=8, pady=8)
+        ocr_source_image = [None]
 
         sketch_frame = ctk.CTkFrame(controls)
-        sketch_frame.grid(row=1, column=0, sticky="nsew")
+        sketch_frame.grid(row=1, column=1, sticky="nsew", padx=(6, 0))
         sketch_frame.grid_columnconfigure(0, weight=1)
-        sketch_frame.grid_rowconfigure(0, weight=1)
+        sketch_frame.grid_rowconfigure(1, weight=1)
+        sketch_header = ctk.CTkFrame(sketch_frame, fg_color="transparent")
+        sketch_header.grid(row=0, column=0, sticky="ew", padx=8, pady=(8, 4))
+        sketch_header.grid_columnconfigure(0, weight=1)
+        ctk.CTkLabel(
+            sketch_header,
+            text="Reconstructed 2D sketches",
+            font=ctk.CTkFont(size=14, weight="bold"),
+        ).grid(row=0, column=0, sticky="w")
+        open_sketch_button = ctk.CTkButton(
+            sketch_header,
+            text="Open Sketches PNG",
+            width=150,
+            command=lambda: open_png_file(
+                current_sketch_path[0], "Reconstructed 2D sketches PNG"
+            ),
+        )
+        open_sketch_button.grid(row=0, column=1, sticky="e")
         sketch_label = ctk.CTkLabel(sketch_frame, text="Loading reconstructed sketches...")
-        sketch_label.grid(row=0, column=0, sticky="nsew", padx=8, pady=8)
-        dimensions_box = ctk.CTkTextbox(controls, height=150, wrap="word")
-        dimensions_box.grid(row=2, column=0, sticky="ew", pady=(8, 0))
-        source_image = [None]
+        sketch_label.grid(row=1, column=0, sticky="nsew", padx=8, pady=8)
+        sketch_source_image = [None]
+
+        dimensions_box = ctk.CTkTextbox(controls, height=140, wrap="word")
+        dimensions_box.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(8, 0))
+
+        def resize_ocr_preview(_event=None):
+            if ocr_source_image[0] is None:
+                return
+            available_width = max(120, ocr_frame.winfo_width() - 24)
+            available_height = max(120, ocr_frame.winfo_height() - 64)
+            preview = ocr_source_image[0].copy()
+            preview.thumbnail((available_width, available_height))
+            window.ocr_preview_image = ctk.CTkImage(
+                light_image=preview,
+                dark_image=preview,
+                size=preview.size,
+            )
+            ocr_image_label.configure(image=window.ocr_preview_image, text="")
 
         def resize_sketch_sheet(_event=None):
-            if source_image[0] is None:
+            if sketch_source_image[0] is None:
                 return
             available_width = max(120, sketch_frame.winfo_width() - 24)
-            available_height = max(120, sketch_frame.winfo_height() - 24)
-            preview = source_image[0].copy()
+            available_height = max(120, sketch_frame.winfo_height() - 64)
+            preview = sketch_source_image[0].copy()
             preview.thumbnail((available_width, available_height))
             window.sketch_sheet_image = ctk.CTkImage(
                 light_image=preview,
@@ -426,22 +519,107 @@ class App(ctk.CTk):
             )
             sketch_label.configure(image=window.sketch_sheet_image, text="")
 
+        ocr_frame.bind("<Configure>", resize_ocr_preview)
         sketch_frame.bind("<Configure>", resize_sketch_sheet)
+
+        footer = ctk.CTkFrame(window, fg_color="transparent")
+        footer.grid(row=3, column=0, sticky="ew", padx=12, pady=10)
+        footer.grid_columnconfigure(0, weight=1)
+        path_status = ctk.CTkLabel(
+            footer,
+            text="",
+            text_color="#9A9A9A",
+            anchor="w",
+            wraplength=1220,
+        )
+        path_status.grid(row=0, column=0, sticky="ew", padx=(0, 12))
+        ctk.CTkButton(
+            footer,
+            text="Close",
+            command=close_sketch_page,
+            width=100,
+        ).grid(row=0, column=1, sticky="e")
 
         def show_page():
             page_number = int(selected_page.get().split()[-1])
             report_page = report["pages"][page_number - 1]
-            redraw = report_page.get("raster_analysis", {}).get("automatic_2d_redraw", {})
-            sketch_path = redraw.get("sketch_sheet_png")
-            if sketch_path and Path(sketch_path).is_file():
+            raster = report_page.get("raster_analysis", {})
+            rendered = report_page.get("render", {}).get("file")
+
+            ocr_source_candidate = next(
+                (
+                    Path(candidate)
+                    for candidate in (
+                        raster.get("ocr_source_png"),
+                        raster.get("drawing_views_png"),
+                        raster.get("full_page_overlay_png"),
+                        raster.get("overlay_png"),
+                        output_dir / rendered if rendered else None,
+                    )
+                    if candidate and Path(candidate).is_file()
+                ),
+                None,
+            )
+            ocr_overlay_raw = raster.get("ocr_overlay_png")
+            ocr_overlay_candidate = (
+                Path(ocr_overlay_raw)
+                if ocr_overlay_raw and Path(ocr_overlay_raw).is_file()
+                else None
+            )
+
+            mode_values = (
+                ["Source / OCR PNG", "OCR boxes"]
+                if ocr_overlay_candidate is not None
+                else ["Source / OCR PNG"]
+            )
+            ocr_mode_switch.configure(values=mode_values)
+            if selected_ocr_mode.get() not in mode_values:
+                selected_ocr_mode.set("Source / OCR PNG")
+
+            ocr_path = (
+                ocr_overlay_candidate
+                if selected_ocr_mode.get() == "OCR boxes" and ocr_overlay_candidate is not None
+                else ocr_source_candidate
+            )
+            current_ocr_path[0] = ocr_path
+            open_ocr_button.configure(
+                state="normal" if ocr_path is not None and ocr_path.is_file() else "disabled"
+            )
+            if ocr_path is not None and ocr_path.is_file():
+                from PIL import Image
+
+                with Image.open(ocr_path) as source:
+                    ocr_source_image[0] = source.convert("RGB")
+                resize_ocr_preview()
+                window.after_idle(resize_ocr_preview)
+            else:
+                ocr_source_image[0] = None
+                window.ocr_preview_image = None
+                ocr_image_label.configure(
+                    image=None,
+                    text="No OCR or source PNG is available for this drawing.",
+                )
+
+            redraw = raster.get("automatic_2d_redraw", {})
+            sketch_raw = redraw.get("sketch_sheet_png")
+            sketch_path = (
+                Path(sketch_raw)
+                if sketch_raw and Path(sketch_raw).is_file()
+                else None
+            )
+            current_sketch_path[0] = sketch_path
+            open_sketch_button.configure(
+                state="normal" if sketch_path is not None and sketch_path.is_file() else "disabled"
+            )
+            if sketch_path is not None and sketch_path.is_file():
                 from PIL import Image
 
                 with Image.open(sketch_path) as source:
-                    source_image[0] = source.convert("RGB")
+                    sketch_source_image[0] = source.convert("RGB")
                 resize_sketch_sheet()
                 window.after_idle(resize_sketch_sheet)
             else:
-                source_image[0] = None
+                sketch_source_image[0] = None
                 window.sketch_sheet_image = None
                 sketch_label.configure(
                     image=None,
@@ -475,13 +653,14 @@ class App(ctk.CTk):
             dimensions_box.insert("1.0", "\n".join(dimension_lines))
             dimensions_box.configure(state="disabled")
 
+            path_status.configure(
+                text=(
+                    f"OCR PNG: {ocr_path or 'unavailable'} | "
+                    f"Sketches PNG: {sketch_path or 'unavailable'}"
+                )
+            )
+
         show_page()
-        ctk.CTkButton(
-            window,
-            text="Close",
-            command=close_sketch_page,
-            width=100,
-        ).grid(row=3, column=0, sticky="e", padx=12, pady=10)
 
     def _show_pdf_analysis(self, pdf_path, output_dir, report, interpretation):
         window = ctk.CTkToplevel(self)
