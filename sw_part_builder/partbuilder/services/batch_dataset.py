@@ -33,6 +33,14 @@ _UNREADABLE_LABEL_RE = re.compile(
     re.IGNORECASE,
 )
 _CUTTING_PLANE_TOKEN_RE = re.compile(r"^[A-Z](?:\s*[-–]\s*[A-Z])?$")
+_ALIA_ANALYSIS_DIR_RE = re.compile(r"-drawing-analysis$", re.IGNORECASE)
+_ALIA_ARTIFACT_NAME_RE = re.compile(
+    r"^.*-(?:raster-overlay|full-page-overlay|orthographic-views|"
+    r"drawing-view-layout|ocr-overlay|reconstructed-sketches)\.(?:png|jpe?g)$",
+    re.IGNORECASE,
+)
+_ALIA_PAGE_IMAGE_RE = re.compile(r"^page-\d+\.(?:png|jpe?g)$", re.IGNORECASE)
+_ANALYSIS_MARKER_FILES = ("report.json", "drawing-interpretation.json")
 
 
 _DEFAULT_TRAINING_README = """# ALIA Training Data Directory
@@ -78,6 +86,32 @@ def ensure_training_data_structure(
     return paths
 
 
+def _is_alia_analysis_artifact(path: Path, root: Path) -> bool:
+    """Return True when path resides inside or matches ALIA's generated debug/overlay artifacts."""
+    try:
+        rel_parts = path.relative_to(root).parts
+    except ValueError:
+        rel_parts = path.parts
+
+    for part in rel_parts[:-1]:
+        if part == "ALIA_TRAINING_DATA" or part.startswith("."):
+            return True
+        if _ALIA_ANALYSIS_DIR_RE.search(part):
+            return True
+
+    if path.name.startswith("."):
+        return True
+    if _ALIA_ARTIFACT_NAME_RE.match(path.name):
+        return True
+
+    parent = path.parent
+    has_analysis_markers = any((parent / marker).is_file() for marker in _ANALYSIS_MARKER_FILES)
+    if has_analysis_markers:
+        if path.name in _ANALYSIS_MARKER_FILES or _ALIA_PAGE_IMAGE_RE.match(path.name):
+            return True
+    return False
+
+
 def discover_drawing_files(
     input_dir: str | Path,
     *,
@@ -99,7 +133,7 @@ def discover_drawing_files(
     for path in sorted(candidates, key=lambda item: item.relative_to(root).as_posix()):
         if not path.is_file():
             continue
-        if "ALIA_TRAINING_DATA" in path.parts or path.name.startswith("."):
+        if _is_alia_analysis_artifact(path, root):
             continue
         if path.suffix.lower() in supported_exts:
             supported.append(path)
@@ -390,8 +424,10 @@ def _compute_neighbor_aware_crop_box(
     all_regions: list[dict[str, Any]],
     source_width: int,
     source_height: int,
+    *,
+    avoid_label_boxes: list[dict[str, float]] | None = None,
 ) -> tuple[int, int, int, int, dict[str, bool]]:
-    """Compute source-pixel crop box with safe margins that avoid neighboring views."""
+    """Compute source-pixel crop box with safe margins that avoid neighboring views and foreign captions."""
     box = region["bbox_px"]
     left = float(box["x"])
     top = float(box["y"])
@@ -417,45 +453,336 @@ def _compute_neighbor_aware_crop_box(
         o_bottom = o_top + float(ob["height"])
         horiz_overlap = left < o_right and o_left < right
         vert_overlap = top < o_bottom and o_top < bottom
-        if vert_overlap and o_right <= left:
+        horiz_near = (left - margin_left) < o_right and o_left < (right + margin_right)
+        vert_near = (top - margin_top) < o_bottom and o_top < (bottom + margin_bottom)
+
+        if (vert_overlap or vert_near) and o_right <= left:
             gap = max(0, round(left - o_right - 1))
             if gap < margin_left:
                 margin_left = gap
                 if gap <= 2:
                     tight_edges["left"] = True
-        elif vert_overlap and o_left >= right:
+        elif (vert_overlap or vert_near) and o_left >= right:
             gap = max(0, round(o_left - right - 1))
             if gap < margin_right:
                 margin_right = gap
                 if gap <= 2:
                     tight_edges["right"] = True
-        if horiz_overlap and o_bottom <= top:
+
+        if (horiz_overlap or horiz_near) and o_bottom <= top:
             gap = max(0, round(top - o_bottom - 1))
             if gap < margin_top:
                 margin_top = gap
                 if gap <= 2:
                     tight_edges["top"] = True
-        elif horiz_overlap and o_top >= bottom:
+        elif (horiz_overlap or horiz_near) and o_top >= bottom:
             gap = max(0, round(o_top - bottom - 1))
             if gap < margin_bottom:
                 margin_bottom = gap
                 if gap <= 2:
                     tight_edges["bottom"] = True
 
-    x0 = max(0, round(left - margin_left))
-    y0 = max(0, round(top - margin_top))
-    x1 = min(source_width, round(right + margin_right))
-    y1 = min(source_height, round(bottom + margin_bottom))
-    if x0 == 0 and left <= 2:
+        # Pre-overlapping neighbor edge: avoid expanding outwards through an already intersecting peer edge
+        if horiz_overlap and vert_overlap:
+            if o_left <= left < o_right < right:
+                margin_left = 0
+                tight_edges["left"] = True
+            if left < o_left < right <= o_right:
+                margin_right = 0
+                tight_edges["right"] = True
+            if o_top <= top < o_bottom < bottom:
+                margin_top = 0
+                tight_edges["top"] = True
+            if top < o_top < bottom <= o_bottom:
+                margin_bottom = 0
+                tight_edges["bottom"] = True
+
+    trim_left = left
+    trim_top = top
+    trim_right = right
+    trim_bottom = bottom
+
+    for lbox in avoid_label_boxes or ():
+        lx0, ly0, lx1, ly1 = _box_edges(lbox)
+        horiz_overlap = (left - margin_left) < lx1 and lx0 < (right + margin_right)
+        vert_overlap = (top - margin_top) < ly1 and ly0 < (bottom + margin_bottom)
+        if horiz_overlap and ly1 <= top:
+            gap = max(0, round(top - ly1 - 2))
+            if gap < margin_top:
+                margin_top = gap
+                if gap <= 2:
+                    tight_edges["top"] = True
+        elif horiz_overlap and ly0 >= bottom:
+            gap = max(0, round(ly0 - bottom - 2))
+            if gap < margin_bottom:
+                margin_bottom = gap
+                if gap <= 2:
+                    tight_edges["bottom"] = True
+        elif horiz_overlap and vert_overlap:
+            # Foreign caption bleeding inside extreme top/bottom perimeter strip
+            if ly0 <= top + 8 and ly1 < bottom - 48 and (ly1 - top) <= max(36.0, height * 0.14):
+                trim_top = max(trim_top, ly1 + 2.0)
+                margin_top = 0
+                tight_edges["top"] = True
+            elif ly1 >= bottom - 8 and ly0 > top + 48 and (bottom - ly0) <= max(36.0, height * 0.14):
+                trim_bottom = min(trim_bottom, ly0 - 2.0)
+                margin_bottom = 0
+                tight_edges["bottom"] = True
+
+    x0 = max(0, round(trim_left - margin_left))
+    y0 = max(0, round(trim_top - margin_top))
+    x1 = min(source_width, round(trim_right + margin_right))
+    y1 = min(source_height, round(trim_bottom + margin_bottom))
+    if x0 == 0 and trim_left <= 2:
         tight_edges["left"] = True
-    if y0 == 0 and top <= 2:
+    if y0 == 0 and trim_top <= 2:
         tight_edges["top"] = True
-    if x1 == source_width and right >= source_width - 2:
+    if x1 == source_width and trim_right >= source_width - 2:
         tight_edges["right"] = True
-    if y1 == source_height and bottom >= source_height - 2:
+    if y1 == source_height and trim_bottom >= source_height - 2:
         tight_edges["bottom"] = True
 
     return x0, y0, x1, y1, tight_edges
+
+
+def _has_synthetic_overlay_pixels(crop_image: Any) -> bool:
+    """Detect ALIA synthetic raster/page overlay boxes and dark view-XX tag pills."""
+    import numpy as np
+
+    if crop_image.mode != "RGB":
+        return False
+    arr = np.asarray(crop_image)
+    if arr.ndim != 3 or arr.shape[2] < 3:
+        return False
+    r, g, b = arr[:, :, 0], arr[:, :, 1], arr[:, :, 2]
+
+    green_box = (r == 0) & (g == 180) & (b == 0)
+    orange_box = (r == 0) & (g == 120) & (b == 180)
+    overlay_mask = green_box | orange_box
+    has_long_overlay_stroke = bool(
+        (overlay_mask.sum(axis=0) >= 24).any()
+        or (overlay_mask.sum(axis=1) >= 24).any()
+    )
+    if not has_long_overlay_stroke:
+        return False
+
+    dark_pill = (r == 35) & (g == 35) & (b == 35)
+    # Full-page-overlay draws exact (0,180,0) rectangles without dark pills; require dense frame lines when pill absent
+    if int(np.count_nonzero(dark_pill)) >= 80:
+        return True
+    return int(np.count_nonzero(overlay_mask)) >= 300
+
+
+def _collect_page_text_boxes_px(
+    page: dict[str, Any],
+    raster: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Collect normalized OCR and native PDF text line boxes in source-image pixel space."""
+    boxes: list[dict[str, Any]] = []
+    if page.get("native_text"):
+        for line in _text_lines(page["native_text"]):
+            bbox_pt = line.get("bbox_pt")
+            bbox_px = _pt_box_to_source_px(bbox_pt, raster, page) if bbox_pt else None
+            if bbox_px is not None and str(line.get("text", "")).strip():
+                boxes.append({"text": str(line.get("text", "")).strip(), "bbox_px": bbox_px})
+    ocr_words = raster.get("ocr_text") or page.get("ocr_text") or []
+    if ocr_words:
+        for line in _text_lines(ocr_words):
+            bbox_px = line.get("bbox_px")
+            if bbox_px and str(line.get("text", "")).strip():
+                boxes.append({
+                    "text": str(line.get("text", "")).strip(),
+                    "bbox_px": {
+                        "x0": float(bbox_px["x0"]),
+                        "top": float(bbox_px["top"]),
+                        "x1": float(bbox_px["x1"]),
+                        "bottom": float(bbox_px["bottom"]),
+                    },
+                })
+    return boxes
+
+
+def _count_separated_bands(flags: Any, min_gap: int = 6) -> int:
+    count = 0
+    in_band = False
+    gap = min_gap
+    for val in flags:
+        if val:
+            if not in_band and gap >= min_gap:
+                count += 1
+            in_band = True
+            gap = 0
+        else:
+            in_band = False
+            gap += 1
+    return count
+
+
+def _looks_like_text_or_title_table(
+    region_box: dict[str, Any],
+    crop_image: Any,
+    page_text_boxes: list[dict[str, Any]],
+) -> bool:
+    """Detect CAD header boxes and parameter tables misclassified as orthographic views."""
+    import numpy as np
+
+    rx0, ry0, rx1, ry1 = _box_edges(region_box)
+    r_area = max(1.0, (rx1 - rx0) * (ry1 - ry0))
+    inside_lines = [
+        tb for tb in page_text_boxes
+        if _intersection_area(region_box, tb["bbox_px"]) >= 0.4 * max(
+            1.0,
+            (tb["bbox_px"]["x1"] - tb["bbox_px"]["x0"])
+            * (tb["bbox_px"]["bottom"] - tb["bbox_px"]["top"]),
+        )
+    ]
+    if len(inside_lines) < 2:
+        return False
+
+    text_area = sum(
+        _intersection_area(region_box, tb["bbox_px"])
+        for tb in inside_lines
+    )
+    if len(inside_lines) >= 5 and (text_area / r_area) >= 0.18:
+        return True
+
+    gray = np.asarray(crop_image.convert("L"))
+    ink_mask = gray < 215
+    h, w = ink_mask.shape
+    horiz_lines = _count_separated_bands(ink_mask.sum(axis=1) >= w * 0.65)
+    vert_lines = _count_separated_bands(ink_mask.sum(axis=0) >= h * 0.45)
+    if horiz_lines >= 3 and vert_lines >= 3 and len(inside_lines) >= 2:
+        return True
+    return False
+
+
+def _retry_local_crop_label_ocr(
+    source_img: Any,
+    region_box: dict[str, Any],
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    """Run high-resolution local OCR around an unlabeled orthographic region to catch missed SECTION/DETAIL captions."""
+    try:
+        import numpy as np
+        from PIL import Image
+        from ..core.offline_ocr import get_offline_ocr_status, recognize_image_text
+    except ImportError:
+        return None, None
+
+    if get_offline_ocr_status().get("status") != "available":
+        return None, None
+
+    src_w, src_h = source_img.size
+    left, top, right, bottom = _box_edges(region_box)
+    w = max(1.0, right - left)
+    h = max(1.0, bottom - top)
+    x0 = max(0, round(left - max(24.0, w * 0.12)))
+    y0 = max(0, round(top - max(24.0, h * 0.15)))
+    x1 = min(src_w, round(right + max(24.0, w * 0.12)))
+    y1 = min(src_h, round(bottom + max(48.0, h * 0.28)))
+    if x1 <= x0 or y1 <= y0:
+        return None, None
+
+    roi_pil = source_img.crop((x0, y0, x1, y1)).convert("L")
+    try:
+        scale = 2 if min(roi_pil.size) < 420 else 1
+        if scale > 1:
+            resample = getattr(getattr(Image, "Resampling", Image), "BICUBIC", Image.BICUBIC)
+            ocr_pil = roi_pil.resize((roi_pil.width * scale, roi_pil.height * scale), resample)
+        else:
+            ocr_pil = roi_pil
+        words, ocr_status = recognize_image_text(np.asarray(ocr_pil))
+        if ocr_pil is not roi_pil:
+            ocr_pil.close()
+    finally:
+        roi_pil.close()
+
+    if ocr_status.get("status") != "completed" or not words:
+        return None, None
+
+    mapped_words = []
+    for word in words:
+        wb = word.get("bbox_px")
+        if not wb:
+            continue
+        mapped_words.append({
+            **word,
+            "bbox_px": {
+                "x0": x0 + float(wb["x0"]) / scale,
+                "top": y0 + float(wb["top"]) / scale,
+                "x1": x0 + float(wb["x1"]) / scale,
+                "bottom": y0 + float(wb["bottom"]) / scale,
+            },
+        })
+
+    for line in _text_lines(mapped_words):
+        text = str(line.get("text", "")).strip()
+        if not text:
+            continue
+        for category, pattern in (("section", _SECTION_LABEL_RE), ("detailed", _DETAIL_LABEL_RE)):
+            match = pattern.search(text)
+            if match:
+                ident = re.sub(r"\s+", "", match.group(1).upper())
+                bbox = line["bbox_px"]
+                dist = round(_edge_distance_between_boxes(bbox, region_box), 2)
+                return {
+                    "category": category,
+                    "raw_text": match.group(0).strip(),
+                    "identifier": ident,
+                    "bbox_px": bbox,
+                    "source": "offline_tesseract_crop_retry",
+                    "distance_px": dist,
+                    "association_status": "confirmed",
+                }, None
+        if _UNREADABLE_LABEL_RE.search(text):
+            bbox = line["bbox_px"]
+            return None, {
+                "category": "uncertain",
+                "raw_text": text,
+                "identifier": None,
+                "bbox_px": bbox,
+                "source": "offline_tesseract_crop_retry",
+                "distance_px": round(_edge_distance_between_boxes(bbox, region_box), 2),
+                "association_status": "unreadable_label",
+            }
+    return None, None
+
+
+def _compute_crop_dhash(image: Any) -> int:
+    """Compute a 64-bit horizontal gradient difference hash for near-duplicate checks."""
+    from PIL import Image
+
+    resample = getattr(getattr(Image, "Resampling", Image), "BILINEAR", Image.BILINEAR)
+    small = image.convert("L").resize((9, 8), resample)
+    try:
+        pixels = list(small.getdata())
+    finally:
+        small.close()
+
+    bits = 0
+    for row in range(8):
+        offset = row * 9
+        for col in range(8):
+            if pixels[offset + col] > pixels[offset + col + 1]:
+                bits |= 1 << (row * 8 + col)
+    return bits
+
+
+def _is_near_duplicate(
+    dhash: int,
+    width: int,
+    height: int,
+    prior_entries: list[tuple[int, int, int]],
+    *,
+    max_hamming: int = 5,
+) -> bool:
+    aspect = width / max(height, 1)
+    for p_hash, p_w, p_h in prior_entries:
+        p_aspect = p_w / max(p_h, 1)
+        if abs(aspect - p_aspect) / max(aspect, p_aspect, 1e-6) > 0.15:
+            continue
+        if (dhash ^ p_hash).bit_count() <= max_hamming:
+            return True
+    return False
 
 
 def _evaluate_crop_quality(
@@ -469,6 +796,9 @@ def _evaluate_crop_quality(
     width, height = crop_image.size
     if width < 48 or height < 48 or (width * height) < 2500:
         return "reject", ["crop_too_small"]
+
+    if _has_synthetic_overlay_pixels(crop_image):
+        return "reject", ["synthetic_overlay_contamination"]
 
     gray = np.asarray(crop_image.convert("L"))
     ink_mask = gray < 235
@@ -535,7 +865,7 @@ def _pixel_content_hash(image: Any) -> str:
 
 def _scan_existing_dataset_state(
     paths: dict[str, Path],
-) -> tuple[dict[str, int], set[tuple[str, str]]]:
+) -> tuple[dict[str, int], set[str]]:
     """Read existing metadata JSON files so re-runs never overwrite or duplicate."""
     max_indices = {
         "ORTHO": 0,
@@ -545,7 +875,7 @@ def _scan_existing_dataset_state(
         "REVIEW": 0,
         "REJECTED": 0,
     }
-    known_hashes: set[tuple[str, str]] = set()
+    known_hashes: set[str] = set()
     id_pattern = re.compile(r"^(ORTHO|ISO|SECT|DETAIL|REVIEW|REJECTED)_(\d+)$")
 
     for meta_file in paths["metadata"].glob("*.json"):
@@ -560,9 +890,8 @@ def _scan_existing_dataset_state(
         except (OSError, json.JSONDecodeError):
             continue
         content_hash = data.get("content_hash")
-        view_category = data.get("view_category")
-        if isinstance(content_hash, str) and content_hash and isinstance(view_category, str):
-            known_hashes.add((view_category, content_hash))
+        if isinstance(content_hash, str) and content_hash:
+            known_hashes.add(content_hash)
 
     for folder_key, prefix in (
         ("images", "ORTHO"),
@@ -692,6 +1021,7 @@ def generate_orthographic_dataset(
 
     max_indices, known_hashes = _scan_existing_dataset_state(paths)
     existing_ortho_count = len(list(paths["images"].glob("ORTHO_*.png")))
+    seen_near_dups_by_drawing: dict[str, list[tuple[int, int, int]]] = {}
 
     def _next_id(prefix: str) -> str:
         max_indices[prefix] += 1
@@ -776,7 +1106,6 @@ def generate_orthographic_dataset(
                         page_interp = interp_pages[page_idx] if page_idx < len(interp_pages) else {}
 
                         view_regions = _source_pixel_view_regions(raster)
-                        stats["total_views_detected"] += len(view_regions)
                         if not view_regions:
                             continue
 
@@ -803,28 +1132,18 @@ def generate_orthographic_dataset(
                         has_any_section_caption = any(
                             lbl["category"] == "section" for lbl in confirmed_labels
                         )
+                        page_text_boxes = _collect_page_text_boxes_px(page, raster)
 
+                        # Pass 1: initial classification + targeted crop OCR + table checks per region
+                        prepared_regions: list[dict[str, Any]] = []
                         for region in view_regions:
-                            if stats["accepted_unique_images"] >= target_count:
-                                break
                             view_id = str(region.get("view_id") or "")
-                            x0, y0, x1, y1, tight_edges = _compute_neighbor_aware_crop_box(
-                                region, view_regions, source_w, source_h
-                            )
-                            if x1 <= x0 or y1 <= y0:
-                                stats["rejected_views"] += 1
-                                reason_counter["invalid_crop_bounds"] += 1
-                                continue
-
-                            crop = source_img.crop((x0, y0, x1, y1))
-                            content_hash = _pixel_content_hash(crop)
-
                             heuristic_cls = region.get("classification", "unknown")
                             heuristic_score = region.get("heuristic_score")
+                            recognition_method = region.get("recognition_method")
                             evidence_list = list(region.get("evidence") or [])
                             warnings: list[str] = []
 
-                            # Check optional trained detector prediction overlapping this view
                             overlapping_detector = [
                                 {
                                     "class": pred.get("class"),
@@ -855,7 +1174,6 @@ def generate_orthographic_dataset(
                                 ) >= 0.30
                             ]
 
-                            # Cutting-plane tokens inside/touching this view box
                             expanded_vbox = {
                                 "x": max(0.0, float(region["bbox_px"]["x"]) - 16.0),
                                 "y": max(0.0, float(region["bbox_px"]["y"]) - 16.0),
@@ -867,11 +1185,28 @@ def generate_orthographic_dataset(
                                 if _intersection_area(expanded_vbox, tok["bbox_px"]) > 0
                             ]
 
-                            # Label-first classification
                             associated_label = confirmed_map.get(view_id)
                             ambiguous_labels = ambiguous_map.get(view_id, [])
                             label_status = "none_detected"
                             requires_review = False
+                            reject_table = False
+
+                            if (
+                                not ambiguous_labels
+                                and associated_label is None
+                                and heuristic_cls == "orthographic"
+                                and not any(
+                                    p["class"] in {"isometric", "section", "detail"}
+                                    for p in overlapping_detector
+                                )
+                            ):
+                                crop_lbl, crop_unreadable = _retry_local_crop_label_ocr(
+                                    source_img, region["bbox_px"]
+                                )
+                                if crop_lbl is not None:
+                                    associated_label = crop_lbl
+                                elif crop_unreadable is not None:
+                                    ambiguous_labels = [crop_unreadable]
 
                             if ambiguous_labels:
                                 view_category = "uncertain"
@@ -894,7 +1229,6 @@ def generate_orthographic_dataset(
                             elif any(
                                 p["class"] in {"section", "detail"} for p in overlapping_detector
                             ):
-                                # Visual suspicion must never be converted to a confirmed section/detail view
                                 view_category = "uncertain"
                                 label_status = "visually_suspected_unconfirmed"
                                 requires_review = True
@@ -905,7 +1239,6 @@ def generate_orthographic_dataset(
                                     label_status = "cutting_plane_indicator_only"
                                     evidence_list.append("cutting_plane_indicator_preserved_on_orthographic")
                                 elif page_unassigned and not has_any_section_caption:
-                                    # An unassigned unreadable/section/detail label on the page makes views suspect
                                     pass
                                 if page_unassigned and any(
                                     lbl.get("association_status") == "unassigned"
@@ -927,10 +1260,108 @@ def generate_orthographic_dataset(
                                 view_category = "uncertain"
                                 warnings.append("low_heuristic_confidence")
 
+                            # Check whether an accepted/uncertain region is actually a CSWP parameter/title table
+                            rx0 = max(0, round(float(region["bbox_px"]["x"])))
+                            ry0 = max(0, round(float(region["bbox_px"]["y"])))
+                            rx1 = min(source_w, round(rx0 + float(region["bbox_px"]["width"])))
+                            ry1 = min(source_h, round(ry0 + float(region["bbox_px"]["height"])))
+                            if rx1 > rx0 and ry1 > ry0 and view_category == "orthographic":
+                                raw_crop = source_img.crop((rx0, ry0, rx1, ry1))
+                                try:
+                                    if _looks_like_text_or_title_table(
+                                        region["bbox_px"], raw_crop, page_text_boxes
+                                    ):
+                                        reject_table = True
+                                        view_category = "uncertain"
+                                        requires_review = True
+                                        warnings.append("non_view_table_or_title_block")
+                                finally:
+                                    raw_crop.close()
+
+                            prepared_regions.append({
+                                "region": region,
+                                "view_id": view_id,
+                                "heuristic_cls": heuristic_cls,
+                                "heuristic_score": heuristic_score,
+                                "recognition_method": recognition_method,
+                                "evidence_list": evidence_list,
+                                "warnings": warnings,
+                                "overlapping_detector": overlapping_detector,
+                                "local_cutting_tokens": local_cutting_tokens,
+                                "associated_label": associated_label,
+                                "label_status": label_status,
+                                "requires_review": requires_review,
+                                "reject_table": reject_table,
+                                "view_category": view_category,
+                            })
+
+                        # Pass 2: cross-class overlap guard & neighbor/caption-aware crop extraction
+                        for item in prepared_regions:
+                            if stats["accepted_unique_images"] >= target_count:
+                                break
+                            stats["total_views_detected"] += 1
+
+                            region = item["region"]
+                            view_id = item["view_id"]
+                            view_category = item["view_category"]
+                            warnings = item["warnings"]
+                            requires_review = item["requires_review"]
+                            reject_table = item["reject_table"]
+
+                            if view_category == "orthographic":
+                                r_box = region["bbox_px"]
+                                r_area = max(1.0, float(r_box["width"]) * float(r_box["height"]))
+                                for peer in prepared_regions:
+                                    if peer is item:
+                                        continue
+                                    p_box = peer["region"]["bbox_px"]
+                                    p_area = max(1.0, float(p_box["width"]) * float(p_box["height"]))
+                                    inter = _intersection_area(r_box, p_box)
+                                    if inter <= 0:
+                                        continue
+                                    overlap_ratio = inter / min(r_area, p_area)
+                                    if overlap_ratio >= 0.25 and peer["view_category"] in {
+                                        "isometric",
+                                        "section",
+                                        "detailed",
+                                    }:
+                                        warnings.append("overlaps_non_orthographic_view")
+                                        view_category = "uncertain"
+                                        requires_review = True
+                                        break
+                                    if overlap_ratio >= 0.25 and peer["view_category"] == "orthographic":
+                                        warnings.append("overlaps_adjacent_orthographic_view")
+                                        requires_review = True
+                                        break
+
+                            foreign_label_boxes = [
+                                lbl["bbox_px"]
+                                for lbl in confirmed_labels
+                                if item["associated_label"] is None
+                                or lbl["bbox_px"] != item["associated_label"].get("bbox_px")
+                            ]
+                            x0, y0, x1, y1, tight_edges = _compute_neighbor_aware_crop_box(
+                                region,
+                                view_regions,
+                                source_w,
+                                source_h,
+                                avoid_label_boxes=foreign_label_boxes,
+                            )
+                            if x1 <= x0 or y1 <= y0:
+                                stats["rejected_views"] += 1
+                                reason_counter["invalid_crop_bounds"] += 1
+                                continue
+
+                            crop = source_img.crop((x0, y0, x1, y1))
+                            content_hash = _pixel_content_hash(crop)
+                            crop_dhash = _compute_crop_dhash(crop)
+
                             qc_status, qc_warnings = _evaluate_crop_quality(crop, tight_edges)
+                            if reject_table:
+                                qc_status = "reject"
                             warnings.extend(qc_warnings)
 
-                            # Tally category detections across all views before deduplication
+                            # Tally category detections across evaluated views before deduplication
                             if view_category == "orthographic":
                                 stats["orthographic_views_detected"] += 1
                             elif view_category == "isometric":
@@ -942,16 +1373,23 @@ def generate_orthographic_dataset(
                             else:
                                 stats["uncertain_views"] += 1
 
-                            hash_key = (view_category, content_hash)
-                            if hash_key in known_hashes:
+                            prior_drawing_hashes = seen_near_dups_by_drawing.get(drawing_id, [])
+                            is_exact_dup = content_hash in known_hashes
+                            is_near_dup = (
+                                not is_exact_dup
+                                and _is_near_duplicate(crop_dhash, crop.width, crop.height, prior_drawing_hashes)
+                            )
+                            if is_exact_dup or is_near_dup:
                                 stats["duplicate_count"] += 1
                                 stats["duplicate_records"].append({
                                     "content_hash": content_hash,
+                                    "duplicate_type": "exact" if is_exact_dup else "near_duplicate",
                                     "source_filename": source_path.name,
                                     "source_drawing_id": drawing_id,
                                     "view_id": view_id,
                                     "view_category": view_category,
                                 })
+                                crop.close()
                                 continue
 
                             # Route based on QC + classification
@@ -961,7 +1399,7 @@ def generate_orthographic_dataset(
                                 extraction_status = "rejected"
                                 requires_review = True
                                 stats["rejected_views"] += 1
-                                for w in warnings:
+                                for w in sorted(set(warnings)):
                                     reason_counter[w] += 1
                             elif qc_status == "review" or requires_review or view_category == "uncertain":
                                 img_id = _next_id("REVIEW")
@@ -969,7 +1407,7 @@ def generate_orthographic_dataset(
                                 extraction_status = "review_required"
                                 requires_review = True
                                 stats["review_images"] += 1
-                                for w in warnings:
+                                for w in sorted(set(warnings)):
                                     reason_counter[w] += 1
                             elif view_category == "isometric":
                                 img_id = _next_id("ISO")
@@ -990,8 +1428,14 @@ def generate_orthographic_dataset(
                                 stats["accepted_unique_images"] += 1
                                 stats["total_accepted_images_in_dataset"] += 1
 
-                            known_hashes.add(hash_key)
+                            crop_w, crop_h = crop.size
+                            crop_mode = crop.mode
+                            known_hashes.add(content_hash)
+                            seen_near_dups_by_drawing.setdefault(drawing_id, []).append(
+                                (crop_dhash, crop_w, crop_h)
+                            )
                             _save_lossless_png_without_overwrite(crop, out_img)
+                            crop.close()
 
                             meta_payload = {
                                 "image_id": img_id,
@@ -1003,15 +1447,16 @@ def generate_orthographic_dataset(
                                 "content_hash": content_hash,
                                 "view_category": view_category,
                                 "classification_evidence": {
-                                    "heuristic_classification": heuristic_cls,
-                                    "heuristic_score": heuristic_score,
-                                    "heuristic_evidence": evidence_list,
-                                    "detector_predictions": overlapping_detector,
+                                    "heuristic_classification": item["heuristic_cls"],
+                                    "heuristic_score": item["heuristic_score"],
+                                    "heuristic_evidence": item["evidence_list"],
+                                    "recognition_method": item["recognition_method"],
+                                    "detector_predictions": item["overlapping_detector"],
                                     "detector_status": detector_eval.get("status"),
                                 },
-                                "associated_label": associated_label,
-                                "label_association_status": label_status,
-                                "cutting_plane_indicators": local_cutting_tokens,
+                                "associated_label": item["associated_label"],
+                                "label_association_status": item["label_status"],
+                                "cutting_plane_indicators": item["local_cutting_tokens"],
                                 "original_image_dimensions": {
                                     "width": source_w,
                                     "height": source_h,
@@ -1024,9 +1469,9 @@ def generate_orthographic_dataset(
                                     "height": y1 - y0,
                                 },
                                 "crop_dimensions": {
-                                    "width": crop.width,
-                                    "height": crop.height,
-                                    "mode": crop.mode,
+                                    "width": crop_w,
+                                    "height": crop_h,
+                                    "mode": crop_mode,
                                 },
                                 "extraction_status": extraction_status,
                                 "quality_warnings": sorted(set(warnings)),

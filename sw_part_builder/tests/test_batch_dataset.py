@@ -373,3 +373,239 @@ def test_target_count_and_visual_suspicion_protection(tmp_path, monkeypatch):
     assert report["review_images"] == 1
     review_meta = json.loads((output_dir / "metadata" / "REVIEW_0001.json").read_text(encoding="utf-8"))
     assert "visually_suspected_section_or_detail_without_label" in review_meta["quality_warnings"]
+
+
+def test_discover_drawing_files_excludes_analysis_folders_and_overlays(tmp_path):
+    input_dir = tmp_path / "drawings"
+    input_dir.mkdir()
+    pdf_file = input_dir / "part_18_11.pdf"
+    pdf_file.write_bytes(b"%PDF-1.4")
+
+    analysis_dir = input_dir / "part_18_11-drawing-analysis"
+    analysis_dir.mkdir()
+    for name in (
+        "page-001.png",
+        "page-001-raster-overlay.png",
+        "page-001-full-page-overlay.png",
+        "page-001-orthographic-views.png",
+        "page-001-drawing-view-layout.png",
+        "report.json",
+        "drawing-interpretation.json",
+    ):
+        (analysis_dir / name).write_bytes(b"artifact")
+
+    # Even outside *-drawing-analysis, explicit overlay/layout artifact suffixes are ignored,
+    # and sibling report.json marks page-001.png as a generated analysis artifact.
+    stray_dir = input_dir / "stray"
+    stray_dir.mkdir()
+    (stray_dir / "report.json").write_text("{}", encoding="utf-8")
+    (stray_dir / "page-001.png").write_bytes(b"artifact")
+    (stray_dir / "sheet-raster-overlay.png").write_bytes(b"artifact")
+    legit_scan = input_dir / "scans" / "page-001.png"
+    legit_scan.parent.mkdir()
+    legit_scan.write_bytes(b"clean_scan")
+
+    supported, unsupported = batch_dataset.discover_drawing_files(
+        input_dir, recursive=True, include_pdf=True
+    )
+    assert supported == [pdf_file, legit_scan]
+    assert unsupported == []
+
+
+def test_neighbor_crop_clamps_preoverlapping_edges_and_foreign_captions():
+    region = {
+        "view_id": "view-02",
+        "bbox_px": {"x": 100, "y": 120, "width": 200, "height": 200},
+    }
+    overlapping_peer = {
+        "view_id": "view-03",
+        "bbox_px": {"x": 280, "y": 140, "width": 180, "height": 180},
+    }
+    foreign_label = {"x0": 140.0, "top": 120.0, "x1": 240.0, "bottom": 138.0}
+
+    x0, y0, x1, y1, tight = batch_dataset._compute_neighbor_aware_crop_box(
+        region,
+        [region, overlapping_peer],
+        800,
+        800,
+        avoid_label_boxes=[foreign_label],
+    )
+    # Right edge must not expand through overlapping peer; top edge must trim foreign caption bleed
+    assert x1 == 300
+    assert tight["right"] is True
+    assert y0 == 140
+    assert tight["top"] is True
+    assert x0 < 100
+    assert y1 > 320
+
+
+def test_synthetic_overlay_table_rejection_cross_category_dedup_and_exact_totals(
+    tmp_path, monkeypatch
+):
+    Image = pytest.importorskip("PIL.Image")
+    ImageDraw = pytest.importorskip("PIL.ImageDraw")
+
+    input_dir = tmp_path / "inputs"
+    output_dir = tmp_path / "dataset" / "orthographic_v1"
+    input_dir.mkdir(parents=True)
+
+    # Sheet 1 has:
+    # - view-01: valid orthographic crop (identical to Sheet 2's labeled DETAIL A -> must not double save)
+    # - view-02: clean unique orthographic crop -> accepted as ORTHO_0001
+    # - view-03: CSWP-like grid table with dense text lines -> rejected as non_view_table_or_title_block
+    # - view-04: green (0,180,0) overlay + (35,35,35) dark pill -> rejected as synthetic_overlay_contamination
+    # - view-05: low heuristic_score=0.32 -> routed to REVIEW_0001 (never accepted)
+    s1 = Image.new("RGB", (1000, 900), (255, 255, 255))
+    d1 = ImageDraw.Draw(s1)
+    d1.rectangle((40, 40, 220, 220), outline=(0, 0, 0), width=4)  # matches Sheet 2 detail
+    d1.rectangle((320, 40, 500, 220), outline=(0, 0, 0), width=4)
+    d1.line((320, 120, 500, 120), fill=(0, 0, 0), width=3)  # unique ortho notch
+    # Table grid at (40, 300, 440, 460)
+    for y_row in (300, 340, 380, 420, 460):
+        d1.line((40, y_row, 440, y_row), fill=(0, 0, 0), width=2)
+    for x_col in (40, 140, 240, 340, 440):
+        d1.line((x_col, 300, x_col, 460), fill=(0, 0, 0), width=2)
+    # Synthetic overlay box at (550, 300, 750, 480)
+    d1.rectangle((550, 300, 750, 480), outline=(0, 180, 0), width=2)
+    d1.rectangle((554, 304, 620, 326), fill=(35, 35, 35))
+    # Low confidence region at (40, 540, 220, 720)
+    d1.rectangle((40, 540, 220, 720), outline=(0, 0, 0), width=3)
+    s1_path = input_dir / "sheet1.png"
+    s1.save(s1_path)
+
+    # Sheet 2: exact same (40, 40, 220, 220) view first labeled as DETAIL A, then second clean ortho
+    s2 = Image.new("RGB", (1000, 500), (255, 255, 255))
+    d2 = ImageDraw.Draw(s2)
+    d2.rectangle((40, 40, 220, 220), outline=(0, 0, 0), width=4)
+    d2.rectangle((340, 40, 540, 240), outline=(0, 0, 0), width=4)
+    d2.ellipse((390, 90, 490, 190), outline=(0, 0, 0), width=3)
+    s2_path = input_dir / "sheet0_detail.png"
+    s2.save(s2_path)
+
+    def fake_inspect(source_path, *, dpi, output_dir, run_ocr):
+        path = Path(source_path)
+        if path.name == "sheet0_detail.png":
+            ocr_text = [
+                {"text": "DETAIL", "bbox_px": {"x0": 80, "top": 255, "x1": 140, "bottom": 275}},
+                {"text": "A", "bbox_px": {"x0": 145, "top": 255, "x1": 165, "bottom": 275}},
+            ]
+            regions = [
+                {
+                    "view_id": "view-01",
+                    "classification": "orthographic",
+                    "heuristic_score": 0.90,
+                    "recognition_method": "hough_line_orientation_heuristic",
+                    "bbox_px": {"x": 40, "y": 40, "width": 180, "height": 180},
+                },
+                {
+                    "view_id": "view-02",
+                    "classification": "orthographic",
+                    "heuristic_score": 0.92,
+                    "recognition_method": "hough_line_orientation_heuristic",
+                    "bbox_px": {"x": 340, "y": 40, "width": 200, "height": 200},
+                },
+            ]
+            h = 500
+        else:
+            ocr_text = [
+                {"text": "PARAM_A", "bbox_px": {"x0": 50, "top": 310, "x1": 130, "bottom": 330}},
+                {"text": "120.5", "bbox_px": {"x0": 150, "top": 350, "x1": 230, "bottom": 370}},
+                {"text": "PARAM_B", "bbox_px": {"x0": 50, "top": 390, "x1": 130, "bottom": 410}},
+            ]
+            regions = [
+                {
+                    "view_id": "view-01",
+                    "classification": "orthographic",
+                    "heuristic_score": 0.90,
+                    "recognition_method": "hough_line_orientation_heuristic",
+                    "bbox_px": {"x": 40, "y": 40, "width": 180, "height": 180},
+                },
+                {
+                    "view_id": "view-02",
+                    "classification": "orthographic",
+                    "heuristic_score": 0.91,
+                    "recognition_method": "hough_line_orientation_heuristic",
+                    "bbox_px": {"x": 320, "y": 40, "width": 180, "height": 180},
+                },
+                {
+                    "view_id": "view-03",
+                    "classification": "orthographic",
+                    "heuristic_score": 0.88,
+                    "recognition_method": "hough_line_orientation_heuristic",
+                    "bbox_px": {"x": 40, "y": 300, "width": 400, "height": 160},
+                },
+                {
+                    "view_id": "view-04",
+                    "classification": "orthographic",
+                    "heuristic_score": 0.89,
+                    "recognition_method": "hough_line_orientation_heuristic",
+                    "bbox_px": {"x": 550, "y": 300, "width": 200, "height": 180},
+                },
+                {
+                    "view_id": "view-05",
+                    "classification": "orthographic",
+                    "heuristic_score": 0.32,
+                    "recognition_method": "hough_line_orientation_heuristic",
+                    "bbox_px": {"x": 40, "y": 540, "width": 180, "height": 180},
+                },
+            ]
+            h = 900
+        return {
+            "status": "ok",
+            "source_file": path.name,
+            "input_type": "raster_image",
+            "pages": [{
+                "page_number": 1,
+                "width_px": 1000,
+                "height_px": h,
+                "native_text": [],
+                "ocr_text": ocr_text,
+                "raster_analysis": {
+                    "status": "ok",
+                    "analysis_scale": 1.0,
+                    "crop_offset_px": {"left": 0, "top": 0},
+                    "source_size_px": {"width": 1000, "height": h},
+                    "ocr_text": ocr_text,
+                    "view_regions": regions,
+                },
+            }],
+        }
+
+    monkeypatch.setattr(batch_dataset, "inspect_drawing_source", fake_inspect)
+    monkeypatch.setattr(batch_dataset, "VIEW_DETECTOR_CHECKPOINT", tmp_path / "missing.pt")
+
+    report = batch_dataset.generate_orthographic_dataset(
+        input_dir, output_dir, target_count=2, recursive=True, include_pdf=False
+    )
+
+    # sheet0_detail.png runs first: view-01 -> DETAIL_0001, view-02 -> ORTHO_0001
+    # sheet1.png runs second: view-01 -> cross-category dup of DETAIL_0001 (skipped!), view-02 -> ORTHO_0002 (hits target_count=2 and stops!)
+    assert report["accepted_unique_images"] == 2
+    assert report["duplicate_count"] == 1
+    assert report["duplicate_records"][0]["duplicate_type"] == "exact"
+    assert report["total_views_detected"] == (
+        report["orthographic_views_detected"]
+        + report["isometric_views_detected"]
+        + report["section_views_detected"]
+        + report["detailed_views_detected"]
+        + report["uncertain_views"]
+    )
+    meta1 = json.loads((output_dir / "metadata" / "ORTHO_0001.json").read_text(encoding="utf-8"))
+    assert meta1["classification_evidence"]["heuristic_score"] == 0.92
+    assert meta1["classification_evidence"]["recognition_method"] == "hough_line_orientation_heuristic"
+
+    # Run again with target_count=5 on sheet1 alone to exercise table, overlay, and low_heuristic_score gates
+    output_dir_2 = tmp_path / "dataset2" / "orthographic_v1"
+    report2 = batch_dataset.generate_orthographic_dataset(
+        input_dir, output_dir_2, target_count=5, recursive=True, include_pdf=False
+    )
+    assert "non_view_table_or_title_block" in report2["rejection_and_review_reasons"]
+    assert "synthetic_overlay_contamination" in report2["rejection_and_review_reasons"]
+    assert "low_heuristic_confidence" in report2["rejection_and_review_reasons"]
+    assert report2["total_views_detected"] == (
+        report2["orthographic_views_detected"]
+        + report2["isometric_views_detected"]
+        + report2["section_views_detected"]
+        + report2["detailed_views_detected"]
+        + report2["uncertain_views"]
+    )

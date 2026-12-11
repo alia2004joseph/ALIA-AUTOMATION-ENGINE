@@ -179,16 +179,26 @@ def _add_automatic_2d_redraws(report, output_dir):
 
 def _source_pixel_view_regions(raster: dict) -> list[dict]:
     """Return heuristic view regions in source-image pixel coordinates."""
+    raw_by_id = {
+        str(region.get("view_id") or ""): region
+        for region in (raster.get("view_regions") or [])
+        if region.get("view_id")
+    }
     layout_regions = (raster.get("drawing_view_layout") or {}).get("regions")
     if isinstance(layout_regions, list) and layout_regions:
         mapped = []
         for region in layout_regions:
             box = region.get("bbox_source_px")
             if isinstance(box, dict):
-                mapped.append({
-                    **region,
+                raw_fallback = raw_by_id.get(str(region.get("view_id") or ""), {})
+                merged = {
+                    **raw_fallback,
+                    **{k: v for k, v in region.items() if v is not None},
                     "bbox_px": box,
-                })
+                }
+                if not merged.get("evidence") and raw_fallback.get("evidence"):
+                    merged["evidence"] = list(raw_fallback["evidence"])
+                mapped.append(merged)
         if mapped:
             return mapped
 

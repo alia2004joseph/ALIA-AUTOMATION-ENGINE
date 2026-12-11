@@ -370,6 +370,13 @@ def _write_drawing_layout_png(
             {
                 "view_id": region["view_id"],
                 "classification": region["classification"],
+                "modeling_role": region.get("modeling_role"),
+                "confidence": region.get("confidence"),
+                "heuristic_score": region.get("heuristic_score"),
+                "confidence_status": region.get("confidence_status"),
+                "classification_status": region.get("classification_status"),
+                "recognition_method": region.get("recognition_method"),
+                "evidence": list(region.get("evidence") or []),
                 "bbox_source_px": {
                     "x": round(
                         (region["bbox_px"]["x"] + crop_offset["left"])

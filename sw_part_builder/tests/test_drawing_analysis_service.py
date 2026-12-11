@@ -68,6 +68,36 @@ def test_source_pixel_view_regions_maps_scaled_analyzer_boxes():
     }
 
 
+def test_source_pixel_view_regions_backfills_heuristic_metadata_from_layout():
+    raster = {
+        "view_regions": [{
+            "view_id": "view-01",
+            "classification": "orthographic",
+            "heuristic_score": 0.87,
+            "recognition_method": "hough_line_orientation_heuristic",
+            "modeling_role": "candidate_model_source",
+            "evidence": ["axis-aligned-line-dominance"],
+            "bbox_px": {"x": 10, "y": 20, "width": 100, "height": 80},
+        }],
+        "drawing_view_layout": {
+            "regions": [{
+                "view_id": "view-01",
+                "classification": "orthographic",
+                "bbox_source_px": {"x": 20, "y": 40, "width": 200, "height": 160},
+            }]
+        },
+    }
+
+    mapped = drawing_analysis._source_pixel_view_regions(raster)
+
+    assert len(mapped) == 1
+    assert mapped[0]["heuristic_score"] == 0.87
+    assert mapped[0]["recognition_method"] == "hough_line_orientation_heuristic"
+    assert mapped[0]["modeling_role"] == "candidate_model_source"
+    assert mapped[0]["evidence"] == ["axis-aligned-line-dominance"]
+    assert mapped[0]["bbox_px"] == {"x": 20, "y": 40, "width": 200, "height": 160}
+
+
 def test_resolve_ocr_source_png_prefers_drawing_views_and_falls_back_to_render(tmp_path):
     rendered_png = tmp_path / "page-001.png"
     rendered_png.write_bytes(b"png")
