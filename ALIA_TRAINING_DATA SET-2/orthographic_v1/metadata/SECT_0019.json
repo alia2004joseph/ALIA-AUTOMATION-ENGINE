@@ -1,0 +1,66 @@
+{
+  "image_id": "SECT_0019",
+  "source_filename": "PracticeProblems_18_23_ENG.pdf",
+  "source_drawing_id": "PracticeProblems_18_23_ENG_c2778215_p001",
+  "page_number": 1,
+  "source_reference": "PracticeProblems_18_23_ENG.pdf",
+  "source_view_id": "view-07",
+  "content_hash": "sha256:6c1494d4df805b924c6bcb1c979fd6e39ad620bbdcb092227d024722b0d32c5f",
+  "view_category": "section",
+  "classification_evidence": {
+    "heuristic_classification": "orthographic",
+    "heuristic_score": 0.905,
+    "heuristic_evidence": [
+      "axis-aligned-line-dominance",
+      "orth_score:0.89",
+      "line_count:53",
+      "explicit_written_label:SECTION B-B"
+    ],
+    "recognition_method": "hough_line_orientation_heuristic",
+    "detector_predictions": [
+      {
+        "class": "orthographic",
+        "score": 0.988425612449646,
+        "iou": 0.925
+      }
+    ],
+    "detector_status": "ok"
+  },
+  "associated_label": {
+    "category": "section",
+    "raw_text": "SECTION B-B",
+    "identifier": "B-B",
+    "bbox_px": {
+      "x0": 948.0,
+      "top": 617.0,
+      "x1": 1037.5,
+      "bottom": 628.5
+    },
+    "source": "offline_tesseract_crop_retry",
+    "distance_px": 60.0,
+    "association_status": "confirmed"
+  },
+  "label_association_status": "confirmed",
+  "cutting_plane_indicators": [],
+  "original_image_dimensions": {
+    "width": 1176,
+    "height": 818,
+    "mode": "L"
+  },
+  "crop_coordinates": {
+    "x": 827,
+    "y": 283,
+    "width": 331,
+    "height": 315
+  },
+  "crop_dimensions": {
+    "width": 331,
+    "height": 315,
+    "mode": "L"
+  },
+  "extraction_status": "preserved_other_view",
+  "quality_warnings": [],
+  "processing_errors": [],
+  "requires_manual_review": false,
+  "output_image_path": "other_views/section/SECT_0019.png"
+}

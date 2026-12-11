@@ -1,0 +1,72 @@
+{
+  "image_id": "REVIEW_0005",
+  "source_filename": "PracticeProblems_13_10_ENG.pdf",
+  "source_drawing_id": "PracticeProblems_13_10_ENG_711663bc_p001",
+  "page_number": 1,
+  "source_reference": "PracticeProblems_13_10_ENG.pdf",
+  "source_view_id": "view-03",
+  "content_hash": "sha256:b5912bdc9dc16148f0ccc5efa8290d967f6502a5a4150895977422e9be61eeaa",
+  "view_category": "uncertain",
+  "classification_evidence": {
+    "heuristic_classification": "orthographic",
+    "heuristic_score": 0.891,
+    "heuristic_evidence": [
+      "axis-aligned-line-dominance",
+      "orth_score:0.85",
+      "line_count:34"
+    ],
+    "recognition_method": "hough_line_orientation_heuristic",
+    "detector_predictions": [
+      {
+        "class": "orthographic",
+        "score": 0.7725346088409424,
+        "iou": 0.587
+      },
+      {
+        "class": "detail",
+        "score": 0.5687058568000793,
+        "iou": 0.63
+      }
+    ],
+    "detector_status": "ok"
+  },
+  "associated_label": {
+    "category": "section",
+    "raw_text": "SECTION A-A",
+    "identifier": "A-A",
+    "bbox_px": {
+      "x0": 457.0,
+      "top": 520.0,
+      "x1": 847.0,
+      "bottom": 538.0
+    },
+    "source": "offline_tesseract_ocr",
+    "distance_px": 0.0,
+    "association_status": "confirmed"
+  },
+  "label_association_status": "confirmed",
+  "cutting_plane_indicators": [],
+  "original_image_dimensions": {
+    "width": 868,
+    "height": 753,
+    "mode": "L"
+  },
+  "crop_coordinates": {
+    "x": 358,
+    "y": 492,
+    "width": 268,
+    "height": 201
+  },
+  "crop_dimensions": {
+    "width": 268,
+    "height": 201,
+    "mode": "L"
+  },
+  "extraction_status": "review_required",
+  "quality_warnings": [
+    "ambiguous_or_unreadable_view_label"
+  ],
+  "processing_errors": [],
+  "requires_manual_review": true,
+  "output_image_path": "rejected/images_requiring_review/REVIEW_0005.png"
+}

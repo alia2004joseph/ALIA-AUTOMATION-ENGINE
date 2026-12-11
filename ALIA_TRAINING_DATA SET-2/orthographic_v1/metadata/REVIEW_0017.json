@@ -1,0 +1,59 @@
+{
+  "image_id": "REVIEW_0017",
+  "source_filename": "PracticeProblems_18_14_ENG.pdf",
+  "source_drawing_id": "PracticeProblems_18_14_ENG_33dde810_p001",
+  "page_number": 1,
+  "source_reference": "PracticeProblems_18_14_ENG.pdf",
+  "source_view_id": "view-08",
+  "content_hash": "sha256:ab4692d5fd502ff7a08b2070afe724168f6b5c9088ee3cad015cc6fac5477dbc",
+  "view_category": "uncertain",
+  "classification_evidence": {
+    "heuristic_classification": "orthographic",
+    "heuristic_score": 0.9,
+    "heuristic_evidence": [
+      "axis-aligned-line-dominance",
+      "orth_score:0.88",
+      "line_count:32"
+    ],
+    "recognition_method": "hough_line_orientation_heuristic",
+    "detector_predictions": [
+      {
+        "class": "orthographic",
+        "score": 0.8396462202072144,
+        "iou": 0.623
+      },
+      {
+        "class": "section",
+        "score": 0.5320876240730286,
+        "iou": 0.535
+      }
+    ],
+    "detector_status": "ok"
+  },
+  "associated_label": null,
+  "label_association_status": "visually_suspected_unconfirmed",
+  "cutting_plane_indicators": [],
+  "original_image_dimensions": {
+    "width": 1054,
+    "height": 808,
+    "mode": "L"
+  },
+  "crop_coordinates": {
+    "x": 771,
+    "y": 251,
+    "width": 195,
+    "height": 213
+  },
+  "crop_dimensions": {
+    "width": 195,
+    "height": 213,
+    "mode": "L"
+  },
+  "extraction_status": "review_required",
+  "quality_warnings": [
+    "visually_suspected_section_or_detail_without_label"
+  ],
+  "processing_errors": [],
+  "requires_manual_review": true,
+  "output_image_path": "rejected/images_requiring_review/REVIEW_0017.png"
+}

@@ -1,0 +1,2951 @@
+{
+  "generated_at_utc": "2026-12-11T16:03:42.373123+00:00",
+  "input_directory": "A:\\Desktop\\TRAINING-DATA",
+  "output_directory": "A:\\Desktop\\SOLIDWORKS CODE\\MAIN\\ALIA_TRAINING_DATA\\orthographic_v1",
+  "target_count": 100,
+  "recursive": true,
+  "include_pdf": true,
+  "total_source_files_discovered": 102,
+  "supported_source_files_discovered": 102,
+  "unsupported_files_skipped_count": 0,
+  "unsupported_files_skipped": [],
+  "total_source_drawings_processed": 58,
+  "total_source_drawings_failed": 0,
+  "total_views_detected": 291,
+  "orthographic_views_detected": 100,
+  "accepted_unique_images": 100,
+  "existing_accepted_images_preserved": 0,
+  "total_accepted_images_in_dataset": 100,
+  "isometric_views_detected": 96,
+  "section_views_detected": 25,
+  "detailed_views_detected": 21,
+  "uncertain_views": 49,
+  "review_images": 29,
+  "rejected_views": 26,
+  "duplicate_count": 0,
+  "duplicate_records": [],
+  "failed_drawings": [],
+  "unassigned_labels": [],
+  "rejection_and_review_reasons": {
+    "ambiguous_or_unreadable_view_label": 5,
+    "boundary_stroke_clipped:bottom": 1,
+    "boundary_stroke_clipped:left": 5,
+    "non_view_table_or_title_block": 26,
+    "uncertain_view_classification": 9,
+    "visually_suspected_section_or_detail_without_label": 9
+  },
+  "views": [
+    {
+      "image_id": "REVIEW_0001",
+      "source_drawing_id": "PracticeProblems_11_11_ENG_f036c90e_p001",
+      "source_filename": "PracticeProblems_11_11_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "review_required",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/images_requiring_review/REVIEW_0001.png",
+      "metadata_file": "metadata/REVIEW_0001.json"
+    },
+    {
+      "image_id": "ISO_0001",
+      "source_drawing_id": "PracticeProblems_11_11_ENG_f036c90e_p001",
+      "source_filename": "PracticeProblems_11_11_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0001.png",
+      "metadata_file": "metadata/ISO_0001.json"
+    },
+    {
+      "image_id": "ISO_0002",
+      "source_drawing_id": "PracticeProblems_11_11_ENG_f036c90e_p001",
+      "source_filename": "PracticeProblems_11_11_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0002.png",
+      "metadata_file": "metadata/ISO_0002.json"
+    },
+    {
+      "image_id": "SECT_0001",
+      "source_drawing_id": "PracticeProblems_11_11_ENG_f036c90e_p001",
+      "source_filename": "PracticeProblems_11_11_ENG.pdf",
+      "view_category": "section",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/section/SECT_0001.png",
+      "metadata_file": "metadata/SECT_0001.json"
+    },
+    {
+      "image_id": "REJECTED_0001",
+      "source_drawing_id": "PracticeProblems_11_1_ENG_dd1c0580_p001",
+      "source_filename": "PracticeProblems_11_1_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "rejected",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/REJECTED_0001.png",
+      "metadata_file": "metadata/REJECTED_0001.json"
+    },
+    {
+      "image_id": "ORTHO_0001",
+      "source_drawing_id": "PracticeProblems_11_1_ENG_dd1c0580_p001",
+      "source_filename": "PracticeProblems_11_1_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0001.png",
+      "metadata_file": "metadata/ORTHO_0001.json"
+    },
+    {
+      "image_id": "ORTHO_0002",
+      "source_drawing_id": "PracticeProblems_11_1_ENG_dd1c0580_p001",
+      "source_filename": "PracticeProblems_11_1_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0002.png",
+      "metadata_file": "metadata/ORTHO_0002.json"
+    },
+    {
+      "image_id": "ISO_0003",
+      "source_drawing_id": "PracticeProblems_11_1_ENG_dd1c0580_p001",
+      "source_filename": "PracticeProblems_11_1_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0003.png",
+      "metadata_file": "metadata/ISO_0003.json"
+    },
+    {
+      "image_id": "REJECTED_0002",
+      "source_drawing_id": "PracticeProblems_11_2_ENG_7bc9ee17_p001",
+      "source_filename": "PracticeProblems_11_2_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "rejected",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/REJECTED_0002.png",
+      "metadata_file": "metadata/REJECTED_0002.json"
+    },
+    {
+      "image_id": "ORTHO_0003",
+      "source_drawing_id": "PracticeProblems_11_2_ENG_7bc9ee17_p001",
+      "source_filename": "PracticeProblems_11_2_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0003.png",
+      "metadata_file": "metadata/ORTHO_0003.json"
+    },
+    {
+      "image_id": "ISO_0004",
+      "source_drawing_id": "PracticeProblems_11_2_ENG_7bc9ee17_p001",
+      "source_filename": "PracticeProblems_11_2_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0004.png",
+      "metadata_file": "metadata/ISO_0004.json"
+    },
+    {
+      "image_id": "ORTHO_0004",
+      "source_drawing_id": "PracticeProblems_11_3_ENG_a003084f_p001",
+      "source_filename": "PracticeProblems_11_3_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0004.png",
+      "metadata_file": "metadata/ORTHO_0004.json"
+    },
+    {
+      "image_id": "ORTHO_0005",
+      "source_drawing_id": "PracticeProblems_11_3_ENG_a003084f_p001",
+      "source_filename": "PracticeProblems_11_3_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0005.png",
+      "metadata_file": "metadata/ORTHO_0005.json"
+    },
+    {
+      "image_id": "ISO_0005",
+      "source_drawing_id": "PracticeProblems_11_3_ENG_a003084f_p001",
+      "source_filename": "PracticeProblems_11_3_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0005.png",
+      "metadata_file": "metadata/ISO_0005.json"
+    },
+    {
+      "image_id": "REJECTED_0003",
+      "source_drawing_id": "PracticeProblems_11_4_ENG_6b4a0d26_p001",
+      "source_filename": "PracticeProblems_11_4_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "rejected",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/REJECTED_0003.png",
+      "metadata_file": "metadata/REJECTED_0003.json"
+    },
+    {
+      "image_id": "ORTHO_0006",
+      "source_drawing_id": "PracticeProblems_11_4_ENG_6b4a0d26_p001",
+      "source_filename": "PracticeProblems_11_4_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0006.png",
+      "metadata_file": "metadata/ORTHO_0006.json"
+    },
+    {
+      "image_id": "ISO_0006",
+      "source_drawing_id": "PracticeProblems_11_4_ENG_6b4a0d26_p001",
+      "source_filename": "PracticeProblems_11_4_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0006.png",
+      "metadata_file": "metadata/ISO_0006.json"
+    },
+    {
+      "image_id": "ORTHO_0007",
+      "source_drawing_id": "PracticeProblems_11_4_ENG_6b4a0d26_p001",
+      "source_filename": "PracticeProblems_11_4_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0007.png",
+      "metadata_file": "metadata/ORTHO_0007.json"
+    },
+    {
+      "image_id": "ISO_0007",
+      "source_drawing_id": "PracticeProblems_11_4_ENG_6b4a0d26_p001",
+      "source_filename": "PracticeProblems_11_4_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0007.png",
+      "metadata_file": "metadata/ISO_0007.json"
+    },
+    {
+      "image_id": "DETAIL_0001",
+      "source_drawing_id": "PracticeProblems_11_5_ENG_afb64005_p001",
+      "source_filename": "PracticeProblems_11_5_ENG.pdf",
+      "view_category": "detailed",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/detailed/DETAIL_0001.png",
+      "metadata_file": "metadata/DETAIL_0001.json"
+    },
+    {
+      "image_id": "DETAIL_0002",
+      "source_drawing_id": "PracticeProblems_11_5_ENG_afb64005_p001",
+      "source_filename": "PracticeProblems_11_5_ENG.pdf",
+      "view_category": "detailed",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/detailed/DETAIL_0002.png",
+      "metadata_file": "metadata/DETAIL_0002.json"
+    },
+    {
+      "image_id": "ORTHO_0008",
+      "source_drawing_id": "PracticeProblems_11_5_ENG_afb64005_p001",
+      "source_filename": "PracticeProblems_11_5_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0008.png",
+      "metadata_file": "metadata/ORTHO_0008.json"
+    },
+    {
+      "image_id": "DETAIL_0003",
+      "source_drawing_id": "PracticeProblems_11_5_ENG_afb64005_p001",
+      "source_filename": "PracticeProblems_11_5_ENG.pdf",
+      "view_category": "detailed",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/detailed/DETAIL_0003.png",
+      "metadata_file": "metadata/DETAIL_0003.json"
+    },
+    {
+      "image_id": "ISO_0008",
+      "source_drawing_id": "PracticeProblems_11_5_ENG_afb64005_p001",
+      "source_filename": "PracticeProblems_11_5_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0008.png",
+      "metadata_file": "metadata/ISO_0008.json"
+    },
+    {
+      "image_id": "ISO_0009",
+      "source_drawing_id": "PracticeProblems_11_6_ENG_0d8ef2c3_p001",
+      "source_filename": "PracticeProblems_11_6_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0009.png",
+      "metadata_file": "metadata/ISO_0009.json"
+    },
+    {
+      "image_id": "ORTHO_0009",
+      "source_drawing_id": "PracticeProblems_11_6_ENG_0d8ef2c3_p001",
+      "source_filename": "PracticeProblems_11_6_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0009.png",
+      "metadata_file": "metadata/ORTHO_0009.json"
+    },
+    {
+      "image_id": "ORTHO_0010",
+      "source_drawing_id": "PracticeProblems_11_6_ENG_0d8ef2c3_p001",
+      "source_filename": "PracticeProblems_11_6_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0010.png",
+      "metadata_file": "metadata/ORTHO_0010.json"
+    },
+    {
+      "image_id": "ISO_0010",
+      "source_drawing_id": "PracticeProblems_11_6_ENG_0d8ef2c3_p001",
+      "source_filename": "PracticeProblems_11_6_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0010.png",
+      "metadata_file": "metadata/ISO_0010.json"
+    },
+    {
+      "image_id": "DETAIL_0004",
+      "source_drawing_id": "PracticeProblems_11_6_ENG_0d8ef2c3_p001",
+      "source_filename": "PracticeProblems_11_6_ENG.pdf",
+      "view_category": "detailed",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/detailed/DETAIL_0004.png",
+      "metadata_file": "metadata/DETAIL_0004.json"
+    },
+    {
+      "image_id": "DETAIL_0005",
+      "source_drawing_id": "PracticeProblems_11_6_ENG_0d8ef2c3_p001",
+      "source_filename": "PracticeProblems_11_6_ENG.pdf",
+      "view_category": "detailed",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/detailed/DETAIL_0005.png",
+      "metadata_file": "metadata/DETAIL_0005.json"
+    },
+    {
+      "image_id": "ORTHO_0011",
+      "source_drawing_id": "PracticeProblems_11_7_ENG_2344304a_p001",
+      "source_filename": "PracticeProblems_11_7_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0011.png",
+      "metadata_file": "metadata/ORTHO_0011.json"
+    },
+    {
+      "image_id": "ORTHO_0012",
+      "source_drawing_id": "PracticeProblems_11_7_ENG_2344304a_p001",
+      "source_filename": "PracticeProblems_11_7_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0012.png",
+      "metadata_file": "metadata/ORTHO_0012.json"
+    },
+    {
+      "image_id": "REVIEW_0002",
+      "source_drawing_id": "PracticeProblems_11_7_ENG_2344304a_p001",
+      "source_filename": "PracticeProblems_11_7_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "review_required",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/images_requiring_review/REVIEW_0002.png",
+      "metadata_file": "metadata/REVIEW_0002.json"
+    },
+    {
+      "image_id": "DETAIL_0006",
+      "source_drawing_id": "PracticeProblems_11_7_ENG_2344304a_p001",
+      "source_filename": "PracticeProblems_11_7_ENG.pdf",
+      "view_category": "detailed",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/detailed/DETAIL_0006.png",
+      "metadata_file": "metadata/DETAIL_0006.json"
+    },
+    {
+      "image_id": "REVIEW_0003",
+      "source_drawing_id": "PracticeProblems_11_7_ENG_2344304a_p001",
+      "source_filename": "PracticeProblems_11_7_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "review_required",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/images_requiring_review/REVIEW_0003.png",
+      "metadata_file": "metadata/REVIEW_0003.json"
+    },
+    {
+      "image_id": "REJECTED_0004",
+      "source_drawing_id": "PracticeProblems_11_7_ENG_2344304a_p001",
+      "source_filename": "PracticeProblems_11_7_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "rejected",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/REJECTED_0004.png",
+      "metadata_file": "metadata/REJECTED_0004.json"
+    },
+    {
+      "image_id": "ISO_0011",
+      "source_drawing_id": "PracticeProblems_11_7_ENG_2344304a_p001",
+      "source_filename": "PracticeProblems_11_7_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0011.png",
+      "metadata_file": "metadata/ISO_0011.json"
+    },
+    {
+      "image_id": "ORTHO_0013",
+      "source_drawing_id": "PracticeProblems_11_8_ENG_16fdce66_p001",
+      "source_filename": "PracticeProblems_11_8_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0013.png",
+      "metadata_file": "metadata/ORTHO_0013.json"
+    },
+    {
+      "image_id": "ORTHO_0014",
+      "source_drawing_id": "PracticeProblems_11_8_ENG_16fdce66_p001",
+      "source_filename": "PracticeProblems_11_8_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0014.png",
+      "metadata_file": "metadata/ORTHO_0014.json"
+    },
+    {
+      "image_id": "REVIEW_0004",
+      "source_drawing_id": "PracticeProblems_11_8_ENG_16fdce66_p001",
+      "source_filename": "PracticeProblems_11_8_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "review_required",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/images_requiring_review/REVIEW_0004.png",
+      "metadata_file": "metadata/REVIEW_0004.json"
+    },
+    {
+      "image_id": "ISO_0012",
+      "source_drawing_id": "PracticeProblems_11_8_ENG_16fdce66_p001",
+      "source_filename": "PracticeProblems_11_8_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0012.png",
+      "metadata_file": "metadata/ISO_0012.json"
+    },
+    {
+      "image_id": "REJECTED_0005",
+      "source_drawing_id": "PracticeProblems_13_10_ENG_711663bc_p001",
+      "source_filename": "PracticeProblems_13_10_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "rejected",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/REJECTED_0005.png",
+      "metadata_file": "metadata/REJECTED_0005.json"
+    },
+    {
+      "image_id": "ORTHO_0015",
+      "source_drawing_id": "PracticeProblems_13_10_ENG_711663bc_p001",
+      "source_filename": "PracticeProblems_13_10_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0015.png",
+      "metadata_file": "metadata/ORTHO_0015.json"
+    },
+    {
+      "image_id": "REVIEW_0005",
+      "source_drawing_id": "PracticeProblems_13_10_ENG_711663bc_p001",
+      "source_filename": "PracticeProblems_13_10_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "review_required",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/images_requiring_review/REVIEW_0005.png",
+      "metadata_file": "metadata/REVIEW_0005.json"
+    },
+    {
+      "image_id": "ISO_0013",
+      "source_drawing_id": "PracticeProblems_13_10_ENG_711663bc_p001",
+      "source_filename": "PracticeProblems_13_10_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0013.png",
+      "metadata_file": "metadata/ISO_0013.json"
+    },
+    {
+      "image_id": "ORTHO_0016",
+      "source_drawing_id": "PracticeProblems_13_10_ENG_711663bc_p001",
+      "source_filename": "PracticeProblems_13_10_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0016.png",
+      "metadata_file": "metadata/ORTHO_0016.json"
+    },
+    {
+      "image_id": "ORTHO_0017",
+      "source_drawing_id": "PracticeProblems_13_10_ENG_711663bc_p001",
+      "source_filename": "PracticeProblems_13_10_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0017.png",
+      "metadata_file": "metadata/ORTHO_0017.json"
+    },
+    {
+      "image_id": "ISO_0014",
+      "source_drawing_id": "PracticeProblems_13_10_ENG_711663bc_p001",
+      "source_filename": "PracticeProblems_13_10_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0014.png",
+      "metadata_file": "metadata/ISO_0014.json"
+    },
+    {
+      "image_id": "ORTHO_0018",
+      "source_drawing_id": "PracticeProblems_13_11_ENG_0b928367_p001",
+      "source_filename": "PracticeProblems_13_11_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0018.png",
+      "metadata_file": "metadata/ORTHO_0018.json"
+    },
+    {
+      "image_id": "ORTHO_0019",
+      "source_drawing_id": "PracticeProblems_13_11_ENG_0b928367_p001",
+      "source_filename": "PracticeProblems_13_11_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0019.png",
+      "metadata_file": "metadata/ORTHO_0019.json"
+    },
+    {
+      "image_id": "REVIEW_0006",
+      "source_drawing_id": "PracticeProblems_13_11_ENG_0b928367_p001",
+      "source_filename": "PracticeProblems_13_11_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "review_required",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/images_requiring_review/REVIEW_0006.png",
+      "metadata_file": "metadata/REVIEW_0006.json"
+    },
+    {
+      "image_id": "REVIEW_0007",
+      "source_drawing_id": "PracticeProblems_13_11_ENG_0b928367_p001",
+      "source_filename": "PracticeProblems_13_11_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "review_required",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/images_requiring_review/REVIEW_0007.png",
+      "metadata_file": "metadata/REVIEW_0007.json"
+    },
+    {
+      "image_id": "ORTHO_0020",
+      "source_drawing_id": "PracticeProblems_13_12_ENG_4c0beb5a_p001",
+      "source_filename": "PracticeProblems_13_12_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0020.png",
+      "metadata_file": "metadata/ORTHO_0020.json"
+    },
+    {
+      "image_id": "ORTHO_0021",
+      "source_drawing_id": "PracticeProblems_13_12_ENG_4c0beb5a_p001",
+      "source_filename": "PracticeProblems_13_12_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0021.png",
+      "metadata_file": "metadata/ORTHO_0021.json"
+    },
+    {
+      "image_id": "ISO_0015",
+      "source_drawing_id": "PracticeProblems_13_12_ENG_4c0beb5a_p001",
+      "source_filename": "PracticeProblems_13_12_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0015.png",
+      "metadata_file": "metadata/ISO_0015.json"
+    },
+    {
+      "image_id": "ISO_0016",
+      "source_drawing_id": "PracticeProblems_13_12_ENG_4c0beb5a_p001",
+      "source_filename": "PracticeProblems_13_12_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0016.png",
+      "metadata_file": "metadata/ISO_0016.json"
+    },
+    {
+      "image_id": "ORTHO_0022",
+      "source_drawing_id": "PracticeProblems_13_2_ENG_3c8dd2ff_p001",
+      "source_filename": "PracticeProblems_13_2_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0022.png",
+      "metadata_file": "metadata/ORTHO_0022.json"
+    },
+    {
+      "image_id": "REVIEW_0008",
+      "source_drawing_id": "PracticeProblems_13_2_ENG_3c8dd2ff_p001",
+      "source_filename": "PracticeProblems_13_2_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "review_required",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/images_requiring_review/REVIEW_0008.png",
+      "metadata_file": "metadata/REVIEW_0008.json"
+    },
+    {
+      "image_id": "ISO_0017",
+      "source_drawing_id": "PracticeProblems_13_2_ENG_3c8dd2ff_p001",
+      "source_filename": "PracticeProblems_13_2_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0017.png",
+      "metadata_file": "metadata/ISO_0017.json"
+    },
+    {
+      "image_id": "ISO_0018",
+      "source_drawing_id": "PracticeProblems_13_2_ENG_3c8dd2ff_p001",
+      "source_filename": "PracticeProblems_13_2_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0018.png",
+      "metadata_file": "metadata/ISO_0018.json"
+    },
+    {
+      "image_id": "ISO_0019",
+      "source_drawing_id": "PracticeProblems_13_2_ENG_3c8dd2ff_p001",
+      "source_filename": "PracticeProblems_13_2_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0019.png",
+      "metadata_file": "metadata/ISO_0019.json"
+    },
+    {
+      "image_id": "ISO_0020",
+      "source_drawing_id": "PracticeProblems_13_2_ENG_3c8dd2ff_p001",
+      "source_filename": "PracticeProblems_13_2_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0020.png",
+      "metadata_file": "metadata/ISO_0020.json"
+    },
+    {
+      "image_id": "ORTHO_0023",
+      "source_drawing_id": "PracticeProblems_13_3_ENG_91c9a1e4_p001",
+      "source_filename": "PracticeProblems_13_3_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0023.png",
+      "metadata_file": "metadata/ORTHO_0023.json"
+    },
+    {
+      "image_id": "ORTHO_0024",
+      "source_drawing_id": "PracticeProblems_13_3_ENG_91c9a1e4_p001",
+      "source_filename": "PracticeProblems_13_3_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0024.png",
+      "metadata_file": "metadata/ORTHO_0024.json"
+    },
+    {
+      "image_id": "ISO_0021",
+      "source_drawing_id": "PracticeProblems_13_3_ENG_91c9a1e4_p001",
+      "source_filename": "PracticeProblems_13_3_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0021.png",
+      "metadata_file": "metadata/ISO_0021.json"
+    },
+    {
+      "image_id": "ORTHO_0025",
+      "source_drawing_id": "PracticeProblems_13_3_ENG_91c9a1e4_p001",
+      "source_filename": "PracticeProblems_13_3_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0025.png",
+      "metadata_file": "metadata/ORTHO_0025.json"
+    },
+    {
+      "image_id": "ISO_0022",
+      "source_drawing_id": "PracticeProblems_13_3_ENG_91c9a1e4_p001",
+      "source_filename": "PracticeProblems_13_3_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0022.png",
+      "metadata_file": "metadata/ISO_0022.json"
+    },
+    {
+      "image_id": "ORTHO_0026",
+      "source_drawing_id": "PracticeProblems_13_4_ENG_5a9efeb2_p001",
+      "source_filename": "PracticeProblems_13_4_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0026.png",
+      "metadata_file": "metadata/ORTHO_0026.json"
+    },
+    {
+      "image_id": "ISO_0023",
+      "source_drawing_id": "PracticeProblems_13_4_ENG_5a9efeb2_p001",
+      "source_filename": "PracticeProblems_13_4_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0023.png",
+      "metadata_file": "metadata/ISO_0023.json"
+    },
+    {
+      "image_id": "REVIEW_0009",
+      "source_drawing_id": "PracticeProblems_13_4_ENG_5a9efeb2_p001",
+      "source_filename": "PracticeProblems_13_4_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "review_required",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/images_requiring_review/REVIEW_0009.png",
+      "metadata_file": "metadata/REVIEW_0009.json"
+    },
+    {
+      "image_id": "SECT_0002",
+      "source_drawing_id": "PracticeProblems_13_4_ENG_5a9efeb2_p001",
+      "source_filename": "PracticeProblems_13_4_ENG.pdf",
+      "view_category": "section",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/section/SECT_0002.png",
+      "metadata_file": "metadata/SECT_0002.json"
+    },
+    {
+      "image_id": "ISO_0024",
+      "source_drawing_id": "PracticeProblems_13_4_ENG_5a9efeb2_p001",
+      "source_filename": "PracticeProblems_13_4_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0024.png",
+      "metadata_file": "metadata/ISO_0024.json"
+    },
+    {
+      "image_id": "ORTHO_0027",
+      "source_drawing_id": "PracticeProblems_13_5_ENG_48ca8567_p001",
+      "source_filename": "PracticeProblems_13_5_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0027.png",
+      "metadata_file": "metadata/ORTHO_0027.json"
+    },
+    {
+      "image_id": "ORTHO_0028",
+      "source_drawing_id": "PracticeProblems_13_5_ENG_48ca8567_p001",
+      "source_filename": "PracticeProblems_13_5_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0028.png",
+      "metadata_file": "metadata/ORTHO_0028.json"
+    },
+    {
+      "image_id": "ISO_0025",
+      "source_drawing_id": "PracticeProblems_13_5_ENG_48ca8567_p001",
+      "source_filename": "PracticeProblems_13_5_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0025.png",
+      "metadata_file": "metadata/ISO_0025.json"
+    },
+    {
+      "image_id": "ORTHO_0029",
+      "source_drawing_id": "PracticeProblems_13_5_ENG_48ca8567_p001",
+      "source_filename": "PracticeProblems_13_5_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0029.png",
+      "metadata_file": "metadata/ORTHO_0029.json"
+    },
+    {
+      "image_id": "ORTHO_0030",
+      "source_drawing_id": "PracticeProblems_13_6_ENG_67b44c0d_p001",
+      "source_filename": "PracticeProblems_13_6_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0030.png",
+      "metadata_file": "metadata/ORTHO_0030.json"
+    },
+    {
+      "image_id": "SECT_0003",
+      "source_drawing_id": "PracticeProblems_13_6_ENG_67b44c0d_p001",
+      "source_filename": "PracticeProblems_13_6_ENG.pdf",
+      "view_category": "section",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/section/SECT_0003.png",
+      "metadata_file": "metadata/SECT_0003.json"
+    },
+    {
+      "image_id": "DETAIL_0007",
+      "source_drawing_id": "PracticeProblems_13_6_ENG_67b44c0d_p001",
+      "source_filename": "PracticeProblems_13_6_ENG.pdf",
+      "view_category": "detailed",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/detailed/DETAIL_0007.png",
+      "metadata_file": "metadata/DETAIL_0007.json"
+    },
+    {
+      "image_id": "ISO_0026",
+      "source_drawing_id": "PracticeProblems_13_6_ENG_67b44c0d_p001",
+      "source_filename": "PracticeProblems_13_6_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0026.png",
+      "metadata_file": "metadata/ISO_0026.json"
+    },
+    {
+      "image_id": "ISO_0027",
+      "source_drawing_id": "PracticeProblems_13_6_ENG_67b44c0d_p001",
+      "source_filename": "PracticeProblems_13_6_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0027.png",
+      "metadata_file": "metadata/ISO_0027.json"
+    },
+    {
+      "image_id": "ORTHO_0031",
+      "source_drawing_id": "PracticeProblems_13_7_ENG_0d3fedf6_p001",
+      "source_filename": "PracticeProblems_13_7_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0031.png",
+      "metadata_file": "metadata/ORTHO_0031.json"
+    },
+    {
+      "image_id": "DETAIL_0008",
+      "source_drawing_id": "PracticeProblems_13_7_ENG_0d3fedf6_p001",
+      "source_filename": "PracticeProblems_13_7_ENG.pdf",
+      "view_category": "detailed",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/detailed/DETAIL_0008.png",
+      "metadata_file": "metadata/DETAIL_0008.json"
+    },
+    {
+      "image_id": "ORTHO_0032",
+      "source_drawing_id": "PracticeProblems_13_7_ENG_0d3fedf6_p001",
+      "source_filename": "PracticeProblems_13_7_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0032.png",
+      "metadata_file": "metadata/ORTHO_0032.json"
+    },
+    {
+      "image_id": "REVIEW_0010",
+      "source_drawing_id": "PracticeProblems_13_7_ENG_0d3fedf6_p001",
+      "source_filename": "PracticeProblems_13_7_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "review_required",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/images_requiring_review/REVIEW_0010.png",
+      "metadata_file": "metadata/REVIEW_0010.json"
+    },
+    {
+      "image_id": "SECT_0004",
+      "source_drawing_id": "PracticeProblems_13_7_ENG_0d3fedf6_p001",
+      "source_filename": "PracticeProblems_13_7_ENG.pdf",
+      "view_category": "section",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/section/SECT_0004.png",
+      "metadata_file": "metadata/SECT_0004.json"
+    },
+    {
+      "image_id": "ISO_0028",
+      "source_drawing_id": "PracticeProblems_13_7_ENG_0d3fedf6_p001",
+      "source_filename": "PracticeProblems_13_7_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0028.png",
+      "metadata_file": "metadata/ISO_0028.json"
+    },
+    {
+      "image_id": "ORTHO_0033",
+      "source_drawing_id": "PracticeProblems_13_8_ENG_c6fb4d76_p001",
+      "source_filename": "PracticeProblems_13_8_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0033.png",
+      "metadata_file": "metadata/ORTHO_0033.json"
+    },
+    {
+      "image_id": "ORTHO_0034",
+      "source_drawing_id": "PracticeProblems_13_8_ENG_c6fb4d76_p001",
+      "source_filename": "PracticeProblems_13_8_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0034.png",
+      "metadata_file": "metadata/ORTHO_0034.json"
+    },
+    {
+      "image_id": "ORTHO_0035",
+      "source_drawing_id": "PracticeProblems_13_8_ENG_c6fb4d76_p001",
+      "source_filename": "PracticeProblems_13_8_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0035.png",
+      "metadata_file": "metadata/ORTHO_0035.json"
+    },
+    {
+      "image_id": "ISO_0029",
+      "source_drawing_id": "PracticeProblems_13_8_ENG_c6fb4d76_p001",
+      "source_filename": "PracticeProblems_13_8_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0029.png",
+      "metadata_file": "metadata/ISO_0029.json"
+    },
+    {
+      "image_id": "ISO_0030",
+      "source_drawing_id": "PracticeProblems_13_9B_ENG_445620d8_p001",
+      "source_filename": "PracticeProblems_13_9B_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0030.png",
+      "metadata_file": "metadata/ISO_0030.json"
+    },
+    {
+      "image_id": "ISO_0031",
+      "source_drawing_id": "PracticeProblems_13_9B_ENG_445620d8_p001",
+      "source_filename": "PracticeProblems_13_9B_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0031.png",
+      "metadata_file": "metadata/ISO_0031.json"
+    },
+    {
+      "image_id": "SECT_0005",
+      "source_drawing_id": "PracticeProblems_13_9B_ENG_445620d8_p001",
+      "source_filename": "PracticeProblems_13_9B_ENG.pdf",
+      "view_category": "section",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/section/SECT_0005.png",
+      "metadata_file": "metadata/SECT_0005.json"
+    },
+    {
+      "image_id": "ORTHO_0036",
+      "source_drawing_id": "PracticeProblems_13_9B_ENG_445620d8_p001",
+      "source_filename": "PracticeProblems_13_9B_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0036.png",
+      "metadata_file": "metadata/ORTHO_0036.json"
+    },
+    {
+      "image_id": "ORTHO_0037",
+      "source_drawing_id": "PracticeProblems_14_1_ENG_411c3c8e_p001",
+      "source_filename": "PracticeProblems_14_1_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0037.png",
+      "metadata_file": "metadata/ORTHO_0037.json"
+    },
+    {
+      "image_id": "ORTHO_0038",
+      "source_drawing_id": "PracticeProblems_14_1_ENG_411c3c8e_p001",
+      "source_filename": "PracticeProblems_14_1_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0038.png",
+      "metadata_file": "metadata/ORTHO_0038.json"
+    },
+    {
+      "image_id": "REVIEW_0011",
+      "source_drawing_id": "PracticeProblems_14_1_ENG_411c3c8e_p001",
+      "source_filename": "PracticeProblems_14_1_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "review_required",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/images_requiring_review/REVIEW_0011.png",
+      "metadata_file": "metadata/REVIEW_0011.json"
+    },
+    {
+      "image_id": "ORTHO_0039",
+      "source_drawing_id": "PracticeProblems_14_1_ENG_411c3c8e_p001",
+      "source_filename": "PracticeProblems_14_1_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0039.png",
+      "metadata_file": "metadata/ORTHO_0039.json"
+    },
+    {
+      "image_id": "SECT_0006",
+      "source_drawing_id": "PracticeProblems_14_1_ENG_411c3c8e_p001",
+      "source_filename": "PracticeProblems_14_1_ENG.pdf",
+      "view_category": "section",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/section/SECT_0006.png",
+      "metadata_file": "metadata/SECT_0006.json"
+    },
+    {
+      "image_id": "ISO_0032",
+      "source_drawing_id": "PracticeProblems_14_1_ENG_411c3c8e_p001",
+      "source_filename": "PracticeProblems_14_1_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0032.png",
+      "metadata_file": "metadata/ISO_0032.json"
+    },
+    {
+      "image_id": "ORTHO_0040",
+      "source_drawing_id": "PracticeProblems_14_2_ENG_d4257c2e_p001",
+      "source_filename": "PracticeProblems_14_2_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0040.png",
+      "metadata_file": "metadata/ORTHO_0040.json"
+    },
+    {
+      "image_id": "REJECTED_0006",
+      "source_drawing_id": "PracticeProblems_14_2_ENG_d4257c2e_p001",
+      "source_filename": "PracticeProblems_14_2_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "rejected",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/REJECTED_0006.png",
+      "metadata_file": "metadata/REJECTED_0006.json"
+    },
+    {
+      "image_id": "ORTHO_0041",
+      "source_drawing_id": "PracticeProblems_14_2_ENG_d4257c2e_p001",
+      "source_filename": "PracticeProblems_14_2_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0041.png",
+      "metadata_file": "metadata/ORTHO_0041.json"
+    },
+    {
+      "image_id": "ISO_0033",
+      "source_drawing_id": "PracticeProblems_14_2_ENG_d4257c2e_p001",
+      "source_filename": "PracticeProblems_14_2_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0033.png",
+      "metadata_file": "metadata/ISO_0033.json"
+    },
+    {
+      "image_id": "ISO_0034",
+      "source_drawing_id": "PracticeProblems_14_3_ENG_463d20e3_p001",
+      "source_filename": "PracticeProblems_14_3_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0034.png",
+      "metadata_file": "metadata/ISO_0034.json"
+    },
+    {
+      "image_id": "ORTHO_0042",
+      "source_drawing_id": "PracticeProblems_14_3_ENG_463d20e3_p001",
+      "source_filename": "PracticeProblems_14_3_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0042.png",
+      "metadata_file": "metadata/ORTHO_0042.json"
+    },
+    {
+      "image_id": "ISO_0035",
+      "source_drawing_id": "PracticeProblems_14_3_ENG_463d20e3_p001",
+      "source_filename": "PracticeProblems_14_3_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0035.png",
+      "metadata_file": "metadata/ISO_0035.json"
+    },
+    {
+      "image_id": "SECT_0007",
+      "source_drawing_id": "PracticeProblems_14_3_ENG_463d20e3_p001",
+      "source_filename": "PracticeProblems_14_3_ENG.pdf",
+      "view_category": "section",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/section/SECT_0007.png",
+      "metadata_file": "metadata/SECT_0007.json"
+    },
+    {
+      "image_id": "ORTHO_0043",
+      "source_drawing_id": "PracticeProblems_14_5_ENG_66b7eeba_p001",
+      "source_filename": "PracticeProblems_14_5_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0043.png",
+      "metadata_file": "metadata/ORTHO_0043.json"
+    },
+    {
+      "image_id": "ORTHO_0044",
+      "source_drawing_id": "PracticeProblems_14_5_ENG_66b7eeba_p001",
+      "source_filename": "PracticeProblems_14_5_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0044.png",
+      "metadata_file": "metadata/ORTHO_0044.json"
+    },
+    {
+      "image_id": "REJECTED_0007",
+      "source_drawing_id": "PracticeProblems_14_5_ENG_66b7eeba_p001",
+      "source_filename": "PracticeProblems_14_5_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "rejected",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/REJECTED_0007.png",
+      "metadata_file": "metadata/REJECTED_0007.json"
+    },
+    {
+      "image_id": "ISO_0036",
+      "source_drawing_id": "PracticeProblems_14_5_ENG_66b7eeba_p001",
+      "source_filename": "PracticeProblems_14_5_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0036.png",
+      "metadata_file": "metadata/ISO_0036.json"
+    },
+    {
+      "image_id": "ISO_0037",
+      "source_drawing_id": "PracticeProblems_14_5_ENG_66b7eeba_p001",
+      "source_filename": "PracticeProblems_14_5_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0037.png",
+      "metadata_file": "metadata/ISO_0037.json"
+    },
+    {
+      "image_id": "ISO_0038",
+      "source_drawing_id": "PracticeProblems_14_6A_ENG_8ff62098_p001",
+      "source_filename": "PracticeProblems_14_6A_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0038.png",
+      "metadata_file": "metadata/ISO_0038.json"
+    },
+    {
+      "image_id": "SECT_0008",
+      "source_drawing_id": "PracticeProblems_14_6A_ENG_8ff62098_p001",
+      "source_filename": "PracticeProblems_14_6A_ENG.pdf",
+      "view_category": "section",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/section/SECT_0008.png",
+      "metadata_file": "metadata/SECT_0008.json"
+    },
+    {
+      "image_id": "REVIEW_0012",
+      "source_drawing_id": "PracticeProblems_14_6A_ENG_8ff62098_p001",
+      "source_filename": "PracticeProblems_14_6A_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "review_required",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/images_requiring_review/REVIEW_0012.png",
+      "metadata_file": "metadata/REVIEW_0012.json"
+    },
+    {
+      "image_id": "ISO_0039",
+      "source_drawing_id": "PracticeProblems_14_6A_ENG_8ff62098_p001",
+      "source_filename": "PracticeProblems_14_6A_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0039.png",
+      "metadata_file": "metadata/ISO_0039.json"
+    },
+    {
+      "image_id": "ISO_0040",
+      "source_drawing_id": "PracticeProblems_14_7_ENG_a2797611_p001",
+      "source_filename": "PracticeProblems_14_7_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0040.png",
+      "metadata_file": "metadata/ISO_0040.json"
+    },
+    {
+      "image_id": "ISO_0041",
+      "source_drawing_id": "PracticeProblems_14_7_ENG_a2797611_p001",
+      "source_filename": "PracticeProblems_14_7_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0041.png",
+      "metadata_file": "metadata/ISO_0041.json"
+    },
+    {
+      "image_id": "DETAIL_0009",
+      "source_drawing_id": "PracticeProblems_14_7_ENG_a2797611_p001",
+      "source_filename": "PracticeProblems_14_7_ENG.pdf",
+      "view_category": "detailed",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/detailed/DETAIL_0009.png",
+      "metadata_file": "metadata/DETAIL_0009.json"
+    },
+    {
+      "image_id": "ISO_0042",
+      "source_drawing_id": "PracticeProblems_14_7_ENG_a2797611_p001",
+      "source_filename": "PracticeProblems_14_7_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0042.png",
+      "metadata_file": "metadata/ISO_0042.json"
+    },
+    {
+      "image_id": "SECT_0009",
+      "source_drawing_id": "PracticeProblems_14_7_ENG_a2797611_p001",
+      "source_filename": "PracticeProblems_14_7_ENG.pdf",
+      "view_category": "section",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/section/SECT_0009.png",
+      "metadata_file": "metadata/SECT_0009.json"
+    },
+    {
+      "image_id": "ISO_0043",
+      "source_drawing_id": "PracticeProblems_14_7_ENG_a2797611_p001",
+      "source_filename": "PracticeProblems_14_7_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0043.png",
+      "metadata_file": "metadata/ISO_0043.json"
+    },
+    {
+      "image_id": "SECT_0010",
+      "source_drawing_id": "PracticeProblems_18_10_ENG_0717c05d_p001",
+      "source_filename": "PracticeProblems_18_10_ENG.pdf",
+      "view_category": "section",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/section/SECT_0010.png",
+      "metadata_file": "metadata/SECT_0010.json"
+    },
+    {
+      "image_id": "SECT_0011",
+      "source_drawing_id": "PracticeProblems_18_10_ENG_0717c05d_p001",
+      "source_filename": "PracticeProblems_18_10_ENG.pdf",
+      "view_category": "section",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/section/SECT_0011.png",
+      "metadata_file": "metadata/SECT_0011.json"
+    },
+    {
+      "image_id": "ORTHO_0045",
+      "source_drawing_id": "PracticeProblems_18_10_ENG_0717c05d_p001",
+      "source_filename": "PracticeProblems_18_10_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0045.png",
+      "metadata_file": "metadata/ORTHO_0045.json"
+    },
+    {
+      "image_id": "ISO_0044",
+      "source_drawing_id": "PracticeProblems_18_10_ENG_0717c05d_p001",
+      "source_filename": "PracticeProblems_18_10_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0044.png",
+      "metadata_file": "metadata/ISO_0044.json"
+    },
+    {
+      "image_id": "DETAIL_0010",
+      "source_drawing_id": "PracticeProblems_18_12A_ENG_f665dfe1_p001",
+      "source_filename": "PracticeProblems_18_12A_ENG.pdf",
+      "view_category": "detailed",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/detailed/DETAIL_0010.png",
+      "metadata_file": "metadata/DETAIL_0010.json"
+    },
+    {
+      "image_id": "ISO_0045",
+      "source_drawing_id": "PracticeProblems_18_12A_ENG_f665dfe1_p001",
+      "source_filename": "PracticeProblems_18_12A_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0045.png",
+      "metadata_file": "metadata/ISO_0045.json"
+    },
+    {
+      "image_id": "ORTHO_0046",
+      "source_drawing_id": "PracticeProblems_18_12A_ENG_f665dfe1_p001",
+      "source_filename": "PracticeProblems_18_12A_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0046.png",
+      "metadata_file": "metadata/ORTHO_0046.json"
+    },
+    {
+      "image_id": "REVIEW_0013",
+      "source_drawing_id": "PracticeProblems_18_12A_ENG_f665dfe1_p001",
+      "source_filename": "PracticeProblems_18_12A_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "review_required",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/images_requiring_review/REVIEW_0013.png",
+      "metadata_file": "metadata/REVIEW_0013.json"
+    },
+    {
+      "image_id": "ORTHO_0047",
+      "source_drawing_id": "PracticeProblems_18_12A_ENG_f665dfe1_p001",
+      "source_filename": "PracticeProblems_18_12A_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0047.png",
+      "metadata_file": "metadata/ORTHO_0047.json"
+    },
+    {
+      "image_id": "ORTHO_0048",
+      "source_drawing_id": "PracticeProblems_18_13_ENG_f9adebaf_p001",
+      "source_filename": "PracticeProblems_18_13_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0048.png",
+      "metadata_file": "metadata/ORTHO_0048.json"
+    },
+    {
+      "image_id": "SECT_0012",
+      "source_drawing_id": "PracticeProblems_18_13_ENG_f9adebaf_p001",
+      "source_filename": "PracticeProblems_18_13_ENG.pdf",
+      "view_category": "section",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/section/SECT_0012.png",
+      "metadata_file": "metadata/SECT_0012.json"
+    },
+    {
+      "image_id": "DETAIL_0011",
+      "source_drawing_id": "PracticeProblems_18_13_ENG_f9adebaf_p001",
+      "source_filename": "PracticeProblems_18_13_ENG.pdf",
+      "view_category": "detailed",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/detailed/DETAIL_0011.png",
+      "metadata_file": "metadata/DETAIL_0011.json"
+    },
+    {
+      "image_id": "ISO_0046",
+      "source_drawing_id": "PracticeProblems_18_13_ENG_f9adebaf_p001",
+      "source_filename": "PracticeProblems_18_13_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0046.png",
+      "metadata_file": "metadata/ISO_0046.json"
+    },
+    {
+      "image_id": "DETAIL_0012",
+      "source_drawing_id": "PracticeProblems_18_13_ENG_f9adebaf_p001",
+      "source_filename": "PracticeProblems_18_13_ENG.pdf",
+      "view_category": "detailed",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/detailed/DETAIL_0012.png",
+      "metadata_file": "metadata/DETAIL_0012.json"
+    },
+    {
+      "image_id": "REVIEW_0014",
+      "source_drawing_id": "PracticeProblems_18_13_ENG_f9adebaf_p001",
+      "source_filename": "PracticeProblems_18_13_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "review_required",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/images_requiring_review/REVIEW_0014.png",
+      "metadata_file": "metadata/REVIEW_0014.json"
+    },
+    {
+      "image_id": "ORTHO_0049",
+      "source_drawing_id": "PracticeProblems_18_13_ENG_f9adebaf_p001",
+      "source_filename": "PracticeProblems_18_13_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0049.png",
+      "metadata_file": "metadata/ORTHO_0049.json"
+    },
+    {
+      "image_id": "REVIEW_0015",
+      "source_drawing_id": "PracticeProblems_18_13_ENG_f9adebaf_p001",
+      "source_filename": "PracticeProblems_18_13_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "review_required",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/images_requiring_review/REVIEW_0015.png",
+      "metadata_file": "metadata/REVIEW_0015.json"
+    },
+    {
+      "image_id": "ORTHO_0050",
+      "source_drawing_id": "PracticeProblems_18_14_ENG_33dde810_p001",
+      "source_filename": "PracticeProblems_18_14_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0050.png",
+      "metadata_file": "metadata/ORTHO_0050.json"
+    },
+    {
+      "image_id": "ISO_0047",
+      "source_drawing_id": "PracticeProblems_18_14_ENG_33dde810_p001",
+      "source_filename": "PracticeProblems_18_14_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0047.png",
+      "metadata_file": "metadata/ISO_0047.json"
+    },
+    {
+      "image_id": "REVIEW_0016",
+      "source_drawing_id": "PracticeProblems_18_14_ENG_33dde810_p001",
+      "source_filename": "PracticeProblems_18_14_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "review_required",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/images_requiring_review/REVIEW_0016.png",
+      "metadata_file": "metadata/REVIEW_0016.json"
+    },
+    {
+      "image_id": "REJECTED_0008",
+      "source_drawing_id": "PracticeProblems_18_14_ENG_33dde810_p001",
+      "source_filename": "PracticeProblems_18_14_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "rejected",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/REJECTED_0008.png",
+      "metadata_file": "metadata/REJECTED_0008.json"
+    },
+    {
+      "image_id": "SECT_0013",
+      "source_drawing_id": "PracticeProblems_18_14_ENG_33dde810_p001",
+      "source_filename": "PracticeProblems_18_14_ENG.pdf",
+      "view_category": "section",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/section/SECT_0013.png",
+      "metadata_file": "metadata/SECT_0013.json"
+    },
+    {
+      "image_id": "ISO_0048",
+      "source_drawing_id": "PracticeProblems_18_14_ENG_33dde810_p001",
+      "source_filename": "PracticeProblems_18_14_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0048.png",
+      "metadata_file": "metadata/ISO_0048.json"
+    },
+    {
+      "image_id": "ISO_0049",
+      "source_drawing_id": "PracticeProblems_18_14_ENG_33dde810_p001",
+      "source_filename": "PracticeProblems_18_14_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0049.png",
+      "metadata_file": "metadata/ISO_0049.json"
+    },
+    {
+      "image_id": "REVIEW_0017",
+      "source_drawing_id": "PracticeProblems_18_14_ENG_33dde810_p001",
+      "source_filename": "PracticeProblems_18_14_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "review_required",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/images_requiring_review/REVIEW_0017.png",
+      "metadata_file": "metadata/REVIEW_0017.json"
+    },
+    {
+      "image_id": "ISO_0050",
+      "source_drawing_id": "PracticeProblems_18_14_ENG_33dde810_p001",
+      "source_filename": "PracticeProblems_18_14_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0050.png",
+      "metadata_file": "metadata/ISO_0050.json"
+    },
+    {
+      "image_id": "ISO_0051",
+      "source_drawing_id": "PracticeProblems_18_16_ENG_61a65018_p001",
+      "source_filename": "PracticeProblems_18_16_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0051.png",
+      "metadata_file": "metadata/ISO_0051.json"
+    },
+    {
+      "image_id": "ORTHO_0051",
+      "source_drawing_id": "PracticeProblems_18_16_ENG_61a65018_p001",
+      "source_filename": "PracticeProblems_18_16_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0051.png",
+      "metadata_file": "metadata/ORTHO_0051.json"
+    },
+    {
+      "image_id": "ORTHO_0052",
+      "source_drawing_id": "PracticeProblems_18_16_ENG_61a65018_p001",
+      "source_filename": "PracticeProblems_18_16_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0052.png",
+      "metadata_file": "metadata/ORTHO_0052.json"
+    },
+    {
+      "image_id": "ORTHO_0053",
+      "source_drawing_id": "PracticeProblems_18_16_ENG_61a65018_p001",
+      "source_filename": "PracticeProblems_18_16_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0053.png",
+      "metadata_file": "metadata/ORTHO_0053.json"
+    },
+    {
+      "image_id": "ORTHO_0054",
+      "source_drawing_id": "PracticeProblems_18_16_ENG_61a65018_p001",
+      "source_filename": "PracticeProblems_18_16_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0054.png",
+      "metadata_file": "metadata/ORTHO_0054.json"
+    },
+    {
+      "image_id": "ISO_0052",
+      "source_drawing_id": "PracticeProblems_18_16_ENG_61a65018_p001",
+      "source_filename": "PracticeProblems_18_16_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0052.png",
+      "metadata_file": "metadata/ISO_0052.json"
+    },
+    {
+      "image_id": "ORTHO_0055",
+      "source_drawing_id": "PracticeProblems_18_16_ENG_61a65018_p001",
+      "source_filename": "PracticeProblems_18_16_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0055.png",
+      "metadata_file": "metadata/ORTHO_0055.json"
+    },
+    {
+      "image_id": "DETAIL_0013",
+      "source_drawing_id": "PracticeProblems_18_16_ENG_61a65018_p001",
+      "source_filename": "PracticeProblems_18_16_ENG.pdf",
+      "view_category": "detailed",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/detailed/DETAIL_0013.png",
+      "metadata_file": "metadata/DETAIL_0013.json"
+    },
+    {
+      "image_id": "REVIEW_0018",
+      "source_drawing_id": "PracticeProblems_18_16_ENG_61a65018_p001",
+      "source_filename": "PracticeProblems_18_16_ENG.pdf",
+      "view_category": "detailed",
+      "extraction_status": "review_required",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/images_requiring_review/REVIEW_0018.png",
+      "metadata_file": "metadata/REVIEW_0018.json"
+    },
+    {
+      "image_id": "ORTHO_0056",
+      "source_drawing_id": "PracticeProblems_18_17C_ENG_d7702672_p001",
+      "source_filename": "PracticeProblems_18_17C_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0056.png",
+      "metadata_file": "metadata/ORTHO_0056.json"
+    },
+    {
+      "image_id": "ORTHO_0057",
+      "source_drawing_id": "PracticeProblems_18_17C_ENG_d7702672_p001",
+      "source_filename": "PracticeProblems_18_17C_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0057.png",
+      "metadata_file": "metadata/ORTHO_0057.json"
+    },
+    {
+      "image_id": "ORTHO_0058",
+      "source_drawing_id": "PracticeProblems_18_17C_ENG_d7702672_p001",
+      "source_filename": "PracticeProblems_18_17C_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0058.png",
+      "metadata_file": "metadata/ORTHO_0058.json"
+    },
+    {
+      "image_id": "ORTHO_0059",
+      "source_drawing_id": "PracticeProblems_18_17C_ENG_d7702672_p001",
+      "source_filename": "PracticeProblems_18_17C_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0059.png",
+      "metadata_file": "metadata/ORTHO_0059.json"
+    },
+    {
+      "image_id": "REJECTED_0009",
+      "source_drawing_id": "PracticeProblems_18_17C_ENG_d7702672_p001",
+      "source_filename": "PracticeProblems_18_17C_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "rejected",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/REJECTED_0009.png",
+      "metadata_file": "metadata/REJECTED_0009.json"
+    },
+    {
+      "image_id": "DETAIL_0014",
+      "source_drawing_id": "PracticeProblems_18_17C_ENG_d7702672_p001",
+      "source_filename": "PracticeProblems_18_17C_ENG.pdf",
+      "view_category": "detailed",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/detailed/DETAIL_0014.png",
+      "metadata_file": "metadata/DETAIL_0014.json"
+    },
+    {
+      "image_id": "REVIEW_0019",
+      "source_drawing_id": "PracticeProblems_18_17C_ENG_d7702672_p001",
+      "source_filename": "PracticeProblems_18_17C_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "review_required",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/images_requiring_review/REVIEW_0019.png",
+      "metadata_file": "metadata/REVIEW_0019.json"
+    },
+    {
+      "image_id": "ORTHO_0060",
+      "source_drawing_id": "PracticeProblems_18_18_ENG_d9356f36_p001",
+      "source_filename": "PracticeProblems_18_18_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0060.png",
+      "metadata_file": "metadata/ORTHO_0060.json"
+    },
+    {
+      "image_id": "REJECTED_0010",
+      "source_drawing_id": "PracticeProblems_18_18_ENG_d9356f36_p001",
+      "source_filename": "PracticeProblems_18_18_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "rejected",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/REJECTED_0010.png",
+      "metadata_file": "metadata/REJECTED_0010.json"
+    },
+    {
+      "image_id": "REVIEW_0020",
+      "source_drawing_id": "PracticeProblems_18_18_ENG_d9356f36_p001",
+      "source_filename": "PracticeProblems_18_18_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "review_required",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/images_requiring_review/REVIEW_0020.png",
+      "metadata_file": "metadata/REVIEW_0020.json"
+    },
+    {
+      "image_id": "ISO_0053",
+      "source_drawing_id": "PracticeProblems_18_18_ENG_d9356f36_p001",
+      "source_filename": "PracticeProblems_18_18_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0053.png",
+      "metadata_file": "metadata/ISO_0053.json"
+    },
+    {
+      "image_id": "SECT_0014",
+      "source_drawing_id": "PracticeProblems_18_18_ENG_d9356f36_p001",
+      "source_filename": "PracticeProblems_18_18_ENG.pdf",
+      "view_category": "section",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/section/SECT_0014.png",
+      "metadata_file": "metadata/SECT_0014.json"
+    },
+    {
+      "image_id": "SECT_0015",
+      "source_drawing_id": "PracticeProblems_18_19_ENG_2ecf2787_p001",
+      "source_filename": "PracticeProblems_18_19_ENG.pdf",
+      "view_category": "section",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/section/SECT_0015.png",
+      "metadata_file": "metadata/SECT_0015.json"
+    },
+    {
+      "image_id": "ISO_0054",
+      "source_drawing_id": "PracticeProblems_18_19_ENG_2ecf2787_p001",
+      "source_filename": "PracticeProblems_18_19_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0054.png",
+      "metadata_file": "metadata/ISO_0054.json"
+    },
+    {
+      "image_id": "ORTHO_0061",
+      "source_drawing_id": "PracticeProblems_18_19_ENG_2ecf2787_p001",
+      "source_filename": "PracticeProblems_18_19_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0061.png",
+      "metadata_file": "metadata/ORTHO_0061.json"
+    },
+    {
+      "image_id": "REVIEW_0021",
+      "source_drawing_id": "PracticeProblems_18_19_ENG_2ecf2787_p001",
+      "source_filename": "PracticeProblems_18_19_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "review_required",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/images_requiring_review/REVIEW_0021.png",
+      "metadata_file": "metadata/REVIEW_0021.json"
+    },
+    {
+      "image_id": "DETAIL_0015",
+      "source_drawing_id": "PracticeProblems_18_19_ENG_2ecf2787_p001",
+      "source_filename": "PracticeProblems_18_19_ENG.pdf",
+      "view_category": "detailed",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/detailed/DETAIL_0015.png",
+      "metadata_file": "metadata/DETAIL_0015.json"
+    },
+    {
+      "image_id": "DETAIL_0016",
+      "source_drawing_id": "PracticeProblems_18_19_ENG_2ecf2787_p001",
+      "source_filename": "PracticeProblems_18_19_ENG.pdf",
+      "view_category": "detailed",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/detailed/DETAIL_0016.png",
+      "metadata_file": "metadata/DETAIL_0016.json"
+    },
+    {
+      "image_id": "REJECTED_0011",
+      "source_drawing_id": "PracticeProblems_18_20B_ENG_a3eb83ea_p001",
+      "source_filename": "PracticeProblems_18_20B_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "rejected",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/REJECTED_0011.png",
+      "metadata_file": "metadata/REJECTED_0011.json"
+    },
+    {
+      "image_id": "ORTHO_0062",
+      "source_drawing_id": "PracticeProblems_18_20B_ENG_a3eb83ea_p001",
+      "source_filename": "PracticeProblems_18_20B_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0062.png",
+      "metadata_file": "metadata/ORTHO_0062.json"
+    },
+    {
+      "image_id": "SECT_0016",
+      "source_drawing_id": "PracticeProblems_18_20B_ENG_a3eb83ea_p001",
+      "source_filename": "PracticeProblems_18_20B_ENG.pdf",
+      "view_category": "section",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/section/SECT_0016.png",
+      "metadata_file": "metadata/SECT_0016.json"
+    },
+    {
+      "image_id": "ISO_0055",
+      "source_drawing_id": "PracticeProblems_18_20B_ENG_a3eb83ea_p001",
+      "source_filename": "PracticeProblems_18_20B_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0055.png",
+      "metadata_file": "metadata/ISO_0055.json"
+    },
+    {
+      "image_id": "ORTHO_0063",
+      "source_drawing_id": "PracticeProblems_18_20B_ENG_a3eb83ea_p001",
+      "source_filename": "PracticeProblems_18_20B_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0063.png",
+      "metadata_file": "metadata/ORTHO_0063.json"
+    },
+    {
+      "image_id": "REJECTED_0012",
+      "source_drawing_id": "PracticeProblems_18_21_ENG_6552248b_p001",
+      "source_filename": "PracticeProblems_18_21_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "rejected",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/REJECTED_0012.png",
+      "metadata_file": "metadata/REJECTED_0012.json"
+    },
+    {
+      "image_id": "ORTHO_0064",
+      "source_drawing_id": "PracticeProblems_18_21_ENG_6552248b_p001",
+      "source_filename": "PracticeProblems_18_21_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0064.png",
+      "metadata_file": "metadata/ORTHO_0064.json"
+    },
+    {
+      "image_id": "SECT_0017",
+      "source_drawing_id": "PracticeProblems_18_21_ENG_6552248b_p001",
+      "source_filename": "PracticeProblems_18_21_ENG.pdf",
+      "view_category": "section",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/section/SECT_0017.png",
+      "metadata_file": "metadata/SECT_0017.json"
+    },
+    {
+      "image_id": "DETAIL_0017",
+      "source_drawing_id": "PracticeProblems_18_21_ENG_6552248b_p001",
+      "source_filename": "PracticeProblems_18_21_ENG.pdf",
+      "view_category": "detailed",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/detailed/DETAIL_0017.png",
+      "metadata_file": "metadata/DETAIL_0017.json"
+    },
+    {
+      "image_id": "SECT_0018",
+      "source_drawing_id": "PracticeProblems_18_21_ENG_6552248b_p001",
+      "source_filename": "PracticeProblems_18_21_ENG.pdf",
+      "view_category": "section",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/section/SECT_0018.png",
+      "metadata_file": "metadata/SECT_0018.json"
+    },
+    {
+      "image_id": "ISO_0056",
+      "source_drawing_id": "PracticeProblems_18_21_ENG_6552248b_p001",
+      "source_filename": "PracticeProblems_18_21_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0056.png",
+      "metadata_file": "metadata/ISO_0056.json"
+    },
+    {
+      "image_id": "ORTHO_0065",
+      "source_drawing_id": "PracticeProblems_18_22_ENG_4c27de61_p001",
+      "source_filename": "PracticeProblems_18_22_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0065.png",
+      "metadata_file": "metadata/ORTHO_0065.json"
+    },
+    {
+      "image_id": "ORTHO_0066",
+      "source_drawing_id": "PracticeProblems_18_22_ENG_4c27de61_p001",
+      "source_filename": "PracticeProblems_18_22_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0066.png",
+      "metadata_file": "metadata/ORTHO_0066.json"
+    },
+    {
+      "image_id": "ORTHO_0067",
+      "source_drawing_id": "PracticeProblems_18_22_ENG_4c27de61_p001",
+      "source_filename": "PracticeProblems_18_22_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0067.png",
+      "metadata_file": "metadata/ORTHO_0067.json"
+    },
+    {
+      "image_id": "ISO_0057",
+      "source_drawing_id": "PracticeProblems_18_22_ENG_4c27de61_p001",
+      "source_filename": "PracticeProblems_18_22_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0057.png",
+      "metadata_file": "metadata/ISO_0057.json"
+    },
+    {
+      "image_id": "ORTHO_0068",
+      "source_drawing_id": "PracticeProblems_18_22_ENG_4c27de61_p001",
+      "source_filename": "PracticeProblems_18_22_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0068.png",
+      "metadata_file": "metadata/ORTHO_0068.json"
+    },
+    {
+      "image_id": "ORTHO_0069",
+      "source_drawing_id": "PracticeProblems_18_23_ENG_c2778215_p001",
+      "source_filename": "PracticeProblems_18_23_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0069.png",
+      "metadata_file": "metadata/ORTHO_0069.json"
+    },
+    {
+      "image_id": "ISO_0058",
+      "source_drawing_id": "PracticeProblems_18_23_ENG_c2778215_p001",
+      "source_filename": "PracticeProblems_18_23_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0058.png",
+      "metadata_file": "metadata/ISO_0058.json"
+    },
+    {
+      "image_id": "REJECTED_0013",
+      "source_drawing_id": "PracticeProblems_18_23_ENG_c2778215_p001",
+      "source_filename": "PracticeProblems_18_23_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "rejected",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/REJECTED_0013.png",
+      "metadata_file": "metadata/REJECTED_0013.json"
+    },
+    {
+      "image_id": "ISO_0059",
+      "source_drawing_id": "PracticeProblems_18_23_ENG_c2778215_p001",
+      "source_filename": "PracticeProblems_18_23_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0059.png",
+      "metadata_file": "metadata/ISO_0059.json"
+    },
+    {
+      "image_id": "REJECTED_0014",
+      "source_drawing_id": "PracticeProblems_18_23_ENG_c2778215_p001",
+      "source_filename": "PracticeProblems_18_23_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "rejected",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/REJECTED_0014.png",
+      "metadata_file": "metadata/REJECTED_0014.json"
+    },
+    {
+      "image_id": "ISO_0060",
+      "source_drawing_id": "PracticeProblems_18_23_ENG_c2778215_p001",
+      "source_filename": "PracticeProblems_18_23_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0060.png",
+      "metadata_file": "metadata/ISO_0060.json"
+    },
+    {
+      "image_id": "SECT_0019",
+      "source_drawing_id": "PracticeProblems_18_23_ENG_c2778215_p001",
+      "source_filename": "PracticeProblems_18_23_ENG.pdf",
+      "view_category": "section",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/section/SECT_0019.png",
+      "metadata_file": "metadata/SECT_0019.json"
+    },
+    {
+      "image_id": "ORTHO_0070",
+      "source_drawing_id": "PracticeProblems_18_2_ENG_77bbaa28_p001",
+      "source_filename": "PracticeProblems_18_2_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0070.png",
+      "metadata_file": "metadata/ORTHO_0070.json"
+    },
+    {
+      "image_id": "REJECTED_0015",
+      "source_drawing_id": "PracticeProblems_18_2_ENG_77bbaa28_p001",
+      "source_filename": "PracticeProblems_18_2_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "rejected",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/REJECTED_0015.png",
+      "metadata_file": "metadata/REJECTED_0015.json"
+    },
+    {
+      "image_id": "REVIEW_0022",
+      "source_drawing_id": "PracticeProblems_18_2_ENG_77bbaa28_p001",
+      "source_filename": "PracticeProblems_18_2_ENG.pdf",
+      "view_category": "detailed",
+      "extraction_status": "review_required",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/images_requiring_review/REVIEW_0022.png",
+      "metadata_file": "metadata/REVIEW_0022.json"
+    },
+    {
+      "image_id": "REJECTED_0016",
+      "source_drawing_id": "PracticeProblems_18_2_ENG_77bbaa28_p001",
+      "source_filename": "PracticeProblems_18_2_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "rejected",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/REJECTED_0016.png",
+      "metadata_file": "metadata/REJECTED_0016.json"
+    },
+    {
+      "image_id": "ISO_0061",
+      "source_drawing_id": "PracticeProblems_18_2_ENG_77bbaa28_p001",
+      "source_filename": "PracticeProblems_18_2_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0061.png",
+      "metadata_file": "metadata/ISO_0061.json"
+    },
+    {
+      "image_id": "ISO_0062",
+      "source_drawing_id": "PracticeProblems_18_2_ENG_77bbaa28_p001",
+      "source_filename": "PracticeProblems_18_2_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0062.png",
+      "metadata_file": "metadata/ISO_0062.json"
+    },
+    {
+      "image_id": "REJECTED_0017",
+      "source_drawing_id": "PracticeProblems_18_3_ENG_82b1bf03_p001",
+      "source_filename": "PracticeProblems_18_3_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "rejected",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/REJECTED_0017.png",
+      "metadata_file": "metadata/REJECTED_0017.json"
+    },
+    {
+      "image_id": "ORTHO_0071",
+      "source_drawing_id": "PracticeProblems_18_3_ENG_82b1bf03_p001",
+      "source_filename": "PracticeProblems_18_3_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0071.png",
+      "metadata_file": "metadata/ORTHO_0071.json"
+    },
+    {
+      "image_id": "SECT_0020",
+      "source_drawing_id": "PracticeProblems_18_3_ENG_82b1bf03_p001",
+      "source_filename": "PracticeProblems_18_3_ENG.pdf",
+      "view_category": "section",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/section/SECT_0020.png",
+      "metadata_file": "metadata/SECT_0020.json"
+    },
+    {
+      "image_id": "ISO_0063",
+      "source_drawing_id": "PracticeProblems_18_3_ENG_82b1bf03_p001",
+      "source_filename": "PracticeProblems_18_3_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0063.png",
+      "metadata_file": "metadata/ISO_0063.json"
+    },
+    {
+      "image_id": "REJECTED_0018",
+      "source_drawing_id": "PracticeProblems_18_4_ENG_3d81091e_p001",
+      "source_filename": "PracticeProblems_18_4_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "rejected",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/REJECTED_0018.png",
+      "metadata_file": "metadata/REJECTED_0018.json"
+    },
+    {
+      "image_id": "ORTHO_0072",
+      "source_drawing_id": "PracticeProblems_18_4_ENG_3d81091e_p001",
+      "source_filename": "PracticeProblems_18_4_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0072.png",
+      "metadata_file": "metadata/ORTHO_0072.json"
+    },
+    {
+      "image_id": "ORTHO_0073",
+      "source_drawing_id": "PracticeProblems_18_4_ENG_3d81091e_p001",
+      "source_filename": "PracticeProblems_18_4_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0073.png",
+      "metadata_file": "metadata/ORTHO_0073.json"
+    },
+    {
+      "image_id": "ISO_0064",
+      "source_drawing_id": "PracticeProblems_18_4_ENG_3d81091e_p001",
+      "source_filename": "PracticeProblems_18_4_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0064.png",
+      "metadata_file": "metadata/ISO_0064.json"
+    },
+    {
+      "image_id": "ISO_0065",
+      "source_drawing_id": "PracticeProblems_18_4_ENG_3d81091e_p001",
+      "source_filename": "PracticeProblems_18_4_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0065.png",
+      "metadata_file": "metadata/ISO_0065.json"
+    },
+    {
+      "image_id": "SECT_0021",
+      "source_drawing_id": "PracticeProblems_18_4_ENG_3d81091e_p001",
+      "source_filename": "PracticeProblems_18_4_ENG.pdf",
+      "view_category": "section",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/section/SECT_0021.png",
+      "metadata_file": "metadata/SECT_0021.json"
+    },
+    {
+      "image_id": "SECT_0022",
+      "source_drawing_id": "PracticeProblems_18_5A_ENG_25405b75_p001",
+      "source_filename": "PracticeProblems_18_5A_ENG.pdf",
+      "view_category": "section",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/section/SECT_0022.png",
+      "metadata_file": "metadata/SECT_0022.json"
+    },
+    {
+      "image_id": "REVIEW_0023",
+      "source_drawing_id": "PracticeProblems_18_5A_ENG_25405b75_p001",
+      "source_filename": "PracticeProblems_18_5A_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "review_required",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/images_requiring_review/REVIEW_0023.png",
+      "metadata_file": "metadata/REVIEW_0023.json"
+    },
+    {
+      "image_id": "ISO_0066",
+      "source_drawing_id": "PracticeProblems_18_5A_ENG_25405b75_p001",
+      "source_filename": "PracticeProblems_18_5A_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0066.png",
+      "metadata_file": "metadata/ISO_0066.json"
+    },
+    {
+      "image_id": "REJECTED_0019",
+      "source_drawing_id": "PracticeProblems_18_5A_ENG_25405b75_p001",
+      "source_filename": "PracticeProblems_18_5A_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "rejected",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/REJECTED_0019.png",
+      "metadata_file": "metadata/REJECTED_0019.json"
+    },
+    {
+      "image_id": "ISO_0067",
+      "source_drawing_id": "PracticeProblems_18_5A_ENG_25405b75_p001",
+      "source_filename": "PracticeProblems_18_5A_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0067.png",
+      "metadata_file": "metadata/ISO_0067.json"
+    },
+    {
+      "image_id": "SECT_0023",
+      "source_drawing_id": "PracticeProblems_18_5A_ENG_25405b75_p001",
+      "source_filename": "PracticeProblems_18_5A_ENG.pdf",
+      "view_category": "section",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/section/SECT_0023.png",
+      "metadata_file": "metadata/SECT_0023.json"
+    },
+    {
+      "image_id": "ISO_0068",
+      "source_drawing_id": "PracticeProblems_18_5A_ENG_25405b75_p001",
+      "source_filename": "PracticeProblems_18_5A_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0068.png",
+      "metadata_file": "metadata/ISO_0068.json"
+    },
+    {
+      "image_id": "ORTHO_0074",
+      "source_drawing_id": "PracticeProblems_18_5B_ENG_bc9e64ef_p001",
+      "source_filename": "PracticeProblems_18_5B_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0074.png",
+      "metadata_file": "metadata/ORTHO_0074.json"
+    },
+    {
+      "image_id": "ISO_0069",
+      "source_drawing_id": "PracticeProblems_18_5B_ENG_bc9e64ef_p001",
+      "source_filename": "PracticeProblems_18_5B_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0069.png",
+      "metadata_file": "metadata/ISO_0069.json"
+    },
+    {
+      "image_id": "ISO_0070",
+      "source_drawing_id": "PracticeProblems_18_5B_ENG_bc9e64ef_p001",
+      "source_filename": "PracticeProblems_18_5B_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0070.png",
+      "metadata_file": "metadata/ISO_0070.json"
+    },
+    {
+      "image_id": "ORTHO_0075",
+      "source_drawing_id": "PracticeProblems_18_5B_ENG_bc9e64ef_p001",
+      "source_filename": "PracticeProblems_18_5B_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0075.png",
+      "metadata_file": "metadata/ORTHO_0075.json"
+    },
+    {
+      "image_id": "ISO_0071",
+      "source_drawing_id": "PracticeProblems_18_5B_ENG_bc9e64ef_p001",
+      "source_filename": "PracticeProblems_18_5B_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0071.png",
+      "metadata_file": "metadata/ISO_0071.json"
+    },
+    {
+      "image_id": "REJECTED_0020",
+      "source_drawing_id": "PracticeProblems_18_6A_ENG_e33d33be_p001",
+      "source_filename": "PracticeProblems_18_6A_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "rejected",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/REJECTED_0020.png",
+      "metadata_file": "metadata/REJECTED_0020.json"
+    },
+    {
+      "image_id": "REJECTED_0021",
+      "source_drawing_id": "PracticeProblems_18_6A_ENG_e33d33be_p001",
+      "source_filename": "PracticeProblems_18_6A_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "rejected",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/REJECTED_0021.png",
+      "metadata_file": "metadata/REJECTED_0021.json"
+    },
+    {
+      "image_id": "ISO_0072",
+      "source_drawing_id": "PracticeProblems_18_6A_ENG_e33d33be_p001",
+      "source_filename": "PracticeProblems_18_6A_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0072.png",
+      "metadata_file": "metadata/ISO_0072.json"
+    },
+    {
+      "image_id": "ISO_0073",
+      "source_drawing_id": "PracticeProblems_18_6A_ENG_e33d33be_p001",
+      "source_filename": "PracticeProblems_18_6A_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0073.png",
+      "metadata_file": "metadata/ISO_0073.json"
+    },
+    {
+      "image_id": "ORTHO_0076",
+      "source_drawing_id": "PracticeProblems_18_7B_ENG_6e9b55c7_p001",
+      "source_filename": "PracticeProblems_18_7B_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0076.png",
+      "metadata_file": "metadata/ORTHO_0076.json"
+    },
+    {
+      "image_id": "ISO_0074",
+      "source_drawing_id": "PracticeProblems_18_7B_ENG_6e9b55c7_p001",
+      "source_filename": "PracticeProblems_18_7B_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0074.png",
+      "metadata_file": "metadata/ISO_0074.json"
+    },
+    {
+      "image_id": "ISO_0075",
+      "source_drawing_id": "PracticeProblems_18_7B_ENG_6e9b55c7_p001",
+      "source_filename": "PracticeProblems_18_7B_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0075.png",
+      "metadata_file": "metadata/ISO_0075.json"
+    },
+    {
+      "image_id": "ISO_0076",
+      "source_drawing_id": "PracticeProblems_18_7B_ENG_6e9b55c7_p001",
+      "source_filename": "PracticeProblems_18_7B_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0076.png",
+      "metadata_file": "metadata/ISO_0076.json"
+    },
+    {
+      "image_id": "REVIEW_0024",
+      "source_drawing_id": "PracticeProblems_18_8A_ENG_ff92f00b_p001",
+      "source_filename": "PracticeProblems_18_8A_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "review_required",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/images_requiring_review/REVIEW_0024.png",
+      "metadata_file": "metadata/REVIEW_0024.json"
+    },
+    {
+      "image_id": "REVIEW_0025",
+      "source_drawing_id": "PracticeProblems_18_8A_ENG_ff92f00b_p001",
+      "source_filename": "PracticeProblems_18_8A_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "review_required",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/images_requiring_review/REVIEW_0025.png",
+      "metadata_file": "metadata/REVIEW_0025.json"
+    },
+    {
+      "image_id": "ORTHO_0077",
+      "source_drawing_id": "PracticeProblems_18_8A_ENG_ff92f00b_p001",
+      "source_filename": "PracticeProblems_18_8A_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0077.png",
+      "metadata_file": "metadata/ORTHO_0077.json"
+    },
+    {
+      "image_id": "ISO_0077",
+      "source_drawing_id": "PracticeProblems_18_8A_ENG_ff92f00b_p001",
+      "source_filename": "PracticeProblems_18_8A_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0077.png",
+      "metadata_file": "metadata/ISO_0077.json"
+    },
+    {
+      "image_id": "SECT_0024",
+      "source_drawing_id": "PracticeProblems_18_8A_ENG_ff92f00b_p001",
+      "source_filename": "PracticeProblems_18_8A_ENG.pdf",
+      "view_category": "section",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/section/SECT_0024.png",
+      "metadata_file": "metadata/SECT_0024.json"
+    },
+    {
+      "image_id": "REVIEW_0026",
+      "source_drawing_id": "PracticeProblems_18_8A_ENG_ff92f00b_p001",
+      "source_filename": "PracticeProblems_18_8A_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "review_required",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/images_requiring_review/REVIEW_0026.png",
+      "metadata_file": "metadata/REVIEW_0026.json"
+    },
+    {
+      "image_id": "DETAIL_0018",
+      "source_drawing_id": "PracticeProblems_18_8A_ENG_ff92f00b_p001",
+      "source_filename": "PracticeProblems_18_8A_ENG.pdf",
+      "view_category": "detailed",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/detailed/DETAIL_0018.png",
+      "metadata_file": "metadata/DETAIL_0018.json"
+    },
+    {
+      "image_id": "REVIEW_0027",
+      "source_drawing_id": "PracticeProblems_18_8A_ENG_ff92f00b_p001",
+      "source_filename": "PracticeProblems_18_8A_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "review_required",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/images_requiring_review/REVIEW_0027.png",
+      "metadata_file": "metadata/REVIEW_0027.json"
+    },
+    {
+      "image_id": "ISO_0078",
+      "source_drawing_id": "PracticeProblems_18_9A_ENG_0e286f84_p001",
+      "source_filename": "PracticeProblems_18_9A_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0078.png",
+      "metadata_file": "metadata/ISO_0078.json"
+    },
+    {
+      "image_id": "SECT_0025",
+      "source_drawing_id": "PracticeProblems_18_9A_ENG_0e286f84_p001",
+      "source_filename": "PracticeProblems_18_9A_ENG.pdf",
+      "view_category": "section",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/section/SECT_0025.png",
+      "metadata_file": "metadata/SECT_0025.json"
+    },
+    {
+      "image_id": "ORTHO_0078",
+      "source_drawing_id": "PracticeProblems_18_9A_ENG_0e286f84_p001",
+      "source_filename": "PracticeProblems_18_9A_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0078.png",
+      "metadata_file": "metadata/ORTHO_0078.json"
+    },
+    {
+      "image_id": "REJECTED_0022",
+      "source_drawing_id": "PracticeProblems_18_9A_ENG_0e286f84_p001",
+      "source_filename": "PracticeProblems_18_9A_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "rejected",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/REJECTED_0022.png",
+      "metadata_file": "metadata/REJECTED_0022.json"
+    },
+    {
+      "image_id": "ISO_0079",
+      "source_drawing_id": "PracticeProblems_18_9A_ENG_0e286f84_p001",
+      "source_filename": "PracticeProblems_18_9A_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0079.png",
+      "metadata_file": "metadata/ISO_0079.json"
+    },
+    {
+      "image_id": "ISO_0080",
+      "source_drawing_id": "PracticeProblems_18_9A_ENG_0e286f84_p001",
+      "source_filename": "PracticeProblems_18_9A_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0080.png",
+      "metadata_file": "metadata/ISO_0080.json"
+    },
+    {
+      "image_id": "ORTHO_0079",
+      "source_drawing_id": "PracticeProblems_1_10_ENG_38dedc89_p001",
+      "source_filename": "PracticeProblems_1_10_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0079.png",
+      "metadata_file": "metadata/ORTHO_0079.json"
+    },
+    {
+      "image_id": "ISO_0081",
+      "source_drawing_id": "PracticeProblems_1_10_ENG_38dedc89_p001",
+      "source_filename": "PracticeProblems_1_10_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0081.png",
+      "metadata_file": "metadata/ISO_0081.json"
+    },
+    {
+      "image_id": "ISO_0082",
+      "source_drawing_id": "PracticeProblems_1_10_ENG_38dedc89_p001",
+      "source_filename": "PracticeProblems_1_10_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0082.png",
+      "metadata_file": "metadata/ISO_0082.json"
+    },
+    {
+      "image_id": "ORTHO_0080",
+      "source_drawing_id": "PracticeProblems_1_11_ENG_f6b5ee23_p001",
+      "source_filename": "PracticeProblems_1_11_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0080.png",
+      "metadata_file": "metadata/ORTHO_0080.json"
+    },
+    {
+      "image_id": "ORTHO_0081",
+      "source_drawing_id": "PracticeProblems_1_11_ENG_f6b5ee23_p001",
+      "source_filename": "PracticeProblems_1_11_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0081.png",
+      "metadata_file": "metadata/ORTHO_0081.json"
+    },
+    {
+      "image_id": "ORTHO_0082",
+      "source_drawing_id": "PracticeProblems_1_11_ENG_f6b5ee23_p001",
+      "source_filename": "PracticeProblems_1_11_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0082.png",
+      "metadata_file": "metadata/ORTHO_0082.json"
+    },
+    {
+      "image_id": "ISO_0083",
+      "source_drawing_id": "PracticeProblems_1_11_ENG_f6b5ee23_p001",
+      "source_filename": "PracticeProblems_1_11_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0083.png",
+      "metadata_file": "metadata/ISO_0083.json"
+    },
+    {
+      "image_id": "REJECTED_0023",
+      "source_drawing_id": "PracticeProblems_1_12_ENG_3eddd8d8_p001",
+      "source_filename": "PracticeProblems_1_12_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "rejected",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/REJECTED_0023.png",
+      "metadata_file": "metadata/REJECTED_0023.json"
+    },
+    {
+      "image_id": "ORTHO_0083",
+      "source_drawing_id": "PracticeProblems_1_12_ENG_3eddd8d8_p001",
+      "source_filename": "PracticeProblems_1_12_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0083.png",
+      "metadata_file": "metadata/ORTHO_0083.json"
+    },
+    {
+      "image_id": "ISO_0084",
+      "source_drawing_id": "PracticeProblems_1_12_ENG_3eddd8d8_p001",
+      "source_filename": "PracticeProblems_1_12_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0084.png",
+      "metadata_file": "metadata/ISO_0084.json"
+    },
+    {
+      "image_id": "ISO_0085",
+      "source_drawing_id": "PracticeProblems_1_12_ENG_3eddd8d8_p001",
+      "source_filename": "PracticeProblems_1_12_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0085.png",
+      "metadata_file": "metadata/ISO_0085.json"
+    },
+    {
+      "image_id": "ORTHO_0084",
+      "source_drawing_id": "PracticeProblems_1_13_ENG_669595d2_p001",
+      "source_filename": "PracticeProblems_1_13_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0084.png",
+      "metadata_file": "metadata/ORTHO_0084.json"
+    },
+    {
+      "image_id": "REVIEW_0028",
+      "source_drawing_id": "PracticeProblems_1_13_ENG_669595d2_p001",
+      "source_filename": "PracticeProblems_1_13_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "review_required",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/images_requiring_review/REVIEW_0028.png",
+      "metadata_file": "metadata/REVIEW_0028.json"
+    },
+    {
+      "image_id": "ISO_0086",
+      "source_drawing_id": "PracticeProblems_1_13_ENG_669595d2_p001",
+      "source_filename": "PracticeProblems_1_13_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0086.png",
+      "metadata_file": "metadata/ISO_0086.json"
+    },
+    {
+      "image_id": "DETAIL_0019",
+      "source_drawing_id": "PracticeProblems_1_13_ENG_669595d2_p001",
+      "source_filename": "PracticeProblems_1_13_ENG.pdf",
+      "view_category": "detailed",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/detailed/DETAIL_0019.png",
+      "metadata_file": "metadata/DETAIL_0019.json"
+    },
+    {
+      "image_id": "ORTHO_0085",
+      "source_drawing_id": "PracticeProblems_1_14_ENG_797a3fe5_p001",
+      "source_filename": "PracticeProblems_1_14_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0085.png",
+      "metadata_file": "metadata/ORTHO_0085.json"
+    },
+    {
+      "image_id": "ORTHO_0086",
+      "source_drawing_id": "PracticeProblems_1_14_ENG_797a3fe5_p001",
+      "source_filename": "PracticeProblems_1_14_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0086.png",
+      "metadata_file": "metadata/ORTHO_0086.json"
+    },
+    {
+      "image_id": "ISO_0087",
+      "source_drawing_id": "PracticeProblems_1_14_ENG_797a3fe5_p001",
+      "source_filename": "PracticeProblems_1_14_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0087.png",
+      "metadata_file": "metadata/ISO_0087.json"
+    },
+    {
+      "image_id": "REJECTED_0024",
+      "source_drawing_id": "PracticeProblems_1_14_ENG_797a3fe5_p001",
+      "source_filename": "PracticeProblems_1_14_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "rejected",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/REJECTED_0024.png",
+      "metadata_file": "metadata/REJECTED_0024.json"
+    },
+    {
+      "image_id": "ORTHO_0087",
+      "source_drawing_id": "PracticeProblems_1_15_ENG_7670a98e_p001",
+      "source_filename": "PracticeProblems_1_15_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0087.png",
+      "metadata_file": "metadata/ORTHO_0087.json"
+    },
+    {
+      "image_id": "ORTHO_0088",
+      "source_drawing_id": "PracticeProblems_1_15_ENG_7670a98e_p001",
+      "source_filename": "PracticeProblems_1_15_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0088.png",
+      "metadata_file": "metadata/ORTHO_0088.json"
+    },
+    {
+      "image_id": "ORTHO_0089",
+      "source_drawing_id": "PracticeProblems_1_15_ENG_7670a98e_p001",
+      "source_filename": "PracticeProblems_1_15_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0089.png",
+      "metadata_file": "metadata/ORTHO_0089.json"
+    },
+    {
+      "image_id": "ISO_0088",
+      "source_drawing_id": "PracticeProblems_1_15_ENG_7670a98e_p001",
+      "source_filename": "PracticeProblems_1_15_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0088.png",
+      "metadata_file": "metadata/ISO_0088.json"
+    },
+    {
+      "image_id": "ORTHO_0090",
+      "source_drawing_id": "PracticeProblems_1_15_ENG_7670a98e_p001",
+      "source_filename": "PracticeProblems_1_15_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0090.png",
+      "metadata_file": "metadata/ORTHO_0090.json"
+    },
+    {
+      "image_id": "ORTHO_0091",
+      "source_drawing_id": "PracticeProblems_1_16_ENG_0671c9d7_p001",
+      "source_filename": "PracticeProblems_1_16_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0091.png",
+      "metadata_file": "metadata/ORTHO_0091.json"
+    },
+    {
+      "image_id": "ORTHO_0092",
+      "source_drawing_id": "PracticeProblems_1_16_ENG_0671c9d7_p001",
+      "source_filename": "PracticeProblems_1_16_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0092.png",
+      "metadata_file": "metadata/ORTHO_0092.json"
+    },
+    {
+      "image_id": "ISO_0089",
+      "source_drawing_id": "PracticeProblems_1_16_ENG_0671c9d7_p001",
+      "source_filename": "PracticeProblems_1_16_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0089.png",
+      "metadata_file": "metadata/ISO_0089.json"
+    },
+    {
+      "image_id": "ORTHO_0093",
+      "source_drawing_id": "PracticeProblems_1_16_ENG_0671c9d7_p001",
+      "source_filename": "PracticeProblems_1_16_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0093.png",
+      "metadata_file": "metadata/ORTHO_0093.json"
+    },
+    {
+      "image_id": "ORTHO_0094",
+      "source_drawing_id": "PracticeProblems_1_17_ENG_514e6368_p001",
+      "source_filename": "PracticeProblems_1_17_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0094.png",
+      "metadata_file": "metadata/ORTHO_0094.json"
+    },
+    {
+      "image_id": "REVIEW_0029",
+      "source_drawing_id": "PracticeProblems_1_17_ENG_514e6368_p001",
+      "source_filename": "PracticeProblems_1_17_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "review_required",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/images_requiring_review/REVIEW_0029.png",
+      "metadata_file": "metadata/REVIEW_0029.json"
+    },
+    {
+      "image_id": "ISO_0090",
+      "source_drawing_id": "PracticeProblems_1_17_ENG_514e6368_p001",
+      "source_filename": "PracticeProblems_1_17_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0090.png",
+      "metadata_file": "metadata/ISO_0090.json"
+    },
+    {
+      "image_id": "ORTHO_0095",
+      "source_drawing_id": "PracticeProblems_1_18_ENG_b8cc8593_p001",
+      "source_filename": "PracticeProblems_1_18_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0095.png",
+      "metadata_file": "metadata/ORTHO_0095.json"
+    },
+    {
+      "image_id": "REJECTED_0025",
+      "source_drawing_id": "PracticeProblems_1_18_ENG_b8cc8593_p001",
+      "source_filename": "PracticeProblems_1_18_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "rejected",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/REJECTED_0025.png",
+      "metadata_file": "metadata/REJECTED_0025.json"
+    },
+    {
+      "image_id": "ISO_0091",
+      "source_drawing_id": "PracticeProblems_1_18_ENG_b8cc8593_p001",
+      "source_filename": "PracticeProblems_1_18_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0091.png",
+      "metadata_file": "metadata/ISO_0091.json"
+    },
+    {
+      "image_id": "ORTHO_0096",
+      "source_drawing_id": "PracticeProblems_1_18_ENG_b8cc8593_p001",
+      "source_filename": "PracticeProblems_1_18_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0096.png",
+      "metadata_file": "metadata/ORTHO_0096.json"
+    },
+    {
+      "image_id": "ORTHO_0097",
+      "source_drawing_id": "PracticeProblems_1_19_ENG_0c74ffe5_p001",
+      "source_filename": "PracticeProblems_1_19_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0097.png",
+      "metadata_file": "metadata/ORTHO_0097.json"
+    },
+    {
+      "image_id": "ORTHO_0098",
+      "source_drawing_id": "PracticeProblems_1_19_ENG_0c74ffe5_p001",
+      "source_filename": "PracticeProblems_1_19_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0098.png",
+      "metadata_file": "metadata/ORTHO_0098.json"
+    },
+    {
+      "image_id": "ISO_0092",
+      "source_drawing_id": "PracticeProblems_1_19_ENG_0c74ffe5_p001",
+      "source_filename": "PracticeProblems_1_19_ENG.pdf",
+      "view_category": "isometric",
+      "extraction_status": "preserved_other_view",
+      "requires_manual_review": false,
+      "output_image_path": "other_views/isometric/ISO_0092.png",
+      "metadata_file": "metadata/ISO_0092.json"
+    },
+    {
+      "image_id": "ORTHO_0099",
+      "source_drawing_id": "PracticeProblems_1_19_ENG_0c74ffe5_p001",
+      "source_filename": "PracticeProblems_1_19_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0099.png",
+      "metadata_file": "metadata/ORTHO_0099.json"
+    },
+    {
+      "image_id": "REJECTED_0026",
+      "source_drawing_id": "PracticeProblems_1_1_ENG_f800c28c_p001",
+      "source_filename": "PracticeProblems_1_1_ENG.pdf",
+      "view_category": "uncertain",
+      "extraction_status": "rejected",
+      "requires_manual_review": true,
+      "output_image_path": "rejected/REJECTED_0026.png",
+      "metadata_file": "metadata/REJECTED_0026.json"
+    },
+    {
+      "image_id": "ORTHO_0100",
+      "source_drawing_id": "PracticeProblems_1_1_ENG_f800c28c_p001",
+      "source_filename": "PracticeProblems_1_1_ENG.pdf",
+      "view_category": "orthographic",
+      "extraction_status": "accepted",
+      "requires_manual_review": false,
+      "output_image_path": "images/ORTHO_0100.png",
+      "metadata_file": "metadata/ORTHO_0100.json"
+    }
+  ],
+  "target_reached": true,
+  "processing_summary": "Processed 58 source drawing(s) (0 failed); extracted 100 accepted unique orthographic image(s), 29 review image(s), and 26 rejected view(s)."
+}

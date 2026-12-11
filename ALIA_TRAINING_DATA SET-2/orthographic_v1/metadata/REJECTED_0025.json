@@ -1,0 +1,54 @@
+{
+  "image_id": "REJECTED_0025",
+  "source_filename": "PracticeProblems_1_18_ENG.pdf",
+  "source_drawing_id": "PracticeProblems_1_18_ENG_b8cc8593_p001",
+  "page_number": 1,
+  "source_reference": "PracticeProblems_1_18_ENG.pdf",
+  "source_view_id": "view-02",
+  "content_hash": "sha256:4c90edc67c4f4624a9b98a714512f166a9d9e3cfadf1719832a8b12f04330d57",
+  "view_category": "uncertain",
+  "classification_evidence": {
+    "heuristic_classification": "orthographic",
+    "heuristic_score": 0.95,
+    "heuristic_evidence": [
+      "axis-aligned-line-dominance",
+      "orth_score:1.00",
+      "line_count:37"
+    ],
+    "recognition_method": "hough_line_orientation_heuristic",
+    "detector_predictions": [
+      {
+        "class": "orthographic",
+        "score": 0.9847245812416077,
+        "iou": 0.593
+      }
+    ],
+    "detector_status": "ok"
+  },
+  "associated_label": null,
+  "label_association_status": "none_detected",
+  "cutting_plane_indicators": [],
+  "original_image_dimensions": {
+    "width": 718,
+    "height": 472,
+    "mode": "L"
+  },
+  "crop_coordinates": {
+    "x": 52,
+    "y": 319,
+    "width": 398,
+    "height": 153
+  },
+  "crop_dimensions": {
+    "width": 398,
+    "height": 153,
+    "mode": "L"
+  },
+  "extraction_status": "rejected",
+  "quality_warnings": [
+    "non_view_table_or_title_block"
+  ],
+  "processing_errors": [],
+  "requires_manual_review": true,
+  "output_image_path": "rejected/REJECTED_0025.png"
+}

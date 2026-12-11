@@ -1,0 +1,52 @@
+{
+  "image_id": "ORTHO_0075",
+  "source_filename": "PracticeProblems_18_5B_ENG.pdf",
+  "source_drawing_id": "PracticeProblems_18_5B_ENG_bc9e64ef_p001",
+  "page_number": 1,
+  "source_reference": "PracticeProblems_18_5B_ENG.pdf",
+  "source_view_id": "view-04",
+  "content_hash": "sha256:2a56bd0b04bdded796408457b31a71223e42dc00aa65e4aafff717f0b20a4fc1",
+  "view_category": "orthographic",
+  "classification_evidence": {
+    "heuristic_classification": "orthographic",
+    "heuristic_score": 0.819,
+    "heuristic_evidence": [
+      "axis-aligned-line-dominance",
+      "orth_score:0.67",
+      "line_count:64"
+    ],
+    "recognition_method": "hough_line_orientation_heuristic",
+    "detector_predictions": [
+      {
+        "class": "orthographic",
+        "score": 0.9945738911628723,
+        "iou": 0.806
+      }
+    ],
+    "detector_status": "ok"
+  },
+  "associated_label": null,
+  "label_association_status": "none_detected",
+  "cutting_plane_indicators": [],
+  "original_image_dimensions": {
+    "width": 907,
+    "height": 618,
+    "mode": "L"
+  },
+  "crop_coordinates": {
+    "x": 350,
+    "y": 304,
+    "width": 303,
+    "height": 284
+  },
+  "crop_dimensions": {
+    "width": 303,
+    "height": 284,
+    "mode": "L"
+  },
+  "extraction_status": "accepted",
+  "quality_warnings": [],
+  "processing_errors": [],
+  "requires_manual_review": false,
+  "output_image_path": "images/ORTHO_0075.png"
+}
