@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Callable
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -663,10 +664,19 @@ def generate_orthographic_dataset(
     target_count: int = 100,
     recursive: bool = True,
     include_pdf: bool = True,
+    progress_callback: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     """Batch-process drawing files into organized, metadata-tracked PNG crops."""
     if not isinstance(target_count, int) or isinstance(target_count, bool) or target_count <= 0:
         raise ValueError("target_count must be a positive integer.")
+
+    def _notify(message: str) -> None:
+        if progress_callback is None:
+            return
+        try:
+            progress_callback(message)
+        except Exception:
+            pass
 
     input_root = Path(input_dir)
     paths = ensure_training_data_structure(output_dir)
@@ -674,6 +684,10 @@ def generate_orthographic_dataset(
         input_root,
         recursive=recursive,
         include_pdf=include_pdf,
+    )
+    _notify(
+        f"Discovered {len(supported_files)} supported drawing(s) "
+        f"({len(unsupported_files)} unsupported skipped). Target: {target_count}."
     )
 
     max_indices, known_hashes = _scan_existing_dataset_state(paths)
@@ -716,7 +730,8 @@ def generate_orthographic_dataset(
     }
     reason_counter: Counter[str] = Counter()
 
-    for source_path in supported_files:
+    total_supported = len(supported_files)
+    for file_idx, source_path in enumerate(supported_files, start=1):
         if stats["accepted_unique_images"] >= target_count:
             break
 
@@ -724,6 +739,8 @@ def generate_orthographic_dataset(
             rel_reference = source_path.resolve().relative_to(input_root.resolve()).as_posix()
         except ValueError:
             rel_reference = str(source_path)
+
+        _notify(f"[{file_idx}/{total_supported}] Processing {rel_reference}...")
 
         try:
             with tempfile.TemporaryDirectory(prefix="alia_batch_") as tmp_name:
@@ -1032,6 +1049,11 @@ def generate_orthographic_dataset(
                             })
                     finally:
                         source_img.close()
+            _notify(
+                f"[{file_idx}/{total_supported}] Finished {rel_reference}: "
+                f"{stats['accepted_unique_images']}/{target_count} accepted, "
+                f"{stats['review_images']} review, {stats['rejected_views']} rejected."
+            )
         except Exception as exc:
             stats["total_source_drawings_failed"] += 1
             stats["failed_drawings"].append({
@@ -1040,6 +1062,7 @@ def generate_orthographic_dataset(
                 "error_type": type(exc).__name__,
                 "error": str(exc),
             })
+            _notify(f"[{file_idx}/{total_supported}] FAILED {rel_reference}: {exc}")
 
     stats["target_reached"] = stats["accepted_unique_images"] >= target_count
     stats["rejection_and_review_reasons"] = dict(sorted(reason_counter.items()))
@@ -1066,4 +1089,5 @@ def generate_orthographic_dataset(
         json.dumps(stats, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
+    _notify(stats["processing_summary"])
     return stats

@@ -222,9 +222,24 @@ def test_batch_extraction_organizes_views_metadata_duplicates_and_failure_recove
     monkeypatch.setattr(batch_dataset, "inspect_drawing_source", fake_inspect)
     monkeypatch.setattr(batch_dataset, "VIEW_DETECTOR_CHECKPOINT", tmp_path / "missing.pt")
 
+    progress_messages = []
+
+    def record_progress(message):
+        progress_messages.append(message)
+
     report = batch_dataset.generate_orthographic_dataset(
-        input_dir, output_dir, target_count=10, recursive=True, include_pdf=False
+        input_dir,
+        output_dir,
+        target_count=10,
+        recursive=True,
+        include_pdf=False,
+        progress_callback=record_progress,
     )
+
+    assert any("Discovered 3 supported drawing(s)" in msg for msg in progress_messages)
+    assert any("Processing part_a.png" in msg for msg in progress_messages)
+    assert any("FAILED corrupt.png" in msg for msg in progress_messages)
+    assert progress_messages[-1] == report["processing_summary"]
 
     assert report["total_source_drawings_processed"] == 2
     assert report["total_source_drawings_failed"] == 1

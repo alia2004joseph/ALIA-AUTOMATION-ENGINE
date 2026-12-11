@@ -42,6 +42,8 @@ class App(ctk.CTk):
         self._raster_blueprint_source = None
         self._preview_generation = 0
         self._preview_lock = threading.Lock()
+        self._batch_dataset_running = False
+        self._last_batch_input_dir = ""
 
         self._build_layout()
         self.refresh_all()
@@ -74,6 +76,14 @@ class App(ctk.CTk):
             command=self.on_analyze_pdf_click,
         )
         self.btn_pdf_analysis.pack(side="right", padx=4, pady=8)
+        self.btn_batch_dataset = ctk.CTkButton(
+            bar,
+            text="Batch Dataset...",
+            width=125,
+            fg_color="#3A3A3A",
+            command=self.on_batch_dataset_click,
+        )
+        self.btn_batch_dataset.pack(side="right", padx=4, pady=8)
         ctk.CTkButton(
             bar,
             text="Restart GUI",
@@ -349,6 +359,278 @@ class App(ctk.CTk):
             report,
             interpretation,
         )
+
+    def _open_folder_in_file_manager(self, folder_path: Path):
+        if not folder_path.is_dir():
+            messagebox.showerror(
+                "Folder not found",
+                f"The folder does not exist:\n{folder_path}",
+                parent=self,
+            )
+            return
+        try:
+            if sys.platform.startswith("win"):
+                os.startfile(str(folder_path))
+            elif sys.platform == "darwin":
+                subprocess.Popen(["open", str(folder_path)])
+            else:
+                subprocess.Popen(["xdg-open", str(folder_path)])
+        except OSError as exc:
+            messagebox.showerror(
+                "Could not open folder",
+                f"Could not open {folder_path}:\n{exc}",
+                parent=self,
+            )
+
+    def on_batch_dataset_click(self):
+        if self._batch_dataset_running:
+            messagebox.showinfo(
+                "Batch Orthographic Dataset",
+                "Batch dataset extraction is already running. Watch the log panel for progress.",
+                parent=self,
+            )
+            return
+
+        from ..services.batch_dataset import DEFAULT_OUTPUT_DIR
+
+        dialog = ctk.CTkToplevel(self)
+        dialog.title("Batch Orthographic Dataset Generation")
+        dialog.geometry("680x360")
+        dialog.minsize(580, 340)
+        dialog.transient(self)
+        dialog.grab_set()
+        dialog.grid_columnconfigure(1, weight=1)
+
+        ctk.CTkLabel(
+            dialog,
+            text="Extract Clean Orthographic Crops for Training",
+            font=ctk.CTkFont(size=16, weight="bold"),
+        ).grid(row=0, column=0, columnspan=3, sticky="w", padx=16, pady=(14, 4))
+
+        ctk.CTkLabel(
+            dialog,
+            text=(
+                "Choose a folder of engineering drawings (PNG, JPG, PDF). ALIA will classify views "
+                "using written labels first, preserve original-resolution orthographic crops, separate "
+                "isometric/section/detail/review views, and never overwrite existing dataset files."
+            ),
+            wraplength=640,
+            justify="left",
+            text_color="#CCCCCC",
+        ).grid(row=1, column=0, columnspan=3, sticky="ew", padx=16, pady=(0, 12))
+
+        input_var = ctk.StringVar(value=self._last_batch_input_dir)
+        output_var = ctk.StringVar(value=str(DEFAULT_OUTPUT_DIR))
+        target_var = ctk.StringVar(value="100")
+        recursive_var = ctk.BooleanVar(value=True)
+        include_pdf_var = ctk.BooleanVar(value=True)
+
+        def browse_input():
+            initial = input_var.get().strip()
+            kwargs = {"parent": dialog, "title": "Select Folder Containing Engineering Drawings"}
+            if initial and Path(initial).is_dir():
+                kwargs["initialdir"] = initial
+            chosen = filedialog.askdirectory(**kwargs)
+            if chosen:
+                input_var.set(chosen)
+            dialog.lift()
+            dialog.focus_force()
+
+        def browse_output():
+            initial = output_var.get().strip()
+            kwargs = {"parent": dialog, "title": "Select Output Dataset Folder"}
+            if initial and Path(initial).is_dir():
+                kwargs["initialdir"] = initial
+            chosen = filedialog.askdirectory(**kwargs)
+            if chosen:
+                output_var.set(chosen)
+            dialog.lift()
+            dialog.focus_force()
+
+        ctk.CTkLabel(dialog, text="Drawings folder:").grid(
+            row=2, column=0, sticky="w", padx=(16, 8), pady=6
+        )
+        ctk.CTkEntry(dialog, textvariable=input_var).grid(
+            row=2, column=1, sticky="ew", padx=4, pady=6
+        )
+        ctk.CTkButton(dialog, text="Browse...", width=95, command=browse_input).grid(
+            row=2, column=2, sticky="e", padx=(4, 16), pady=6
+        )
+
+        ctk.CTkLabel(dialog, text="Output folder:").grid(
+            row=3, column=0, sticky="w", padx=(16, 8), pady=6
+        )
+        ctk.CTkEntry(dialog, textvariable=output_var).grid(
+            row=3, column=1, sticky="ew", padx=4, pady=6
+        )
+        ctk.CTkButton(dialog, text="Browse...", width=95, command=browse_output).grid(
+            row=3, column=2, sticky="e", padx=(4, 16), pady=6
+        )
+
+        options_frame = ctk.CTkFrame(dialog, fg_color="transparent")
+        options_frame.grid(row=4, column=0, columnspan=3, sticky="ew", padx=16, pady=(10, 6))
+        ctk.CTkLabel(options_frame, text="Target accepted images:").pack(side="left", padx=(0, 8))
+        ctk.CTkEntry(options_frame, textvariable=target_var, width=90).pack(side="left", padx=(0, 18))
+        ctk.CTkCheckBox(
+            options_frame, text="Scan subfolders recursively", variable=recursive_var
+        ).pack(side="left", padx=(0, 14))
+        ctk.CTkCheckBox(
+            options_frame, text="Include PDF drawings", variable=include_pdf_var
+        ).pack(side="left")
+
+        btn_row = ctk.CTkFrame(dialog, fg_color="transparent")
+        btn_row.grid(row=5, column=0, columnspan=3, sticky="e", padx=16, pady=(18, 14))
+
+        def start_clicked():
+            raw_input = input_var.get().strip()
+            raw_output = output_var.get().strip()
+            raw_target = target_var.get().strip()
+
+            if not raw_input or not Path(raw_input).is_dir():
+                messagebox.showerror(
+                    "Invalid folder",
+                    "Please choose an existing folder containing engineering drawings.",
+                    parent=dialog,
+                )
+                return
+            if not raw_output:
+                messagebox.showerror(
+                    "Invalid output folder",
+                    "Please specify an output folder for the generated dataset.",
+                    parent=dialog,
+                )
+                return
+            try:
+                target_count = int(raw_target)
+                if target_count <= 0:
+                    raise ValueError
+            except ValueError:
+                messagebox.showerror(
+                    "Invalid target count",
+                    "Target accepted images must be a positive whole number (e.g. 100).",
+                    parent=dialog,
+                )
+                return
+
+            self._last_batch_input_dir = raw_input
+            recursive = bool(recursive_var.get())
+            include_pdf = bool(include_pdf_var.get())
+            dialog.destroy()
+            self._start_batch_dataset_run(
+                Path(raw_input),
+                Path(raw_output),
+                target_count=target_count,
+                recursive=recursive,
+                include_pdf=include_pdf,
+            )
+
+        ctk.CTkButton(
+            btn_row,
+            text="Cancel",
+            width=100,
+            fg_color="#3A3A3A",
+            command=dialog.destroy,
+        ).pack(side="right", padx=(8, 0))
+        ctk.CTkButton(
+            btn_row,
+            text="Start Batch Extraction",
+            width=180,
+            fg_color=ORANGE,
+            hover_color=ORANGE_HOVER,
+            text_color="black",
+            font=ctk.CTkFont(weight="bold"),
+            command=start_clicked,
+        ).pack(side="right")
+
+    def _start_batch_dataset_run(
+        self,
+        input_dir: Path,
+        output_dir: Path,
+        *,
+        target_count: int,
+        recursive: bool,
+        include_pdf: bool,
+    ):
+        self._batch_dataset_running = True
+        self.btn_batch_dataset.configure(state="disabled", text="Batch Running...")
+        self.safe_log_to_sw_panel(
+            f"[BATCH DATASET] Starting extraction from '{input_dir}' -> '{output_dir}' "
+            f"(target={target_count}, recursive={recursive}, include_pdf={include_pdf})..."
+        )
+        started_at = time.perf_counter()
+
+        def worker():
+            try:
+                from ..services.batch_dataset import generate_orthographic_dataset
+
+                report = generate_orthographic_dataset(
+                    input_dir,
+                    output_dir,
+                    target_count=target_count,
+                    recursive=recursive,
+                    include_pdf=include_pdf,
+                    progress_callback=lambda msg: self.safe_log_to_sw_panel(
+                        f"[BATCH DATASET] {msg}"
+                    ),
+                )
+                error = None
+            except Exception as exc:
+                report = None
+                error = exc
+            try:
+                self.after(
+                    0,
+                    lambda: self._batch_dataset_finished(
+                        report, error, time.perf_counter() - started_at
+                    ),
+                )
+            except (RuntimeError, TclError):
+                return
+
+        try:
+            threading.Thread(target=worker, daemon=True).start()
+        except RuntimeError as exc:
+            self._batch_dataset_running = False
+            self.btn_batch_dataset.configure(state="normal", text="Batch Dataset...")
+            messagebox.showerror(
+                "Batch Orthographic Dataset",
+                f"Could not start batch extraction:\n{exc}",
+                parent=self,
+            )
+
+    def _batch_dataset_finished(self, report, error, elapsed_seconds=None):
+        self._batch_dataset_running = False
+        self.btn_batch_dataset.configure(state="normal", text="Batch Dataset...")
+        if error is not None:
+            self.safe_log_to_sw_panel(f"[BATCH DATASET] Failed: {error}")
+            messagebox.showerror(
+                "Batch dataset generation failed",
+                str(error),
+                parent=self,
+            )
+            return
+
+        duration_note = f" in {elapsed_seconds:.1f}s" if elapsed_seconds is not None else ""
+        output_dir = Path(report["output_directory"])
+        self.safe_log_to_sw_panel(
+            f"[BATCH DATASET] Complete{duration_note}: "
+            f"{report['processing_summary']} Report saved to '{output_dir / 'metadata' / 'extraction_report.json'}'."
+        )
+        summary_msg = (
+            f"Batch extraction completed{duration_note}.\n\n"
+            f"Source drawings processed: {report['total_source_drawings_processed']} "
+            f"(failed: {report['total_source_drawings_failed']})\n"
+            f"New accepted orthographic images: {report['accepted_unique_images']}\n"
+            f"Total orthographic images in dataset: {report['total_accepted_images_in_dataset']}\n"
+            f"Images needing manual review: {report['review_images']}\n"
+            f"Preserved other views — Isometric: {report['isometric_views_detected']}, "
+            f"Section: {report['section_views_detected']}, Detailed: {report['detailed_views_detected']}\n"
+            f"Rejected: {report['rejected_views']} | Duplicates skipped: {report['duplicate_count']}\n\n"
+            f"Output folder:\n{output_dir}\n\n"
+            "Open the output folder now?"
+        )
+        if messagebox.askyesno("Batch Orthographic Dataset Complete", summary_msg, parent=self):
+            self._open_folder_in_file_manager(output_dir)
 
     def _show_reconstructed_sketch_page(
         self,
