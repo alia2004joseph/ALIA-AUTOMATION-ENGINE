@@ -1,0 +1,5 @@
+{
+  "name": "ALIA Workspace",
+  "description": "Local engineering drawing inspection and part recipe explorer for the sw_part_builder workspace.",
+  "requestFramePermissions": []
+}

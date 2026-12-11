@@ -15,3 +15,4 @@ sw_part_builder/data/training/view_detection/manifest.json
 sw_part_builder/data/training/view_detection/raster-analyzer-manifest.json
 sw_part_builder/data/training/view_detection/models/
 sw_part_builder/data/training/view_detection/preannotations*.json
+ALIA_TRAINING_DATA/
