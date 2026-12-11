@@ -1,0 +1,62 @@
+{
+  "image_id": "DETAIL_0013",
+  "source_filename": "page-001-raster-overlay.png",
+  "source_drawing_id": "page-001-raster-overlay_5a68b693_p001",
+  "page_number": 1,
+  "source_reference": "PracticeProblems_18_16_ENG-drawing-analysis/page-001-raster-overlay.png",
+  "source_view_id": "view-02",
+  "content_hash": "sha256:16f6db00b07dae4c0d8f669bf5a9245db908ee586fdabdce09fd741dfbf8032e",
+  "view_category": "detailed",
+  "classification_evidence": {
+    "heuristic_classification": "orthographic",
+    "heuristic_score": null,
+    "heuristic_evidence": [
+      "explicit_written_label:DETAIL A"
+    ],
+    "detector_predictions": [
+      {
+        "class": "orthographic",
+        "score": 0.9980794191360474,
+        "iou": 0.325
+      }
+    ],
+    "detector_status": "ok"
+  },
+  "associated_label": {
+    "category": "detailed",
+    "raw_text": "DETAIL A",
+    "identifier": "A",
+    "bbox_px": {
+      "x0": 168.0,
+      "top": 740.0,
+      "x1": 821.0,
+      "bottom": 751.0
+    },
+    "source": "offline_tesseract_ocr",
+    "distance_px": 10.0,
+    "association_status": "confirmed"
+  },
+  "label_association_status": "confirmed",
+  "cutting_plane_indicators": [],
+  "original_image_dimensions": {
+    "width": 961,
+    "height": 773,
+    "mode": "RGB"
+  },
+  "crop_coordinates": {
+    "x": 0,
+    "y": 277,
+    "width": 607,
+    "height": 496
+  },
+  "crop_dimensions": {
+    "width": 607,
+    "height": 496,
+    "mode": "RGB"
+  },
+  "extraction_status": "preserved_other_view",
+  "quality_warnings": [],
+  "processing_errors": [],
+  "requires_manual_review": false,
+  "output_image_path": "other_views/detailed/DETAIL_0013.png"
+}

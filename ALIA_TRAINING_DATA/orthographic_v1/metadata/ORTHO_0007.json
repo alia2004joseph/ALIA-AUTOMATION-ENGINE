@@ -1,0 +1,60 @@
+{
+  "image_id": "ORTHO_0007",
+  "source_filename": "page-001-full-page-overlay.png",
+  "source_drawing_id": "page-001-full-page-overlay_9302890d_p001",
+  "page_number": 1,
+  "source_reference": "PracticeProblems_18_11_ENG-drawing-analysis/page-001-full-page-overlay.png",
+  "source_view_id": "view-03",
+  "content_hash": "sha256:7a87962149c3159ad42edacde583932e35ddfc250e25bceb43de27b8aaf895e5",
+  "view_category": "orthographic",
+  "classification_evidence": {
+    "heuristic_classification": "orthographic",
+    "heuristic_score": null,
+    "heuristic_evidence": [
+      "cutting_plane_indicator_preserved_on_orthographic"
+    ],
+    "detector_predictions": [
+      {
+        "class": "orthographic",
+        "score": 0.9767374396324158,
+        "iou": 0.441
+      }
+    ],
+    "detector_status": "ok"
+  },
+  "associated_label": null,
+  "label_association_status": "cutting_plane_indicator_only",
+  "cutting_plane_indicators": [
+    {
+      "raw_text": "S",
+      "bbox_px": {
+        "x0": 556.0,
+        "top": 1455.0,
+        "x1": 666.0,
+        "bottom": 1597.0
+      },
+      "source": "offline_tesseract_ocr"
+    }
+  ],
+  "original_image_dimensions": {
+    "width": 2250,
+    "height": 3000,
+    "mode": "RGB"
+  },
+  "crop_coordinates": {
+    "x": 153,
+    "y": 1422,
+    "width": 791,
+    "height": 1017
+  },
+  "crop_dimensions": {
+    "width": 791,
+    "height": 1017,
+    "mode": "RGB"
+  },
+  "extraction_status": "accepted",
+  "quality_warnings": [],
+  "processing_errors": [],
+  "requires_manual_review": false,
+  "output_image_path": "images/ORTHO_0007.png"
+}

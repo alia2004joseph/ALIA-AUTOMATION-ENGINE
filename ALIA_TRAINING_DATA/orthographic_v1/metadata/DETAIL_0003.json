@@ -1,0 +1,62 @@
+{
+  "image_id": "DETAIL_0003",
+  "source_filename": "page-001-full-page-overlay.png",
+  "source_drawing_id": "page-001-full-page-overlay_9302890d_p001",
+  "page_number": 1,
+  "source_reference": "PracticeProblems_18_11_ENG-drawing-analysis/page-001-full-page-overlay.png",
+  "source_view_id": "view-05",
+  "content_hash": "sha256:3bb70b959cdff5dacfcc3b8af21414d6fb84207643b234199f2873093c36f971",
+  "view_category": "detailed",
+  "classification_evidence": {
+    "heuristic_classification": "orthographic",
+    "heuristic_score": null,
+    "heuristic_evidence": [
+      "explicit_written_label:DETAIL C"
+    ],
+    "detector_predictions": [
+      {
+        "class": "detail",
+        "score": 0.7796016931533813,
+        "iou": 0.34
+      }
+    ],
+    "detector_status": "ok"
+  },
+  "associated_label": {
+    "category": "detailed",
+    "raw_text": "DETAIL C",
+    "identifier": "C",
+    "bbox_px": {
+      "x0": 1055.0,
+      "top": 1743.0,
+      "x1": 1183.0,
+      "bottom": 1765.0
+    },
+    "source": "offline_tesseract_ocr",
+    "distance_px": 57.0,
+    "association_status": "confirmed"
+  },
+  "label_association_status": "confirmed",
+  "cutting_plane_indicators": [],
+  "original_image_dimensions": {
+    "width": 2250,
+    "height": 3000,
+    "mode": "RGB"
+  },
+  "crop_coordinates": {
+    "x": 887,
+    "y": 1263,
+    "width": 501,
+    "height": 478
+  },
+  "crop_dimensions": {
+    "width": 501,
+    "height": 478,
+    "mode": "RGB"
+  },
+  "extraction_status": "preserved_other_view",
+  "quality_warnings": [],
+  "processing_errors": [],
+  "requires_manual_review": false,
+  "output_image_path": "other_views/detailed/DETAIL_0003.png"
+}

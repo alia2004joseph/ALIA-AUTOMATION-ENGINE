@@ -1,0 +1,41 @@
+{
+  "image_id": "ISO_0020",
+  "source_filename": "page-001-orthographic-views.png",
+  "source_drawing_id": "page-001-orthographic-views_1a86fd52_p001",
+  "page_number": 1,
+  "source_reference": "PracticeProblems_18_16_ENG-drawing-analysis/page-001-orthographic-views.png",
+  "source_view_id": "view-03",
+  "content_hash": "sha256:9464c7c9d700ccd7694f4e847651d06d9bdd63e5308378c28d6c8222905e9b53",
+  "view_category": "isometric",
+  "classification_evidence": {
+    "heuristic_classification": "isometric_reference",
+    "heuristic_score": null,
+    "heuristic_evidence": [],
+    "detector_predictions": [],
+    "detector_status": "ok"
+  },
+  "associated_label": null,
+  "label_association_status": "none_detected",
+  "cutting_plane_indicators": [],
+  "original_image_dimensions": {
+    "width": 436,
+    "height": 1589,
+    "mode": "L"
+  },
+  "crop_coordinates": {
+    "x": 70,
+    "y": 99,
+    "width": 106,
+    "height": 188
+  },
+  "crop_dimensions": {
+    "width": 106,
+    "height": 188,
+    "mode": "L"
+  },
+  "extraction_status": "preserved_other_view",
+  "quality_warnings": [],
+  "processing_errors": [],
+  "requires_manual_review": false,
+  "output_image_path": "other_views/isometric/ISO_0020.png"
+}

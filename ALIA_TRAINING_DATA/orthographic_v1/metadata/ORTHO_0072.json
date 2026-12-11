@@ -1,0 +1,47 @@
+{
+  "image_id": "ORTHO_0072",
+  "source_filename": "page-001-full-page-overlay.png",
+  "source_drawing_id": "page-001-full-page-overlay_e3cae907_p001",
+  "page_number": 1,
+  "source_reference": "PracticeProblems_18_1_ENG-drawing-analysis/page-001-full-page-overlay.png",
+  "source_view_id": "view-03",
+  "content_hash": "sha256:4cbcbbedd1fe6847035529ca823f358a895692759a0bd5277c09e6e2102c00b1",
+  "view_category": "orthographic",
+  "classification_evidence": {
+    "heuristic_classification": "orthographic",
+    "heuristic_score": null,
+    "heuristic_evidence": [],
+    "detector_predictions": [
+      {
+        "class": "orthographic",
+        "score": 0.9979793429374695,
+        "iou": 0.549
+      }
+    ],
+    "detector_status": "ok"
+  },
+  "associated_label": null,
+  "label_association_status": "none_detected",
+  "cutting_plane_indicators": [],
+  "original_image_dimensions": {
+    "width": 2250,
+    "height": 3000,
+    "mode": "RGB"
+  },
+  "crop_coordinates": {
+    "x": 237,
+    "y": 1338,
+    "width": 1108,
+    "height": 666
+  },
+  "crop_dimensions": {
+    "width": 1108,
+    "height": 666,
+    "mode": "RGB"
+  },
+  "extraction_status": "accepted",
+  "quality_warnings": [],
+  "processing_errors": [],
+  "requires_manual_review": false,
+  "output_image_path": "images/ORTHO_0072.png"
+}

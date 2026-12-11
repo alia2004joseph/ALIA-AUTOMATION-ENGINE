@@ -1,0 +1,47 @@
+{
+  "image_id": "ORTHO_0076",
+  "source_filename": "page-001.png",
+  "source_drawing_id": "page-001_2d06dcd0_p001",
+  "page_number": 1,
+  "source_reference": "PracticeProblems_18_1_ENG-drawing-analysis/page-001.png",
+  "source_view_id": "view-02",
+  "content_hash": "sha256:4d040048f48df0d8ced2d7e2b733e2e9f1b576d50a15462dd98a64d59eebe526",
+  "view_category": "orthographic",
+  "classification_evidence": {
+    "heuristic_classification": "orthographic",
+    "heuristic_score": null,
+    "heuristic_evidence": [],
+    "detector_predictions": [
+      {
+        "class": "orthographic",
+        "score": 0.9973917007446289,
+        "iou": 0.936
+      }
+    ],
+    "detector_status": "ok"
+  },
+  "associated_label": null,
+  "label_association_status": "none_detected",
+  "cutting_plane_indicators": [],
+  "original_image_dimensions": {
+    "width": 2250,
+    "height": 3000,
+    "mode": "RGB"
+  },
+  "crop_coordinates": {
+    "x": 244,
+    "y": 1514,
+    "width": 1092,
+    "height": 354
+  },
+  "crop_dimensions": {
+    "width": 1092,
+    "height": 354,
+    "mode": "RGB"
+  },
+  "extraction_status": "accepted",
+  "quality_warnings": [],
+  "processing_errors": [],
+  "requires_manual_review": false,
+  "output_image_path": "images/ORTHO_0076.png"
+}

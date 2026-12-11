@@ -1,0 +1,67 @@
+{
+  "image_id": "SECT_0009",
+  "source_filename": "page-001-raster-overlay.png",
+  "source_drawing_id": "page-001-raster-overlay_d1ddb602_p001",
+  "page_number": 1,
+  "source_reference": "PracticeProblems_18_1_ENG-drawing-analysis/page-001-raster-overlay.png",
+  "source_view_id": "view-04",
+  "content_hash": "sha256:99cd390d8b5e85ea2fbdc1588e2923c9004bddf647bdbc9693535b42a960ff57",
+  "view_category": "section",
+  "classification_evidence": {
+    "heuristic_classification": "orthographic",
+    "heuristic_score": null,
+    "heuristic_evidence": [
+      "explicit_written_label:SECTION A-A"
+    ],
+    "detector_predictions": [
+      {
+        "class": "orthographic",
+        "score": 0.9872128367424011,
+        "iou": 0.782
+      },
+      {
+        "class": "orthographic",
+        "score": 0.8939538598060608,
+        "iou": 0.427
+      }
+    ],
+    "detector_status": "ok"
+  },
+  "associated_label": {
+    "category": "section",
+    "raw_text": "SECTION A-A",
+    "identifier": "A-A",
+    "bbox_px": {
+      "x0": 520.0,
+      "top": 502.0,
+      "x1": 616.0,
+      "bottom": 513.0
+    },
+    "source": "offline_tesseract_ocr",
+    "distance_px": 10.0,
+    "association_status": "confirmed"
+  },
+  "label_association_status": "confirmed",
+  "cutting_plane_indicators": [],
+  "original_image_dimensions": {
+    "width": 713,
+    "height": 519,
+    "mode": "RGB"
+  },
+  "crop_coordinates": {
+    "x": 442,
+    "y": 261,
+    "width": 271,
+    "height": 258
+  },
+  "crop_dimensions": {
+    "width": 271,
+    "height": 258,
+    "mode": "RGB"
+  },
+  "extraction_status": "preserved_other_view",
+  "quality_warnings": [],
+  "processing_errors": [],
+  "requires_manual_review": false,
+  "output_image_path": "other_views/section/SECT_0009.png"
+}

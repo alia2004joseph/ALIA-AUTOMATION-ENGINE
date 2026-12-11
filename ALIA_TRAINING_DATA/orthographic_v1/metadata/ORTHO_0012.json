@@ -1,0 +1,41 @@
+{
+  "image_id": "ORTHO_0012",
+  "source_filename": "page-001-orthographic-views.png",
+  "source_drawing_id": "page-001-orthographic-views_cc7a8633_p001",
+  "page_number": 1,
+  "source_reference": "PracticeProblems_18_11_ENG-drawing-analysis/page-001-orthographic-views.png",
+  "source_view_id": "view-05",
+  "content_hash": "sha256:4fa219e2b366426120ead0571264be771d379f912a46e980bbfa3c94230b133d",
+  "view_category": "orthographic",
+  "classification_evidence": {
+    "heuristic_classification": "orthographic",
+    "heuristic_score": null,
+    "heuristic_evidence": [],
+    "detector_predictions": [],
+    "detector_status": "ok"
+  },
+  "associated_label": null,
+  "label_association_status": "none_detected",
+  "cutting_plane_indicators": [],
+  "original_image_dimensions": {
+    "width": 434,
+    "height": 2166,
+    "mode": "L"
+  },
+  "crop_coordinates": {
+    "x": 97,
+    "y": 0,
+    "width": 240,
+    "height": 251
+  },
+  "crop_dimensions": {
+    "width": 240,
+    "height": 251,
+    "mode": "L"
+  },
+  "extraction_status": "accepted",
+  "quality_warnings": [],
+  "processing_errors": [],
+  "requires_manual_review": false,
+  "output_image_path": "images/ORTHO_0012.png"
+}

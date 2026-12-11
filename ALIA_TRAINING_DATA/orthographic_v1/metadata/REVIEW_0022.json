@@ -1,0 +1,54 @@
+{
+  "image_id": "REVIEW_0022",
+  "source_filename": "page-001-raster-overlay.png",
+  "source_drawing_id": "page-001-raster-overlay_30152fa8_p001",
+  "page_number": 1,
+  "source_reference": "PracticeProblems_18_20A_ENG-drawing-analysis/page-001-raster-overlay.png",
+  "source_view_id": "view-03",
+  "content_hash": "sha256:555de341c5300bcb70d233a74b2eb9acf23ab38c06e22367110fd617a4fd4c45",
+  "view_category": "isometric",
+  "classification_evidence": {
+    "heuristic_classification": "orthographic",
+    "heuristic_score": null,
+    "heuristic_evidence": [],
+    "detector_predictions": [
+      {
+        "class": "orthographic",
+        "score": 0.7575528621673584,
+        "iou": 0.842
+      },
+      {
+        "class": "isometric",
+        "score": 0.6546957492828369,
+        "iou": 0.893
+      }
+    ],
+    "detector_status": "ok"
+  },
+  "associated_label": null,
+  "label_association_status": "none_detected",
+  "cutting_plane_indicators": [],
+  "original_image_dimensions": {
+    "width": 1144,
+    "height": 804,
+    "mode": "RGB"
+  },
+  "crop_coordinates": {
+    "x": 514,
+    "y": 0,
+    "width": 450,
+    "height": 311
+  },
+  "crop_dimensions": {
+    "width": 450,
+    "height": 311,
+    "mode": "RGB"
+  },
+  "extraction_status": "review_required",
+  "quality_warnings": [
+    "boundary_stroke_clipped:top"
+  ],
+  "processing_errors": [],
+  "requires_manual_review": true,
+  "output_image_path": "rejected/images_requiring_review/REVIEW_0022.png"
+}

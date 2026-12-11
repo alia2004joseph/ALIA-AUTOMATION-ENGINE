@@ -1,0 +1,44 @@
+{
+  "image_id": "REVIEW_0023",
+  "source_filename": "page-001-full-page-overlay.png",
+  "source_drawing_id": "page-001-full-page-overlay_c1c981e0_p001",
+  "page_number": 1,
+  "source_reference": "PracticeProblems_18_20B_ENG-drawing-analysis/page-001-full-page-overlay.png",
+  "source_view_id": "view-01",
+  "content_hash": "sha256:9c4483831474bf9477e55e807998bbf346ca56ce875572b8346a12d74c152f87",
+  "view_category": "uncertain",
+  "classification_evidence": {
+    "heuristic_classification": "unknown",
+    "heuristic_score": null,
+    "heuristic_evidence": [],
+    "detector_predictions": [],
+    "detector_status": "ok"
+  },
+  "associated_label": null,
+  "label_association_status": "none_detected",
+  "cutting_plane_indicators": [],
+  "original_image_dimensions": {
+    "width": 2250,
+    "height": 3000,
+    "mode": "RGB"
+  },
+  "crop_coordinates": {
+    "x": 0,
+    "y": 422,
+    "width": 2250,
+    "height": 224
+  },
+  "crop_dimensions": {
+    "width": 2250,
+    "height": 224,
+    "mode": "RGB"
+  },
+  "extraction_status": "review_required",
+  "quality_warnings": [
+    "boundary_stroke_clipped:left,right",
+    "uncertain_view_classification"
+  ],
+  "processing_errors": [],
+  "requires_manual_review": true,
+  "output_image_path": "rejected/images_requiring_review/REVIEW_0023.png"
+}

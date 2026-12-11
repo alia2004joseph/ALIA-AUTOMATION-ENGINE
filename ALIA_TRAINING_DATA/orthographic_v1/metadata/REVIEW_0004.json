@@ -1,0 +1,78 @@
+{
+  "image_id": "REVIEW_0004",
+  "source_filename": "page-001-full-page-overlay.png",
+  "source_drawing_id": "page-001-full-page-overlay_9302890d_p001",
+  "page_number": 1,
+  "source_reference": "PracticeProblems_18_11_ENG-drawing-analysis/page-001-full-page-overlay.png",
+  "source_view_id": "view-07",
+  "content_hash": "sha256:2b5a737a18b6b80bb20bc463b0813c21fd84dd2a8e05b787ed4d5aeaf63313c4",
+  "view_category": "uncertain",
+  "classification_evidence": {
+    "heuristic_classification": "orthographic",
+    "heuristic_score": null,
+    "heuristic_evidence": [],
+    "detector_predictions": [
+      {
+        "class": "orthographic",
+        "score": 0.8876879215240479,
+        "iou": 0.684
+      },
+      {
+        "class": "section",
+        "score": 0.7659996151924133,
+        "iou": 0.83
+      }
+    ],
+    "detector_status": "ok"
+  },
+  "associated_label": {
+    "category": "detailed",
+    "raw_text": "DETAIL E",
+    "identifier": "E",
+    "bbox_px": {
+      "x0": 1147.0,
+      "top": 2729.0,
+      "x1": 1268.0,
+      "bottom": 2751.0
+    },
+    "source": "offline_tesseract_ocr",
+    "distance_px": 324.01,
+    "association_status": "confirmed"
+  },
+  "label_association_status": "confirmed",
+  "cutting_plane_indicators": [
+    {
+      "raw_text": "S",
+      "bbox_px": {
+        "x0": 1713.0,
+        "top": 1956.0,
+        "x1": 1730.0,
+        "bottom": 2019.0
+      },
+      "source": "offline_tesseract_ocr"
+    }
+  ],
+  "original_image_dimensions": {
+    "width": 2250,
+    "height": 3000,
+    "mode": "RGB"
+  },
+  "crop_coordinates": {
+    "x": 1308,
+    "y": 1831,
+    "width": 818,
+    "height": 684
+  },
+  "crop_dimensions": {
+    "width": 818,
+    "height": 684,
+    "mode": "RGB"
+  },
+  "extraction_status": "review_required",
+  "quality_warnings": [
+    "ambiguous_or_unreadable_view_label"
+  ],
+  "processing_errors": [],
+  "requires_manual_review": true,
+  "output_image_path": "rejected/images_requiring_review/REVIEW_0004.png"
+}

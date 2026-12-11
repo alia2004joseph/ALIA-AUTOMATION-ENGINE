@@ -1,0 +1,83 @@
+{
+  "image_id": "DETAIL_0002",
+  "source_filename": "page-001-drawing-view-layout.png",
+  "source_drawing_id": "page-001-drawing-view-layout_c4d899e5_p001",
+  "page_number": 1,
+  "source_reference": "PracticeProblems_18_11_ENG-drawing-analysis/page-001-drawing-view-layout.png",
+  "source_view_id": "view-07",
+  "content_hash": "sha256:cb7a24746c735a243b78f1f07aea4dec0eb8fa8835b63c0ea29e43f739545ee4",
+  "view_category": "detailed",
+  "classification_evidence": {
+    "heuristic_classification": "orthographic",
+    "heuristic_score": null,
+    "heuristic_evidence": [
+      "explicit_written_label:DETAIL C"
+    ],
+    "detector_predictions": [
+      {
+        "class": "isometric",
+        "score": 0.9994183778762817,
+        "iou": 0.883
+      }
+    ],
+    "detector_status": "ok"
+  },
+  "associated_label": {
+    "category": "detailed",
+    "raw_text": "DETAIL C",
+    "identifier": "C",
+    "bbox_px": {
+      "x0": 508.0,
+      "top": 224.0,
+      "x1": 1077.0,
+      "bottom": 254.0
+    },
+    "source": "offline_tesseract_ocr",
+    "distance_px": 0.0,
+    "association_status": "confirmed"
+  },
+  "label_association_status": "confirmed",
+  "cutting_plane_indicators": [
+    {
+      "raw_text": "Q",
+      "bbox_px": {
+        "x0": 933.0,
+        "top": 47.0,
+        "x1": 964.0,
+        "bottom": 93.0
+      },
+      "source": "offline_tesseract_ocr"
+    },
+    {
+      "raw_text": "L",
+      "bbox_px": {
+        "x0": 967.0,
+        "top": 108.0,
+        "x1": 1058.0,
+        "bottom": 271.0
+      },
+      "source": "offline_tesseract_ocr"
+    }
+  ],
+  "original_image_dimensions": {
+    "width": 1082,
+    "height": 804,
+    "mode": "L"
+  },
+  "crop_coordinates": {
+    "x": 886,
+    "y": 2,
+    "width": 196,
+    "height": 312
+  },
+  "crop_dimensions": {
+    "width": 196,
+    "height": 312,
+    "mode": "L"
+  },
+  "extraction_status": "preserved_other_view",
+  "quality_warnings": [],
+  "processing_errors": [],
+  "requires_manual_review": false,
+  "output_image_path": "other_views/detailed/DETAIL_0002.png"
+}

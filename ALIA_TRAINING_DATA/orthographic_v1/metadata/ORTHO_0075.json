@@ -1,0 +1,47 @@
+{
+  "image_id": "ORTHO_0075",
+  "source_filename": "page-001-raster-overlay.png",
+  "source_drawing_id": "page-001-raster-overlay_d1ddb602_p001",
+  "page_number": 1,
+  "source_reference": "PracticeProblems_18_1_ENG-drawing-analysis/page-001-raster-overlay.png",
+  "source_view_id": "view-02",
+  "content_hash": "sha256:46b2f28769eeb6abeb2b77d441656faeaabfdfce49aab2ca9f53a3134709445b",
+  "view_category": "orthographic",
+  "classification_evidence": {
+    "heuristic_classification": "orthographic",
+    "heuristic_score": null,
+    "heuristic_evidence": [],
+    "detector_predictions": [
+      {
+        "class": "orthographic",
+        "score": 0.9904574155807495,
+        "iou": 0.512
+      }
+    ],
+    "detector_status": "ok"
+  },
+  "associated_label": null,
+  "label_association_status": "none_detected",
+  "cutting_plane_indicators": [],
+  "original_image_dimensions": {
+    "width": 713,
+    "height": 519,
+    "mode": "RGB"
+  },
+  "crop_coordinates": {
+    "x": 29,
+    "y": 3,
+    "width": 409,
+    "height": 235
+  },
+  "crop_dimensions": {
+    "width": 409,
+    "height": 235,
+    "mode": "RGB"
+  },
+  "extraction_status": "accepted",
+  "quality_warnings": [],
+  "processing_errors": [],
+  "requires_manual_review": false,
+  "output_image_path": "images/ORTHO_0075.png"
+}

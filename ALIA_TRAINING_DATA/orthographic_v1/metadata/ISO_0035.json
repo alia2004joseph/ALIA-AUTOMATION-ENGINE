@@ -1,0 +1,58 @@
+{
+  "image_id": "ISO_0035",
+  "source_filename": "page-001-full-page-overlay.png",
+  "source_drawing_id": "page-001-full-page-overlay_57bfa0bc_p001",
+  "page_number": 1,
+  "source_reference": "PracticeProblems_18_20A_ENG-drawing-analysis/page-001-full-page-overlay.png",
+  "source_view_id": "view-05",
+  "content_hash": "sha256:967eb5208aace4d8999b92906b2857f0aa8d7991dd66f8b5dc88651bf4b2ad33",
+  "view_category": "isometric",
+  "classification_evidence": {
+    "heuristic_classification": "unknown",
+    "heuristic_score": null,
+    "heuristic_evidence": [],
+    "detector_predictions": [
+      {
+        "class": "isometric",
+        "score": 0.9751527309417725,
+        "iou": 0.938
+      }
+    ],
+    "detector_status": "ok"
+  },
+  "associated_label": null,
+  "label_association_status": "none_detected",
+  "cutting_plane_indicators": [
+    {
+      "raw_text": "X",
+      "bbox_px": {
+        "x0": 1062.0,
+        "top": 1470.0,
+        "x1": 1097.0,
+        "bottom": 1569.0
+      },
+      "source": "offline_tesseract_ocr"
+    }
+  ],
+  "original_image_dimensions": {
+    "width": 2250,
+    "height": 3000,
+    "mode": "RGB"
+  },
+  "crop_coordinates": {
+    "x": 1024,
+    "y": 1312,
+    "width": 779,
+    "height": 615
+  },
+  "crop_dimensions": {
+    "width": 779,
+    "height": 615,
+    "mode": "RGB"
+  },
+  "extraction_status": "preserved_other_view",
+  "quality_warnings": [],
+  "processing_errors": [],
+  "requires_manual_review": false,
+  "output_image_path": "other_views/isometric/ISO_0035.png"
+}

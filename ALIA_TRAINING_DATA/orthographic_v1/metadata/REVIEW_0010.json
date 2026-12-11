@@ -1,0 +1,83 @@
+{
+  "image_id": "REVIEW_0010",
+  "source_filename": "page-001.png",
+  "source_drawing_id": "page-001_eaa4f059_p001",
+  "page_number": 1,
+  "source_reference": "PracticeProblems_18_11_ENG-drawing-analysis/page-001.png",
+  "source_view_id": "view-04",
+  "content_hash": "sha256:a9855acd6c0e47e4839c7ce82da922cdbdea0017a83bec9866beb352dbea9fd9",
+  "view_category": "uncertain",
+  "classification_evidence": {
+    "heuristic_classification": "orthographic",
+    "heuristic_score": null,
+    "heuristic_evidence": [],
+    "detector_predictions": [
+      {
+        "class": "section",
+        "score": 0.9754459857940674,
+        "iou": 0.505
+      },
+      {
+        "class": "section",
+        "score": 0.6292948722839355,
+        "iou": 0.361
+      },
+      {
+        "class": "orthographic",
+        "score": 0.5290026664733887,
+        "iou": 0.669
+      }
+    ],
+    "detector_status": "ok"
+  },
+  "associated_label": {
+    "category": "detailed",
+    "raw_text": "DETAIL C",
+    "identifier": "C",
+    "bbox_px": {
+      "x0": 1055.0,
+      "top": 1743.0,
+      "x1": 1183.0,
+      "bottom": 1765.0
+    },
+    "source": "offline_tesseract_ocr",
+    "distance_px": 313.21,
+    "association_status": "ambiguous"
+  },
+  "label_association_status": "ambiguous",
+  "cutting_plane_indicators": [
+    {
+      "raw_text": "I",
+      "bbox_px": {
+        "x0": 1826.0,
+        "top": 1980.0,
+        "x1": 1864.0,
+        "bottom": 2066.0
+      },
+      "source": "offline_tesseract_ocr"
+    }
+  ],
+  "original_image_dimensions": {
+    "width": 2250,
+    "height": 3000,
+    "mode": "RGB"
+  },
+  "crop_coordinates": {
+    "x": 1407,
+    "y": 1831,
+    "width": 674,
+    "height": 579
+  },
+  "crop_dimensions": {
+    "width": 674,
+    "height": 579,
+    "mode": "RGB"
+  },
+  "extraction_status": "review_required",
+  "quality_warnings": [
+    "ambiguous_or_unreadable_view_label"
+  ],
+  "processing_errors": [],
+  "requires_manual_review": true,
+  "output_image_path": "rejected/images_requiring_review/REVIEW_0010.png"
+}

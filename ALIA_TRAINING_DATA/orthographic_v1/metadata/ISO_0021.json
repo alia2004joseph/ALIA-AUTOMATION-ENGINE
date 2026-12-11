@@ -1,0 +1,52 @@
+{
+  "image_id": "ISO_0021",
+  "source_filename": "page-001-raster-overlay.png",
+  "source_drawing_id": "page-001-raster-overlay_5a68b693_p001",
+  "page_number": 1,
+  "source_reference": "PracticeProblems_18_16_ENG-drawing-analysis/page-001-raster-overlay.png",
+  "source_view_id": "view-01",
+  "content_hash": "sha256:3329ce89e71d8830608be020efef98a15688d79c85b70d731d4fea03d94bf1e6",
+  "view_category": "isometric",
+  "classification_evidence": {
+    "heuristic_classification": "orthographic",
+    "heuristic_score": null,
+    "heuristic_evidence": [],
+    "detector_predictions": [
+      {
+        "class": "isometric",
+        "score": 0.8452959656715393,
+        "iou": 0.945
+      },
+      {
+        "class": "orthographic",
+        "score": 0.5272800326347351,
+        "iou": 0.902
+      }
+    ],
+    "detector_status": "ok"
+  },
+  "associated_label": null,
+  "label_association_status": "none_detected",
+  "cutting_plane_indicators": [],
+  "original_image_dimensions": {
+    "width": 961,
+    "height": 773,
+    "mode": "RGB"
+  },
+  "crop_coordinates": {
+    "x": 0,
+    "y": 63,
+    "width": 234,
+    "height": 231
+  },
+  "crop_dimensions": {
+    "width": 234,
+    "height": 231,
+    "mode": "RGB"
+  },
+  "extraction_status": "preserved_other_view",
+  "quality_warnings": [],
+  "processing_errors": [],
+  "requires_manual_review": false,
+  "output_image_path": "other_views/isometric/ISO_0021.png"
+}

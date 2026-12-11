@@ -1,0 +1,62 @@
+{
+  "image_id": "REVIEW_0009",
+  "source_filename": "page-001.png",
+  "source_drawing_id": "page-001_eaa4f059_p001",
+  "page_number": 1,
+  "source_reference": "PracticeProblems_18_11_ENG-drawing-analysis/page-001.png",
+  "source_view_id": "view-02",
+  "content_hash": "sha256:457260a355d46bfc8762d76ebe2aafc732725101369bdc2e835766aa317d38fb",
+  "view_category": "uncertain",
+  "classification_evidence": {
+    "heuristic_classification": "orthographic",
+    "heuristic_score": null,
+    "heuristic_evidence": [],
+    "detector_predictions": [
+      {
+        "class": "orthographic",
+        "score": 0.5943809747695923,
+        "iou": 0.573
+      }
+    ],
+    "detector_status": "ok"
+  },
+  "associated_label": {
+    "category": "detailed",
+    "raw_text": "DETAIL C",
+    "identifier": "C",
+    "bbox_px": {
+      "x0": 1055.0,
+      "top": 1743.0,
+      "x1": 1183.0,
+      "bottom": 1765.0
+    },
+    "source": "offline_tesseract_ocr",
+    "distance_px": 313.21,
+    "association_status": "ambiguous"
+  },
+  "label_association_status": "ambiguous",
+  "cutting_plane_indicators": [],
+  "original_image_dimensions": {
+    "width": 2250,
+    "height": 3000,
+    "mode": "RGB"
+  },
+  "crop_coordinates": {
+    "x": 2,
+    "y": 1402,
+    "width": 851,
+    "height": 284
+  },
+  "crop_dimensions": {
+    "width": 851,
+    "height": 284,
+    "mode": "RGB"
+  },
+  "extraction_status": "review_required",
+  "quality_warnings": [
+    "ambiguous_or_unreadable_view_label"
+  ],
+  "processing_errors": [],
+  "requires_manual_review": true,
+  "output_image_path": "rejected/images_requiring_review/REVIEW_0009.png"
+}
