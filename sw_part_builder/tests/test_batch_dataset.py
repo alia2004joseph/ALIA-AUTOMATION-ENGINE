@@ -102,7 +102,7 @@ def test_batch_extraction_organizes_views_metadata_duplicates_and_failure_recove
     ImageDraw = pytest.importorskip("PIL.ImageDraw")
 
     input_dir = tmp_path / "inputs"
-    nested_dir = input_dir / "nested"
+    nested_dir = input_dir / "sub_nested"
     output_dir = tmp_path / "dataset" / "orthographic_v1"
     nested_dir.mkdir(parents=True)
 
@@ -717,9 +717,11 @@ def test_dimensioned_orthographic_and_strong_detector_recovery_and_strict_labels
     # - view-02: angled orthographic labeled heuristic="isometric_reference" (0.64) WITH dims (12.50, Ø10, 45°)
     # - view-03: undimensioned isometric with only "ALL FILLETS R2" -> stays isometric
     # - view-04: "DETAIL FILLET" text + orthographic lines -> ignored by strict label filter, stays ortho!
-    img = Image.new("L", (900, 600), 255)
+    # - view-05: heuristic="unknown" (0.30) + unlabeled detector="detail" (0.85) -> recovered as ortho!
+    # - view-06: weak heuristic="isometric_reference" (0.45) + detector="orthographic" (0.95) -> stays ortho!
+    img = Image.new("L", (1200, 600), 255)
     d = ImageDraw.Draw(img)
-    for bx, by in ((40, 40), (340, 40), (40, 320), (340, 320)):
+    for bx, by in ((40, 40), (340, 40), (40, 320), (340, 320), (640, 40), (640, 320)):
         d.rectangle((bx, by, bx + 200, by + 180), outline=0, width=4)
     img.save(input_dir / "pp13_2_style.png")
 
@@ -742,18 +744,22 @@ def test_dimensioned_orthographic_and_strong_detector_recovery_and_strict_labels
             {"view_id": "view-02", "classification": "isometric_reference", "heuristic_score": 0.64, "bbox_px": {"x": 340, "y": 40, "width": 200, "height": 180}},
             {"view_id": "view-03", "classification": "isometric_reference", "heuristic_score": 0.72, "bbox_px": {"x": 40, "y": 320, "width": 200, "height": 180}},
             {"view_id": "view-04", "classification": "orthographic", "heuristic_score": 0.90, "bbox_px": {"x": 340, "y": 320, "width": 200, "height": 180}},
+            {"view_id": "view-05", "classification": "unknown", "heuristic_score": 0.30, "bbox_px": {"x": 640, "y": 40, "width": 200, "height": 180}},
+            {"view_id": "view-06", "classification": "isometric_reference", "heuristic_score": 0.45, "bbox_px": {"x": 640, "y": 320, "width": 200, "height": 180}},
         ]
         detector_preds = [
             {"class": "orthographic", "score": 0.97, "box_xyxy": [40, 40, 240, 220]},
             {"class": "isometric", "score": 0.85, "box_xyxy": [40, 320, 240, 500]},
+            {"class": "detail", "score": 0.85, "box_xyxy": [640, 40, 840, 220]},
+            {"class": "orthographic", "score": 0.95, "box_xyxy": [640, 320, 840, 500]},
         ]
         return {
             "status": "ok",
             "source_file": Path(source_path).name,
-            "input_type": "pdf_render",
+            "input_type": "raster_image",
             "pages": [{
                 "page_number": 1,
-                "width_pt": 900.0,
+                "width_pt": 1200.0,
                 "height_pt": 600.0,
                 "native_text": native_text,
                 "ocr_text": ocr_text,
@@ -761,7 +767,7 @@ def test_dimensioned_orthographic_and_strong_detector_recovery_and_strict_labels
                     "status": "ok",
                     "analysis_scale": 1.0,
                     "crop_offset_px": {"left": 0, "top": 0},
-                    "source_size_px": {"width": 900, "height": 600},
+                    "source_size_px": {"width": 1200, "height": 600},
                     "ocr_text": ocr_text,
                     "view_regions": regions,
                     "view_detector_predictions": detector_preds,
@@ -783,7 +789,7 @@ def test_dimensioned_orthographic_and_strong_detector_recovery_and_strict_labels
     assert report["rejected_views"] == 0
 
     meta = json.loads((output_dir / "metadata" / "ORTHO_0001.json").read_text(encoding="utf-8"))
-    assert meta["included_view_ids"] == ["view-01", "view-02", "view-04"]
+    assert meta["included_view_ids"] == ["view-01", "view-02", "view-04", "view-05", "view-06"]
     assert "dimension_blocked_isometric:3" in meta["classification_evidence"]["heuristic_evidence"]
     assert "detector_recovered_orthographic" in meta["classification_evidence"]["heuristic_evidence"]
 

@@ -887,7 +887,7 @@ def _count_view_dimensions(
     vx0, vy0, vx1, vy1 = _box_edges(vbox)
     vw = max(1.0, vx1 - vx0)
     vh = max(1.0, vy1 - vy0)
-    max_outer_dist = max(28.0, min(64.0, max(vw, vh) * 0.14))
+    max_outer_dist = max(36.0, min(140.0, max(vw, vh) * 0.22))
 
     count = 0
     for tb in page_text_boxes:
@@ -1497,10 +1497,24 @@ def generate_orthographic_dataset(
                                 (float(p.get("score") or 0.0) for p in overlapping_detector if p.get("class") == "isometric"),
                                 default=0.0,
                             )
+                            max_det_non_iso = max(
+                                (
+                                    float(p.get("score") or 0.0)
+                                    for p in overlapping_detector
+                                    if p.get("class") in {"orthographic", "section", "detail"}
+                                ),
+                                default=0.0,
+                            )
                             dim_count = _count_view_dimensions(region, view_regions, page_text_boxes)
                             has_detailed_dimensions = (
                                 dim_count >= 2
                                 or (dim_count >= 1 and (heuristic_cls == "orthographic" or max_det_ortho >= 0.70))
+                            )
+                            weak_iso_overridden_by_det = (
+                                heuristic_cls == "isometric_reference"
+                                and float(heuristic_score or 0.0) < 0.75
+                                and max_det_ortho >= 0.85
+                                and max_det_iso < 0.55
                             )
 
                             expanded_vbox = {
@@ -1525,7 +1539,7 @@ def generate_orthographic_dataset(
                                 and associated_label is None
                                 and (
                                     heuristic_cls == "orthographic"
-                                    or max_det_ortho >= 0.70
+                                    or max_det_non_iso >= 0.70
                                     or has_detailed_dimensions
                                 )
                             ):
@@ -1552,13 +1566,19 @@ def generate_orthographic_dataset(
                                     f"explicit_written_label:{associated_label['raw_text']}"
                                 )
                             elif (
-                                heuristic_cls == "isometric_reference"
+                                (heuristic_cls == "isometric_reference" and not weak_iso_overridden_by_det)
                                 or (max_det_iso >= 0.55 and max_det_iso >= max_det_ortho)
                             ) and not has_detailed_dimensions:
                                 view_category = "isometric"
                             elif (
                                 heuristic_cls == "orthographic"
                                 or max_det_ortho >= 0.75
+                                or weak_iso_overridden_by_det
+                                or (
+                                    heuristic_cls == "unknown"
+                                    and max_det_iso < 0.55
+                                    and (max_det_non_iso >= 0.75 or has_detailed_dimensions)
+                                )
                                 or (
                                     has_detailed_dimensions
                                     and (heuristic_cls == "isometric_reference" or max_det_iso >= 0.55)
@@ -1567,7 +1587,7 @@ def generate_orthographic_dataset(
                                 view_category = "orthographic"
                                 if (heuristic_cls == "isometric_reference" or max_det_iso >= 0.55) and has_detailed_dimensions:
                                     evidence_list.append(f"dimension_blocked_isometric:{dim_count}")
-                                if heuristic_cls == "unknown" and max_det_ortho >= 0.75:
+                                if (heuristic_cls == "unknown" and (max_det_non_iso >= 0.75 or has_detailed_dimensions)) or weak_iso_overridden_by_det:
                                     evidence_list.append("detector_recovered_orthographic")
                                 if local_cutting_tokens:
                                     label_status = "cutting_plane_indicator_only"
@@ -1582,7 +1602,7 @@ def generate_orthographic_dataset(
                                 and heuristic_score is not None
                                 and float(heuristic_score) < 0.45
                                 and heuristic_cls != "unknown"
-                                and max_det_ortho < 0.75
+                                and max_det_non_iso < 0.75
                                 and not has_detailed_dimensions
                             ):
                                 requires_review = True
@@ -1702,7 +1722,7 @@ def generate_orthographic_dataset(
                             else:
                                 stats["uncertain_views"] += 1
 
-                            prior_drawing_hashes = seen_near_dups_by_drawing.get(drawing_id, [])
+                            prior_drawing_hashes = seen_near_dups_by_drawing.get((drawing_id, view_category), [])
                             is_exact_dup = content_hash in known_hashes
                             is_near_dup = (
                                 not is_exact_dup
@@ -1753,7 +1773,7 @@ def generate_orthographic_dataset(
                             crop_w, crop_h = crop.size
                             crop_mode = crop.mode
                             known_hashes.add(content_hash)
-                            seen_near_dups_by_drawing.setdefault(drawing_id, []).append(
+                            seen_near_dups_by_drawing.setdefault((drawing_id, view_category), []).append(
                                 (crop_dhash, crop_w, crop_h)
                             )
                             _save_lossless_png_without_overwrite(crop, out_img)
@@ -2051,7 +2071,7 @@ def generate_orthographic_dataset(
                                 sheet_qc, sheet_qc_warnings = _evaluate_crop_quality(
                                     sheet_crop, border_tight_edges, allow_multiple_views=True
                                 )
-                                prior_drawing_hashes = seen_near_dups_by_drawing.get(drawing_id, [])
+                                prior_drawing_hashes = seen_near_dups_by_drawing.get((drawing_id, "orthographic"), [])
                                 is_exact_dup = sheet_hash in known_hashes or (
                                     len(clean_ortho_items) == 1
                                     and clean_ortho_items[0]["_indiv_hash"] in known_hashes
@@ -2108,7 +2128,7 @@ def generate_orthographic_dataset(
                                     known_hashes.add(sheet_hash)
                                     if len(clean_ortho_items) == 1:
                                         known_hashes.add(clean_ortho_items[0]["_indiv_hash"])
-                                    seen_near_dups_by_drawing.setdefault(drawing_id, []).append(
+                                    seen_near_dups_by_drawing.setdefault((drawing_id, final_category), []).append(
                                         (sheet_dhash, crop_w, crop_h)
                                     )
                                     _save_lossless_png_without_overwrite(sheet_crop, out_img)
