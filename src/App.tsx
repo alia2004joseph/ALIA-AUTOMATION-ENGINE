@@ -8,6 +8,7 @@ import {
   Search,
   Terminal,
 } from "lucide-react";
+import { CadConceptPreview } from "./components/CadConceptPreview";
 
 interface ModuleEntry {
   name: string;
@@ -52,13 +53,13 @@ interface ModuleDetail {
   preview: string;
 }
 
-type SectionTab = "modules" | "recipes" | "captures";
+type SectionTab = "concept" | "modules" | "recipes" | "captures";
 
 export default function App() {
   const [workspace, setWorkspace] = useState<WorkspacePayload | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [activeTab, setActiveTab] = useState<SectionTab>("modules");
+  const [activeTab, setActiveTab] = useState<SectionTab>("concept");
   const [categoryFilter, setCategoryFilter] = useState<string>("all");
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedModulePath, setSelectedModulePath] = useState<string | null>(null);
@@ -171,6 +172,17 @@ export default function App() {
         <nav className="flex items-center gap-6 text-sm font-medium text-slate-600">
           <button
             type="button"
+            onClick={() => setActiveTab("concept")}
+            className={`whitespace-nowrap shrink-0 pb-0.5 transition-colors ${
+              activeTab === "concept"
+                ? "text-slate-900 border-b-2 border-blue-600"
+                : "hover:text-slate-900"
+            }`}
+          >
+            UI Concept
+          </button>
+          <button
+            type="button"
             onClick={() => setActiveTab("modules")}
             className={`whitespace-nowrap shrink-0 pb-0.5 transition-colors ${
               activeTab === "modules"
@@ -215,40 +227,44 @@ export default function App() {
       </header>
 
       <div className="flex-1 max-w-[1440px] w-full mx-auto px-6 py-6 flex flex-col gap-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
-          <div>
-            <h1 className="text-xl font-semibold text-slate-900 text-balance">
-              Part Builder &amp; Drawing Analysis Repository
-            </h1>
-            <p className="text-sm text-slate-600 mt-1">
-              {workspace ? (
-                <span className="tabular-nums">
-                  {workspace.modules.length} Python modules · {workspace.recipes.length} JSON recipes ·{" "}
-                  {workspace.captures.length} drawing captures
-                </span>
-              ) : (
-                "Inspecting sw_part_builder repository contents"
-              )}
-            </p>
-          </div>
+        {activeTab !== "concept" && (
+          <div className="flex flex-wrap items-center justify-between gap-4">
+            <div>
+              <h1 className="text-xl font-semibold text-slate-900 text-balance">
+                Part Builder &amp; Drawing Analysis Repository
+              </h1>
+              <p className="text-sm text-slate-600 mt-1">
+                {workspace ? (
+                  <span className="tabular-nums">
+                    {workspace.modules.length} Python modules · {workspace.recipes.length} JSON recipes ·{" "}
+                    {workspace.captures.length} drawing captures
+                  </span>
+                ) : (
+                  "Inspecting sw_part_builder repository contents"
+                )}
+              </p>
+            </div>
 
-          <div className="relative w-full sm:w-72">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-            <input
-              type="search"
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              placeholder="Filter files or recipes..."
-              className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
-            />
+            <div className="relative w-full sm:w-72">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="search"
+                value={searchQuery}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                placeholder="Filter files or recipes..."
+                className="w-full pl-9 pr-3 py-2 text-sm bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600/20 focus:border-blue-600"
+              />
+            </div>
           </div>
-        </div>
+        )}
 
         {error && (
           <div className="bg-white border border-red-200 rounded-md px-4 py-3 text-sm text-red-700">
             {error}
           </div>
         )}
+
+        {activeTab === "concept" && <CadConceptPreview />}
 
         {activeTab === "modules" && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
