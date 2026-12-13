@@ -606,6 +606,36 @@ def _view_owns_section_cutting_plane(
     return False
 
 
+def _score_label_view_candidate(
+    view: dict[str, Any],
+    label: dict[str, Any],
+    cutting_tokens: list[dict[str, Any]] | None = None,
+) -> tuple[float, float, bool]:
+    """Score (effective_dist, raw_dist, axis_aligned) pairing a view box with a caption box."""
+    lbox = label["bbox_px"]
+    lx_center = (float(lbox["x0"]) + float(lbox["x1"])) * 0.5
+    vbox = view["bbox_px"]
+    vx0, vy0, vx1, vy1 = _box_edges(vbox)
+    dist = _edge_distance_between_boxes(lbox, vbox)
+
+    # Standard drawing captions sit directly below their target view (strongest cue),
+    # or directly above it only when no section view sits directly above the caption.
+    horiz_aligned = (vx0 - 24.0) <= lx_center <= (vx1 + 24.0)
+    directly_below_view = float(lbox["top"]) >= vy1 - 16.0
+    directly_above_view = float(lbox["bottom"]) <= vy0 + 16.0
+    if horiz_aligned and directly_below_view:
+        effective_dist = dist * 0.65
+    elif horiz_aligned and directly_above_view:
+        effective_dist = dist * 0.90 + 36.0
+    else:
+        effective_dist = dist * 1.10 + 48.0
+    if _view_owns_section_cutting_plane(view, label, cutting_tokens):
+        effective_dist += 45.0
+    if label.get("category") == "section" and "isometric-angle-clusters" in (view.get("evidence") or ()):
+        effective_dist = max(0.0, effective_dist - 8.0)
+    return effective_dist, dist, horiz_aligned and (directly_below_view or directly_above_view)
+
+
 def _associate_labels_with_views(
     view_regions: list[dict[str, Any]],
     confirmed_labels: list[dict[str, Any]],
@@ -624,30 +654,15 @@ def _associate_labels_with_views(
 
     for label in confirmed_labels:
         lbox = label["bbox_px"]
-        lx_center = (lbox["x0"] + lbox["x1"]) * 0.5
         scored: list[tuple[float, float, bool, dict[str, Any]]] = []
         for view in view_regions:
-            vbox = view["bbox_px"]
-            vx0, vy0, vx1, vy1 = _box_edges(vbox)
-            dist = _edge_distance_between_boxes(lbox, vbox)
+            dist = _edge_distance_between_boxes(lbox, view["bbox_px"])
             if dist > max_dist:
                 continue
-            # Standard drawing captions sit directly below their target view (strongest cue),
-            # or directly above it only when no section view sits directly above the caption.
-            horiz_aligned = (vx0 - 24.0) <= lx_center <= (vx1 + 24.0)
-            directly_below_view = lbox["top"] >= vy1 - 16.0
-            directly_above_view = lbox["bottom"] <= vy0 + 16.0
-            if horiz_aligned and directly_below_view:
-                effective_dist = dist * 0.65
-            elif horiz_aligned and directly_above_view:
-                effective_dist = dist * 0.90 + 36.0
-            else:
-                effective_dist = dist * 1.10 + 48.0
-            if _view_owns_section_cutting_plane(view, label, cutting_tokens):
-                effective_dist += 45.0
-            if label.get("category") == "section" and "isometric-angle-clusters" in (view.get("evidence") or ()):
-                effective_dist = max(0.0, effective_dist - 8.0)
-            scored.append((effective_dist, dist, horiz_aligned and (directly_below_view or directly_above_view), view))
+            effective_dist, raw_dist, aligned = _score_label_view_candidate(
+                view, label, cutting_tokens=cutting_tokens
+            )
+            scored.append((effective_dist, raw_dist, aligned, view))
 
         scored.sort(key=lambda item: item[0])
         if not scored:
@@ -1214,12 +1229,20 @@ def _retry_local_crop_label_ocr(
 
     mapped_words = _to_page_words(words, float(x0), float(y0), float(scale))
 
-    def _belongs_to_target(lbox: dict[str, float]) -> bool:
+    def _belongs_to_target(
+        lbox: dict[str, float],
+        *,
+        category: str = "uncertain",
+    ) -> bool:
         if target_region is None or not all_regions or len(all_regions) <= 1:
             return True
         if _intersection_area(region_box, lbox) > 0:
             return True
-        nearest = min(all_regions, key=lambda r: _edge_distance_between_boxes(r["bbox_px"], lbox))
+        cand_label = {"category": category, "bbox_px": lbox}
+        nearest = min(
+            all_regions,
+            key=lambda r: _score_label_view_candidate(r, cand_label)[0],
+        )
         return nearest is target_region
 
     def _match_segments(m_words: list[dict[str, Any]]) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
@@ -1232,7 +1255,7 @@ def _retry_local_crop_label_ocr(
                 match = pattern.search(text)
                 if match and _is_valid_view_identifier(match.group(1)):
                     bbox = _segment_span_bbox_px(seg, match.start(), match.end())
-                    if not _belongs_to_target(bbox):
+                    if not _belongs_to_target(bbox, category=category):
                         continue
                     ident = re.sub(r"\s+", "", match.group(1).upper()).replace("–", "-")
                     dist = round(_edge_distance_between_boxes(bbox, region_box), 2)
@@ -1247,7 +1270,7 @@ def _retry_local_crop_label_ocr(
                     }, None
             if unreadable_hit is None and _UNREADABLE_LABEL_RE.search(text):
                 bbox = seg["bbox_px"]
-                if _belongs_to_target(bbox):
+                if _belongs_to_target(bbox, category="uncertain"):
                     unreadable_hit = {
                         "category": "uncertain",
                         "raw_text": text,
@@ -1816,6 +1839,33 @@ def generate_orthographic_dataset(
                                     target_region=region,
                                     all_regions=view_regions,
                                 )
+                                def _retry_hit_belongs_to_other_view(hit: dict[str, Any] | None) -> bool:
+                                    if hit is None:
+                                        return False
+                                    hbox = hit.get("bbox_px")
+                                    if not hbox:
+                                        return False
+                                    if any(
+                                        _boxes_overlap_or_close(hbox, peer_lbl["bbox_px"], iou_thresh=0.15, pad_px=24.0)
+                                        for peer_vid, peer_lbl in confirmed_map.items()
+                                        if peer_vid != view_id and peer_lbl.get("bbox_px")
+                                    ):
+                                        return True
+                                    if len(view_regions) > 1 and _intersection_area(region["bbox_px"], hbox) <= 0:
+                                        best_peer = min(
+                                            view_regions,
+                                            key=lambda r: _score_label_view_candidate(
+                                                r, hit, cutting_tokens=cutting_tokens
+                                            )[0],
+                                        )
+                                        if best_peer is not region:
+                                            return True
+                                    return False
+
+                                if _retry_hit_belongs_to_other_view(crop_lbl):
+                                    crop_lbl = None
+                                if _retry_hit_belongs_to_other_view(crop_unreadable):
+                                    crop_unreadable = None
                                 if crop_lbl is not None and (
                                     not only_digit_detail
                                     or not str(crop_lbl.get("identifier", "")).isdigit()
