@@ -53,9 +53,92 @@ def _as_grayscale(pixels: np.ndarray) -> np.ndarray:
     return np.zeros((0, 0), dtype=np.uint8)
 
 
+def _composite_pil_onto_white(pil_image: Image.Image) -> Image.Image:
+    if pil_image.mode in {"RGBA", "LA"} or (
+        pil_image.mode == "P" and "transparency" in pil_image.info
+    ):
+        rgba = pil_image.convert("RGBA")
+        try:
+            white = Image.new("RGB", rgba.size, (255, 255, 255))
+            white.paste(rgba, mask=rgba.split()[3])
+            return white
+        finally:
+            rgba.close()
+    return pil_image
+
+
+def _decode_smask_alpha(
+    smask_obj: Any,
+    target_width: int,
+    target_height: int,
+) -> np.ndarray | None:
+    if smask_obj is None:
+        return None
+    if hasattr(smask_obj, "resolve"):
+        try:
+            smask_obj = smask_obj.resolve()
+        except Exception:
+            return None
+    if not hasattr(smask_obj, "get_data"):
+        return None
+    try:
+        smask_data = smask_obj.get_data()
+    except Exception:
+        return None
+    if not smask_data:
+        return None
+
+    attrs = getattr(smask_obj, "attrs", None) or {}
+    s_w = int(attrs.get("Width", target_width) or target_width)
+    s_h = int(attrs.get("Height", target_height) or target_height)
+    s_bits = int(attrs.get("BitsPerComponent", 8) or 8)
+    alpha: np.ndarray | None = None
+    if s_w > 0 and s_h > 0 and s_bits == 8 and len(smask_data) == s_w * s_h:
+        alpha = np.frombuffer(smask_data, dtype=np.uint8).reshape((s_h, s_w)).copy()
+    else:
+        try:
+            pil_mask = Image.open(BytesIO(smask_data))
+            try:
+                alpha = np.asarray(pil_mask.convert("L"), dtype=np.uint8).copy()
+            finally:
+                pil_mask.close()
+        except Exception:
+            return None
+
+    decode = attrs.get("Decode")
+    if isinstance(decode, (list, tuple)) and len(decode) >= 2:
+        try:
+            if float(decode[0]) > float(decode[1]):
+                alpha = 255 - alpha
+        except (TypeError, ValueError):
+            pass
+
+    if alpha.shape != (target_height, target_width):
+        resample = getattr(getattr(Image, "Resampling", Image), "BILINEAR", Image.BILINEAR)
+        pil_alpha = Image.fromarray(alpha, mode="L").resize((target_width, target_height), resample)
+        try:
+            alpha = np.asarray(pil_alpha, dtype=np.uint8).copy()
+        finally:
+            pil_alpha.close()
+    return alpha
+
+
+def _apply_alpha_to_array(array: np.ndarray, alpha: np.ndarray) -> np.ndarray:
+    if array.ndim == 2:
+        rgb = np.repeat(array[:, :, np.newaxis], 3, axis=2)
+    elif array.ndim == 3 and array.shape[2] >= 3:
+        rgb = array[:, :, :3]
+    else:
+        return array
+    return np.concatenate((rgb.astype(np.uint8, copy=False), alpha[:, :, np.newaxis]), axis=2)
+
+
 def _stream_to_array(image_dict: dict[str, Any]) -> np.ndarray | None:
     stream = image_dict.get("stream")
     if stream is None or not hasattr(stream, "get_data"):
+        return None
+    attrs = getattr(stream, "attrs", None) or {}
+    if attrs.get("Mask") is not None:
         return None
     try:
         decoded = stream.get_data()
@@ -65,10 +148,17 @@ def _stream_to_array(image_dict: dict[str, Any]) -> np.ndarray | None:
         return None
 
     src_width, src_height = image_dict.get("srcsize") or (0, 0)
-    width = int(src_width) if src_width else int(getattr(stream, "attrs", {}).get("Width", 0))
-    height = int(src_height) if src_height else int(getattr(stream, "attrs", {}).get("Height", 0))
+    width = int(src_width) if src_width else int(attrs.get("Width", 0))
+    height = int(src_height) if src_height else int(attrs.get("Height", 0))
     if width <= 0 or height <= 0:
         return None
+
+    smask_obj = attrs.get("SMask") if "SMask" in attrs else image_dict.get("smask")
+    smask_alpha: np.ndarray | None = None
+    if smask_obj is not None:
+        smask_alpha = _decode_smask_alpha(smask_obj, width, height)
+        if smask_alpha is None:
+            return None
 
     colorspace = image_dict.get("colorspace") or []
     colorspace_text = ",".join(str(token) for token in colorspace).lower()
@@ -86,20 +176,32 @@ def _stream_to_array(image_dict: dict[str, Any]) -> np.ndarray | None:
     if bits == 8 and len(decoded) == expected:
         array = np.frombuffer(decoded, dtype=np.uint8).reshape((height, width, channels))
         if channels == 1:
-            return array.reshape((height, width))
+            base = array.reshape((height, width))
+            decode = attrs.get("Decode")
+            if isinstance(decode, (list, tuple)) and len(decode) >= 2:
+                try:
+                    if float(decode[0]) > float(decode[1]):
+                        base = 255 - base
+                except (TypeError, ValueError):
+                    pass
+            return _apply_alpha_to_array(base, smask_alpha) if smask_alpha is not None else base
         if mode == "CMYK":
             pil = Image.fromarray(array, mode=mode).convert("RGB")
             try:
-                return np.asarray(pil)
+                rgb_arr = np.asarray(pil)
             finally:
                 pil.close()
-        return array
+            return _apply_alpha_to_array(rgb_arr, smask_alpha) if smask_alpha is not None else rgb_arr
+        return _apply_alpha_to_array(array, smask_alpha) if smask_alpha is not None else array
     try:
         pil = Image.open(BytesIO(decoded))
         try:
-            return np.asarray(pil.convert("RGBA"))
+            rgba_arr = np.asarray(pil.convert("RGBA")).copy()
         finally:
             pil.close()
+        if smask_alpha is not None:
+            rgba_arr[:, :, 3] = smask_alpha
+        return rgba_arr
     except Exception:
         return None
 
@@ -119,11 +221,15 @@ def _render_page_grayscale(
         pdf_page = document[page_index]
         bitmap = None
         pil_image = None
+        composited = None
         try:
             bitmap = pdf_page.render(scale=dpi / 72.0)
             pil_image = bitmap.to_pil()
-            return np.asarray(pil_image.convert("L"))
+            composited = _composite_pil_onto_white(pil_image)
+            return np.asarray(composited.convert("L"))
         finally:
+            if composited is not None and composited is not pil_image:
+                composited.close()
             if pil_image is not None:
                 pil_image.close()
             if bitmap is not None:
