@@ -41,7 +41,7 @@ _UNREADABLE_LABEL_RE = re.compile(
     re.IGNORECASE,
 )
 _AUX_VIEW_LABEL_RE = re.compile(
-    r"\bV?IEW\s+[A-Z]{1,2}(?:\s*[-–]\s*[A-Z]{1,2})?\b",
+    r"\bV?IEW\s+(?:[A-Z]{1,2}(?:\s*[-–.]\s*[A-Z0-9]{1,2})?|[A-Z0-9]{1,2}\s*[-–]\s*[A-Z0-9]{1,2})\b",
     re.IGNORECASE,
 )
 _SCALE_CAPTION_RE = re.compile(r"^\s*SCALE\s+\d+\s*:\s*\d+\b", re.IGNORECASE)
@@ -1079,6 +1079,8 @@ def _looks_like_text_or_title_table(
     region_box: dict[str, Any],
     crop_image: Any,
     page_text_boxes: list[dict[str, Any]],
+    *,
+    dimension_count: int = 0,
 ) -> bool:
     """Detect CAD header boxes and parameter tables without false-rejecting shaded/dimensioned views."""
     import numpy as np
@@ -1087,14 +1089,19 @@ def _looks_like_text_or_title_table(
     r_w = max(1.0, rx1 - rx0)
     r_h = max(1.0, ry1 - ry0)
     r_area = r_w * r_h
+    max_line_h = min(38.0, max(24.0, r_h * 0.09))
     inside_lines = []
     for tb in page_text_boxes:
-        if _WATERMARK_NOISE_RE.match(str(tb.get("text", "")).strip()):
+        txt = str(tb.get("text", "")).strip()
+        if _WATERMARK_NOISE_RE.match(txt):
+            continue
+        upper_tokens = set(re.findall(r"[A-Z0-9]+", txt.upper()))
+        if upper_tokens & {"SOLIDWORKS", "DASSAULT", "SYSTEMES", "3DEXPERIENCE", "EDUCATION"}:
             continue
         tx0, ty0, tx1, ty1 = _box_edges(tb["bbox_px"])
         tb_w = max(0.0, tx1 - tx0)
         tb_h = max(0.0, ty1 - ty0)
-        if tb_h > max(44.0, r_h * 0.14) or (tb_w * tb_h) > r_area * 0.15:
+        if tb_h > max_line_h or (tb_w * tb_h) > r_area * 0.15:
             continue
         if _intersection_area(region_box, tb["bbox_px"]) >= 0.4 * max(1.0, tb_w * tb_h):
             inside_lines.append(tb)
@@ -1145,7 +1152,9 @@ def _looks_like_text_or_title_table(
 
     # For un-ruled regions, only reject dense prose/title blocks that outnumber dims and lack geometric dims.
     if (
-        len(prose_lines) >= max(6, len(dim_lines) * 2)
+        dimension_count <= 4
+        and len(dim_lines) <= 3
+        and len(prose_lines) >= max(6, len(dim_lines) * 2)
         and len(explicit_geom_dims) <= 1
     ):
         occ = np.zeros((max(1, h), max(1, w)), dtype=bool)
@@ -1321,6 +1330,124 @@ def _retry_local_crop_label_ocr(
                     return sub_confirmed, None
 
     return None, unreadable_hit
+
+
+def _collect_masked_halo_boxes_to_erase(
+    source_img: Any,
+    masked_region: dict[str, Any],
+    clean_ortho_items: list[dict[str, Any]],
+    all_regions: list[dict[str, Any]],
+    ortho_protect: list[dict[str, float]],
+    crop_bounds: tuple[int, int, int, int],
+) -> list[dict[str, float]]:
+    """Run zoomed local OCR in a masked view's halo to erase captions/callouts missed at full-page OCR."""
+    try:
+        import numpy as np
+        from PIL import Image
+        from ..core.offline_ocr import get_offline_ocr_status, recognize_image_text
+    except ImportError:
+        return []
+
+    if get_offline_ocr_status().get("status") != "available":
+        return []
+
+    ux0, uy0, ux1, uy1 = crop_bounds
+    mx0, my0, mx1, my1 = _box_edges(masked_region["bbox_px"])
+    halo_pad = 64.0
+    rx0 = max(ux0, int(math.floor(mx0 - halo_pad)))
+    ry0 = max(uy0, int(math.floor(my0 - halo_pad)))
+    rx1 = min(ux1, int(math.ceil(mx1 + halo_pad)))
+    ry1 = min(uy1, int(math.ceil(my1 + halo_pad)))
+    if rx1 <= rx0 + 12 or ry1 <= ry0 + 12:
+        return []
+
+    roi_pil = source_img.crop((rx0, ry0, rx1, ry1)).convert("L")
+    try:
+        scale = 3 if min(roi_pil.size) < 420 else 2
+        resample = getattr(getattr(Image, "Resampling", Image), "BICUBIC", Image.BICUBIC)
+        ocr_pil = roi_pil.resize((roi_pil.width * scale, roi_pil.height * scale), resample)
+        try:
+            words, ocr_status = recognize_image_text(np.asarray(ocr_pil))
+        finally:
+            ocr_pil.close()
+    finally:
+        roi_pil.close()
+
+    if ocr_status.get("status") != "completed" or not words:
+        return []
+
+    mapped_words = []
+    for word in words:
+        wb = word.get("bbox_px")
+        if not wb:
+            continue
+        mapped_words.append({
+            **word,
+            "bbox_px": {
+                "x0": float(rx0) + float(wb["x0"]) / scale,
+                "top": float(ry0) + float(wb["top"]) / scale,
+                "x1": float(rx0) + float(wb["x1"]) / scale,
+                "bottom": float(ry0) + float(wb["bottom"]) / scale,
+            },
+        })
+
+    ortho_boxes = [it["region"]["bbox_px"] for it in clean_ortho_items]
+    cutting_boxes = [
+        tok["bbox_px"]
+        for it in clean_ortho_items
+        for tok in it["local_cutting_tokens"]
+    ]
+
+    erase_boxes: list[dict[str, float]] = []
+    for seg in _group_words_into_local_segments(mapped_words, source="offline_tesseract_crop_retry"):
+        text = str(seg.get("text", "")).strip()
+        if not text or not any(ch.isalnum() for ch in text):
+            continue
+        if _WATERMARK_NOISE_RE.match(text):
+            continue
+        sb = seg["bbox_px"]
+        sw = float(sb["x1"]) - float(sb["x0"])
+        sh = float(sb["bottom"]) - float(sb["top"])
+        if sh > 44.0 or sw > 180.0:
+            continue
+        if any(_intersection_area(pb, sb) > 0 for pb in ortho_protect):
+            continue
+        if any(_intersection_area(cb, sb) > 0 for cb in cutting_boxes):
+            continue
+
+        is_foreign_caption = bool(
+            _AUX_VIEW_LABEL_RE.search(text)
+            or _SECTION_LABEL_RE.search(text)
+            or _DETAIL_LABEL_RE.search(text)
+            or _SCALE_CAPTION_RE.search(text)
+        )
+        dist_masked = _edge_distance_between_boxes(masked_region["bbox_px"], sb)
+        dist_ortho = min(
+            (_edge_distance_between_boxes(ob, sb) for ob in ortho_boxes),
+            default=1e9,
+        )
+        nearest_region = min(
+            all_regions,
+            key=lambda r: _edge_distance_between_boxes(r["bbox_px"], sb),
+        )
+        is_isolated_masked_callout = (
+            nearest_region is masked_region
+            and dist_masked <= 68.0
+            and (dist_masked * 1.5 + 12.0) < dist_ortho
+            and (
+                _is_engineering_dimension_callout(text)
+                or _is_callout_continuation_line(text)
+                or len(text) <= 12
+            )
+        )
+        if is_foreign_caption or is_isolated_masked_callout:
+            erase_boxes.append({
+                "x0": float(sb["x0"]) - 3.0,
+                "top": float(sb["top"]) - 3.0,
+                "x1": float(sb["x1"]) + 3.0,
+                "bottom": float(sb["bottom"]) + 3.0,
+            })
+    return erase_boxes
 
 
 def _compute_crop_dhash(image: Any) -> int:
@@ -1942,7 +2069,10 @@ def generate_orthographic_dataset(
                                 raw_crop = source_img.crop((rx0, ry0, rx1, ry1))
                                 try:
                                     if _looks_like_text_or_title_table(
-                                        region["bbox_px"], raw_crop, page_text_boxes
+                                        region["bbox_px"],
+                                        raw_crop,
+                                        page_text_boxes,
+                                        dimension_count=dim_count,
                                     ):
                                         reject_table = True
                                         view_category = "uncertain"
@@ -2289,10 +2419,16 @@ def generate_orthographic_dataset(
                             raw_ux1 = max(_box_edges(it["region"]["bbox_px"])[2] for it in clean_ortho_items)
                             raw_uy1 = max(_box_edges(it["region"]["bbox_px"])[3] for it in clean_ortho_items)
 
+                            all_foreign_labels = list(confirmed_labels) + list(unreadable_labels)
+                            for m_item in masked_candidates:
+                                m_lbl = m_item.get("associated_label")
+                                if m_lbl and m_lbl.get("bbox_px") and m_lbl not in all_foreign_labels:
+                                    all_foreign_labels.append(m_lbl)
+
                             foreign_exclude_boxes = [
                                 m["region"]["bbox_px"] for m in masked_candidates
                             ] + [
-                                lbl["bbox_px"] for lbl in (confirmed_labels + unreadable_labels)
+                                lbl["bbox_px"] for lbl in all_foreign_labels
                             ]
                             protected_callout_boxes: list[dict[str, float]] = []
                             for it in clean_ortho_items:
@@ -2331,7 +2467,7 @@ def generate_orthographic_dataset(
                             ]
                             external_foreign_labels = [
                                 lbl["bbox_px"]
-                                for lbl in (confirmed_labels + unreadable_labels)
+                                for lbl in all_foreign_labels
                                 if _intersection_area(union_region["bbox_px"], lbl["bbox_px"]) <= 0
                             ]
                             ux0, uy0, ux1, uy1, union_tight_edges = _compute_neighbor_aware_crop_box(
@@ -2377,7 +2513,7 @@ def generate_orthographic_dataset(
                                             "view_category": m_item["view_category"],
                                             "bbox_px": mb,
                                         })
-                                for lbl in confirmed_labels + unreadable_labels:
+                                for lbl in all_foreign_labels:
                                     lb = lbl["bbox_px"]
                                     lx0, ly0, lx1, ly1 = _box_edges(lb)
                                     pad_l = 2.0
@@ -2391,6 +2527,7 @@ def generate_orthographic_dataset(
                                             "x1": lx1 + pad_l,
                                             "bottom": ly1 + pad_l,
                                         })
+                                aux_caption_boxes: list[dict[str, float]] = []
                                 for tb in page_text_boxes:
                                     if not _AUX_VIEW_LABEL_RE.search(tb.get("text", "")):
                                         continue
@@ -2403,6 +2540,7 @@ def generate_orthographic_dataset(
                                         for tok in it["local_cutting_tokens"]
                                     ):
                                         continue
+                                    aux_caption_boxes.append(ab)
                                     ax0, ay0, ax1, ay1 = _box_edges(ab)
                                     pad_a = 2.0
                                     if (
@@ -2416,8 +2554,8 @@ def generate_orthographic_dataset(
                                             "bottom": ay1 + pad_a,
                                         })
 
-                                # Erase SCALE lines sitting directly beneath any erased foreign view caption
-                                base_captions = list(caption_mask_boxes_to_erase)
+                                # Erase SCALE lines sitting directly beneath any foreign view caption on the page
+                                all_page_caption_boxes = [lbl["bbox_px"] for lbl in all_foreign_labels] + aux_caption_boxes
                                 for tb in page_text_boxes:
                                     if not _SCALE_CAPTION_RE.search(tb.get("text", "")):
                                         continue
@@ -2428,11 +2566,14 @@ def generate_orthographic_dataset(
                                     is_under_caption = any(
                                         sx0 <= cx1 + 24.0
                                         and cx0 - 24.0 <= sx1
-                                        and -4.0 <= (sy0 - cy1) <= 22.0
-                                        for cbox in base_captions
+                                        and -4.0 <= (sy0 - cy1) <= max(28.0, (cy1 - cy0) * 1.8)
+                                        for cbox in all_page_caption_boxes
                                         for cx0, cy0, cx1, cy1 in (_box_edges(cbox),)
                                     )
-                                    if is_under_caption:
+                                    if is_under_caption and (
+                                        max(float(ux0), sx0 - 2.0) < min(float(ux1), sx1 + 2.0)
+                                        and max(float(uy0), sy0 - 2.0) < min(float(uy1), sy1 + 2.0)
+                                    ):
                                         caption_mask_boxes_to_erase.append({
                                             "x0": sx0 - 2.0,
                                             "top": sy0 - 2.0,
@@ -2465,6 +2606,22 @@ def generate_orthographic_dataset(
                                                 "x1": mx1 + 4.0,
                                                 "bottom": my1 + 4.0,
                                             })
+                                    mb_r = m_item["region"]["bbox_px"]
+                                    rx_0, ry_0, rx_1, ry_1 = _box_edges(mb_r)
+                                    if (
+                                        max(float(ux0), rx_0 - 64.0) < min(float(ux1), rx_1 + 64.0)
+                                        and max(float(uy0), ry_0 - 64.0) < min(float(uy1), ry_1 + 64.0)
+                                    ):
+                                        caption_mask_boxes_to_erase.extend(
+                                            _collect_masked_halo_boxes_to_erase(
+                                                source_img,
+                                                m_item["region"],
+                                                clean_ortho_items,
+                                                view_regions,
+                                                ortho_protect,
+                                                (ux0, uy0, ux1, uy1),
+                                            )
+                                        )
 
                                 # Erase non-ortho perimeter text stubs partially sliced at left/right crop boundaries
                                 for tb in page_text_boxes:

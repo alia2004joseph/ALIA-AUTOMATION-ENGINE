@@ -1208,12 +1208,18 @@ def test_audit6_fixes_section_cutting_plane_swap_oversized_watermark_and_foreign
     ]
     assert batch_dataset._looks_like_text_or_title_table(shaft_box, shaft_img, shaft_texts) is False
 
-    # Dense prose title block without geometric dims must still reject
+    # Dense prose title block without geometric dims must still reject,
+    # while an un-ruled dimensioned engineering view (dimension_count=7, e.g. 6_6) must NOT.
     title_texts = [
         {"text": f"TOLERANCE NOTE LINE {i}", "bbox_px": {"x0": 15.0, "top": 12.0 + i * 24.0, "x1": 380.0, "bottom": 32.0 + i * 24.0}}
         for i in range(6)
     ]
     assert batch_dataset._looks_like_text_or_title_table(shaft_box, shaft_img, title_texts) is True
+    assert batch_dataset._looks_like_text_or_title_table(
+        shaft_box, shaft_img, title_texts, dimension_count=7
+    ) is False
+    assert batch_dataset._AUX_VIEW_LABEL_RE.search("VIEW B-8") is not None
+    assert batch_dataset._AUX_VIEW_LABEL_RE.search("IEW C-C") is not None
 
     # 3. End-to-end composite ORTHO cleanup:
     # - view-01 hatched section sits above view-02 ortho with cutting tokens A..A
