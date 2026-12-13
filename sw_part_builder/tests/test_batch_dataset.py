@@ -1149,5 +1149,205 @@ def test_audit5_fixes_table_false_rejects_fasteners_ties_and_thin_views(
         assert min(vb_pixels) == 255
 
 
+def test_audit6_fixes_section_cutting_plane_swap_oversized_watermark_and_foreign_callouts(
+    tmp_path, monkeypatch
+):
+    Image = pytest.importorskip("PIL.Image")
+    ImageDraw = pytest.importorskip("PIL.ImageDraw")
+
+    # 1. Section label sandwiched 29px below hatched section view (view-top) and 5px above
+    #    parent orthographic view containing cutting plane arrows A..A (view-bot).
+    view_top = {
+        "view_id": "view-top",
+        "bbox_px": {"x": 380.0, "y": 10.0, "width": 260.0, "height": 295.0},
+        "evidence": ["isometric-angle-clusters"],
+    }
+    view_bot = {
+        "view_id": "view-bot",
+        "bbox_px": {"x": 360.0, "y": 350.0, "width": 300.0, "height": 420.0},
+        "evidence": ["axis-aligned-line-dominance"],
+    }
+    section_lbl = {
+        "category": "section",
+        "raw_text": "SECTION A-A",
+        "identifier": "A-A",
+        "bbox_px": {"x0": 455.0, "top": 334.0, "x1": 565.0, "bottom": 345.0},
+        "source": "native_pdf_text",
+    }
+    cutting_tokens = [
+        {"raw_text": "A", "bbox_px": {"x0": 410.0, "top": 520.0, "x1": 424.0, "bottom": 536.0}},
+        {"raw_text": "A", "bbox_px": {"x0": 410.0, "top": 620.0, "x1": 424.0, "bottom": 636.0}},
+    ]
+    assert batch_dataset._view_owns_section_cutting_plane(view_bot, section_lbl, cutting_tokens) is True
+    assert batch_dataset._view_owns_section_cutting_plane(view_top, section_lbl, cutting_tokens) is False
+
+    confirmed_lbls, ambiguous_lbls, _ = batch_dataset._associate_labels_with_views(
+        [view_top, view_bot],
+        [section_lbl],
+        [],
+        800,
+        900,
+        cutting_tokens=cutting_tokens,
+    )
+    assert "view-top" in confirmed_lbls
+    assert "view-bot" not in confirmed_lbls
+    assert ambiguous_lbls == {}
+
+    # 2. Giant diagonal watermark OCR boxes (> 44px height / > 15% area) must NOT inflate
+    #    prose occupancy and cause a false Branch-1 table reject on a dimensioned shaft view.
+    shaft_img = Image.new("L", (400, 180), 255)
+    sd = ImageDraw.Draw(shaft_img)
+    sd.rectangle((20, 45, 380, 135), outline=0, width=3)
+    shaft_box = {"x": 0.0, "y": 0.0, "width": 400.0, "height": 180.0}
+    shaft_texts = [
+        {"text": "Ø50", "bbox_px": {"x0": 30.0, "top": 20.0, "x1": 65.0, "bottom": 36.0}},
+        {"text": "Ø65", "bbox_px": {"x0": 120.0, "top": 20.0, "x1": 155.0, "bottom": 36.0}},
+        {"text": "114", "bbox_px": {"x0": 190.0, "top": 145.0, "x1": 225.0, "bottom": 161.0}},
+        {"text": "DS SOLIDWORKS", "bbox_px": {"x0": 30.0, "top": 15.0, "x1": 360.0, "bottom": 145.0}},
+        {"text": "EDUCATION EDITION", "bbox_px": {"x0": 40.0, "top": 25.0, "x1": 350.0, "bottom": 95.0}},
+    ]
+    assert batch_dataset._looks_like_text_or_title_table(shaft_box, shaft_img, shaft_texts) is False
+
+    # Dense prose title block without geometric dims must still reject
+    title_texts = [
+        {"text": f"TOLERANCE NOTE LINE {i}", "bbox_px": {"x0": 15.0, "top": 12.0 + i * 24.0, "x1": 380.0, "bottom": 32.0 + i * 24.0}}
+        for i in range(6)
+    ]
+    assert batch_dataset._looks_like_text_or_title_table(shaft_box, shaft_img, title_texts) is True
+
+    # 3. End-to-end composite ORTHO cleanup:
+    # - view-01 hatched section sits above view-02 ortho with cutting tokens A..A
+    # - orphaned section callout "8X R2" attached to view-01 inside crop margin is erased
+    # - "DETAIL B" + "SCALE 2 : 1" directly below it are both erased
+    # - clipped "IEW C-C" caption stub inside ortho margin is erased
+    # - boundary-sliced "SHELL 3" stub crossing ux1 is erased
+    input_dir = tmp_path / "inputs"
+    output_dir = tmp_path / "dataset" / "orthographic_v1"
+    input_dir.mkdir(parents=True)
+
+    sheet = Image.new("L", (1000, 820), 255)
+    d = ImageDraw.Draw(sheet)
+    # view-01 hatched section (top)
+    d.rectangle((260, 40, 520, 250), outline=0, width=3)
+    d.text((340, 278), "SECTION A-A", fill=0)
+    d.text((200, 220), "8X R2", fill=0)  # outer callout attached to view-01
+    # view-02 ortho (bottom)
+    d.rectangle((240, 300, 540, 620), outline=0, width=3)
+    d.text((290, 450), "A", fill=0)
+    d.text((480, 450), "100", fill=0)
+    # Clipped foreign caption stub & SCALE caption inside crop area
+    d.text((250, 260), "DETAIL B", fill=0)
+    d.text((250, 274), "SCALE 2 : 1", fill=0)
+    d.text((246, 560), "IEW C-C", fill=0)
+    # Neighbor detail view to the right clamping ux1 around x=619, slicing "SHELL 3"
+    d.rectangle((620, 320, 880, 580), outline=0, width=3)
+    d.text((595, 420), "SHELL 3", fill=0)
+    sheet_path = input_dir / "audit6_case.png"
+    sheet.save(sheet_path)
+
+    def fake_inspect(source_path, *, dpi, output_dir, run_ocr):
+        ocr_text = [
+            {"text": "SECTION", "bbox_px": {"x0": 340, "top": 278, "x1": 398, "bottom": 291}},
+            {"text": "A-A", "bbox_px": {"x0": 402, "top": 278, "x1": 430, "bottom": 291}},
+            {"text": "8X", "bbox_px": {"x0": 200, "top": 220, "x1": 218, "bottom": 234}},
+            {"text": "R2", "bbox_px": {"x0": 222, "top": 220, "x1": 240, "bottom": 234}},
+            {"text": "A", "bbox_px": {"x0": 290, "top": 450, "x1": 302, "bottom": 464}},
+            {"text": "100", "bbox_px": {"x0": 480, "top": 450, "x1": 506, "bottom": 464}},
+            {"text": "DETAIL", "bbox_px": {"x0": 250, "top": 255, "x1": 296, "bottom": 268}},
+            {"text": "B", "bbox_px": {"x0": 300, "top": 255, "x1": 312, "bottom": 268}},
+            {"text": "SCALE", "bbox_px": {"x0": 250, "top": 274, "x1": 290, "bottom": 286}},
+            {"text": "2", "bbox_px": {"x0": 294, "top": 274, "x1": 302, "bottom": 286}},
+            {"text": ":", "bbox_px": {"x0": 305, "top": 274, "x1": 310, "bottom": 286}},
+            {"text": "1", "bbox_px": {"x0": 313, "top": 274, "x1": 321, "bottom": 286}},
+            {"text": "IEW", "bbox_px": {"x0": 246, "top": 560, "x1": 272, "bottom": 574}},
+            {"text": "C-C", "bbox_px": {"x0": 276, "top": 560, "x1": 300, "bottom": 574}},
+            {"text": "SHELL", "bbox_px": {"x0": 595, "top": 420, "x1": 635, "bottom": 434}},
+            {"text": "3", "bbox_px": {"x0": 638, "top": 420, "x1": 648, "bottom": 434}},
+        ]
+        regions = [
+            {
+                "view_id": "view-01",
+                "classification": "orthographic",
+                "heuristic_score": 0.72,
+                "evidence": ["isometric-angle-clusters"],
+                "bbox_px": {"x": 260, "y": 40, "width": 260, "height": 210},
+            },
+            {
+                "view_id": "view-02",
+                "classification": "orthographic",
+                "heuristic_score": 0.96,
+                "evidence": ["axis-aligned-line-dominance"],
+                "bbox_px": {"x": 240, "y": 300, "width": 300, "height": 320},
+            },
+            {
+                "view_id": "view-03",
+                "classification": "isometric_reference",
+                "heuristic_score": 0.78,
+                "evidence": ["isometric-angle-clusters"],
+                "bbox_px": {"x": 620, "y": 320, "width": 260, "height": 260},
+            },
+        ]
+        return {
+            "status": "ok",
+            "source_file": Path(source_path).name,
+            "input_type": "raster_image",
+            "pages": [{
+                "page_number": 1,
+                "width_px": 1000,
+                "height_px": 820,
+                "native_text": [],
+                "ocr_text": ocr_text,
+                "raster_analysis": {
+                    "status": "ok",
+                    "analysis_scale": 1.0,
+                    "crop_offset_px": {"left": 0, "top": 0},
+                    "source_size_px": {"width": 1000, "height": 820},
+                    "ocr_text": ocr_text,
+                    "view_regions": regions,
+                    "view_detector_predictions": [],
+                },
+            }],
+        }
+
+    monkeypatch.setattr(batch_dataset, "inspect_drawing_source", fake_inspect)
+    monkeypatch.setattr(batch_dataset, "VIEW_DETECTOR_CHECKPOINT", tmp_path / "missing.pt")
+
+    report = batch_dataset.generate_orthographic_dataset(
+        input_dir, output_dir, target_count=5, recursive=True, include_pdf=False
+    )
+
+    assert report["accepted_unique_images"] == 1
+    assert report["section_views_detected"] == 1
+    assert report["isometric_views_detected"] == 1
+    assert report["review_images"] == 0
+    assert report["rejected_views"] == 0
+
+    meta = json.loads((output_dir / "metadata" / "ORTHO_0001.json").read_text(encoding="utf-8"))
+    assert meta["included_view_ids"] == ["view-02"]
+    assert meta["label_association_status"] == "cutting_plane_indicator_only"
+    cc = meta["crop_coordinates"]
+
+    with Image.open(output_dir / "images" / "ORTHO_0001.png") as comp:
+        # Orthographic view outline & cutting token must remain inked
+        assert comp.getpixel((240 - cc["x"], 300 - cc["y"])) == 0
+
+        def _patch_min(x0: int, y0: int, x1: int, y1: int) -> int:
+            px0 = max(0, x0 - cc["x"])
+            py0 = max(0, y0 - cc["y"])
+            px1 = min(comp.width, x1 - cc["x"])
+            py1 = min(comp.height, y1 - cc["y"])
+            if px1 <= px0 or py1 <= py0:
+                return 255
+            patch = comp.crop((px0, py0, px1, py1))
+            data = patch.get_flattened_data() if hasattr(patch, "get_flattened_data") else patch.getdata()
+            return min(data)
+
+        assert _patch_min(200, 220, 240, 234) == 255  # orphaned section callout "8X R2"
+        assert _patch_min(250, 274, 321, 286) == 255  # "SCALE 2 : 1" under erased DETAIL B
+        assert _patch_min(246, 560, 300, 574) == 255  # clipped "IEW C-C" stub
+        assert _patch_min(595, 420, 619, 434) == 255  # boundary-sliced "SHELL 3" stub
+
+
+
 
 

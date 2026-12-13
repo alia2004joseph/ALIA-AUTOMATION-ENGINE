@@ -41,9 +41,10 @@ _UNREADABLE_LABEL_RE = re.compile(
     re.IGNORECASE,
 )
 _AUX_VIEW_LABEL_RE = re.compile(
-    r"\bVIEW\s+[A-Z]{1,2}(?:\s*[-–]\s*[A-Z]{1,2})?\b",
+    r"\bV?IEW\s+[A-Z]{1,2}(?:\s*[-–]\s*[A-Z]{1,2})?\b",
     re.IGNORECASE,
 )
+_SCALE_CAPTION_RE = re.compile(r"^\s*SCALE\s+\d+\s*:\s*\d+\b", re.IGNORECASE)
 _CUTTING_PLANE_TOKEN_RE = re.compile(r"^[A-Z](?:\s*[-–]\s*[A-Z])?$")
 _GENERAL_ISOMETRIC_NOTE_RE = re.compile(
     r"\b(?:ALL\s+(?:FILLETS|ROUNDS|RADII|CHAMFERS)|FILLETS?\s+(?:AND|&)\s+ROUNDS|"
@@ -577,12 +578,41 @@ def _collect_text_labels_in_source_px(
     return confirmed, unreadable, cutting_tokens
 
 
+def _view_owns_section_cutting_plane(
+    view: dict[str, Any],
+    label: dict[str, Any],
+    cutting_tokens: list[dict[str, Any]] | None,
+) -> bool:
+    if label.get("category") != "section" or not cutting_tokens:
+        return False
+    ident = str(label.get("identifier") or "").upper()
+    parts = {p for p in ident.split("-") if p}
+    if ident:
+        parts.add(ident)
+    if not parts:
+        return False
+    vx0, vy0, vx1, vy1 = _box_edges(view["bbox_px"])
+    expanded = {"x0": vx0 - 20.0, "top": vy0 - 20.0, "x1": vx1 + 20.0, "bottom": vy1 + 20.0}
+    lbox = label["bbox_px"]
+    for tok in cutting_tokens:
+        raw = re.sub(r"\s+", "", str(tok.get("raw_text", "")).upper()).replace("–", "-")
+        if raw not in parts:
+            continue
+        tbox = tok["bbox_px"]
+        if _intersection_area(lbox, tbox) > 0:
+            continue
+        if _intersection_area(expanded, tbox) > 0:
+            return True
+    return False
+
+
 def _associate_labels_with_views(
     view_regions: list[dict[str, Any]],
     confirmed_labels: list[dict[str, Any]],
     unreadable_labels: list[dict[str, Any]],
     source_width: int,
     source_height: int,
+    cutting_tokens: list[dict[str, Any]] | None = None,
 ) -> tuple[dict[str, dict[str, Any]], dict[str, list[dict[str, Any]]], list[dict[str, Any]]]:
     """Associate written section/detail labels to detected view boxes cleanly."""
     page_diag = math.hypot(source_width, source_height)
@@ -595,7 +625,7 @@ def _associate_labels_with_views(
     for label in confirmed_labels:
         lbox = label["bbox_px"]
         lx_center = (lbox["x0"] + lbox["x1"]) * 0.5
-        scored: list[tuple[float, float, dict[str, Any]]] = []
+        scored: list[tuple[float, float, bool, dict[str, Any]]] = []
         for view in view_regions:
             vbox = view["bbox_px"]
             vx0, vy0, vx1, vy1 = _box_edges(vbox)
@@ -603,16 +633,20 @@ def _associate_labels_with_views(
             if dist > max_dist:
                 continue
             # Standard drawing captions sit directly below their target view (strongest cue),
-            # or directly above it, horizontally aligned with the view width.
+            # or directly above it only when no section view sits directly above the caption.
             horiz_aligned = (vx0 - 24.0) <= lx_center <= (vx1 + 24.0)
             directly_below_view = lbox["top"] >= vy1 - 16.0
             directly_above_view = lbox["bottom"] <= vy0 + 16.0
             if horiz_aligned and directly_below_view:
                 effective_dist = dist * 0.65
             elif horiz_aligned and directly_above_view:
-                effective_dist = dist * 0.90 + 12.0
+                effective_dist = dist * 0.90 + 36.0
             else:
-                effective_dist = dist * 1.10 + 24.0
+                effective_dist = dist * 1.10 + 48.0
+            if _view_owns_section_cutting_plane(view, label, cutting_tokens):
+                effective_dist += 45.0
+            if label.get("category") == "section" and "isometric-angle-clusters" in (view.get("evidence") or ()):
+                effective_dist = max(0.0, effective_dist - 8.0)
             scored.append((effective_dist, dist, horiz_aligned and (directly_below_view or directly_above_view), view))
 
         scored.sort(key=lambda item: item[0])
@@ -1038,18 +1072,24 @@ def _looks_like_text_or_title_table(
     r_w = max(1.0, rx1 - rx0)
     r_h = max(1.0, ry1 - ry0)
     r_area = r_w * r_h
-    inside_lines = [
-        tb for tb in page_text_boxes
-        if not _WATERMARK_NOISE_RE.match(str(tb.get("text", "")).strip())
-        and _intersection_area(region_box, tb["bbox_px"]) >= 0.4 * max(
-            1.0,
-            (tb["bbox_px"]["x1"] - tb["bbox_px"]["x0"])
-            * (tb["bbox_px"]["bottom"] - tb["bbox_px"]["top"]),
-        )
-    ]
+    inside_lines = []
+    for tb in page_text_boxes:
+        if _WATERMARK_NOISE_RE.match(str(tb.get("text", "")).strip()):
+            continue
+        tx0, ty0, tx1, ty1 = _box_edges(tb["bbox_px"])
+        tb_w = max(0.0, tx1 - tx0)
+        tb_h = max(0.0, ty1 - ty0)
+        if tb_h > max(44.0, r_h * 0.14) or (tb_w * tb_h) > r_area * 0.15:
+            continue
+        if _intersection_area(region_box, tb["bbox_px"]) >= 0.4 * max(1.0, tb_w * tb_h):
+            inside_lines.append(tb)
     if len(inside_lines) < 2:
         return False
 
+    dim_lines = [
+        tb for tb in inside_lines
+        if _is_pure_dimension_text(tb.get("text", ""))
+    ]
     non_dim_lines = [
         tb for tb in inside_lines
         if not _is_pure_dimension_text(tb.get("text", ""))
@@ -1088,12 +1128,15 @@ def _looks_like_text_or_title_table(
     if horiz_lines >= 3 and vert_lines >= 3 and len(non_dim_lines) >= 2:
         return True
 
-    # For un-ruled regions, only reject true dense prose/title blocks without explicit geometric dims.
-    if len(prose_lines) >= 6 and len(explicit_geom_dims) <= 1:
+    # For un-ruled regions, only reject dense prose/title blocks that outnumber dims and lack geometric dims.
+    if (
+        len(prose_lines) >= max(6, len(dim_lines) * 2)
+        and len(explicit_geom_dims) <= 1
+    ):
         occ = np.zeros((max(1, h), max(1, w)), dtype=bool)
         sx = w / r_w
         sy = h / r_h
-        for tb in inside_lines:
+        for tb in prose_lines:
             tx0, ty0, tx1, ty1 = _box_edges(tb["bbox_px"])
             ix0 = max(0, min(w, int(round((tx0 - rx0) * sx))))
             iy0 = max(0, min(h, int(round((ty0 - ry0) * sy))))
@@ -1101,7 +1144,7 @@ def _looks_like_text_or_title_table(
             iy1 = max(0, min(h, int(round((ty1 - ry0) * sy))))
             if ix1 > ix0 and iy1 > iy0:
                 occ[iy0:iy1, ix0:ix1] = True
-        if (float(np.count_nonzero(occ)) / max(1, occ.size)) >= 0.28:
+        if (float(np.count_nonzero(occ)) / max(1, occ.size)) >= 0.25:
             return True
     return False
 
@@ -1639,6 +1682,7 @@ def generate_orthographic_dataset(
                                 unreadable_labels,
                                 source_w,
                                 source_h,
+                                cutting_tokens=cutting_tokens,
                             )
                         )
                         for un in page_unassigned:
@@ -2320,6 +2364,72 @@ def generate_orthographic_dataset(
                                             "top": ay0 - pad_a,
                                             "x1": ax1 + pad_a,
                                             "bottom": ay1 + pad_a,
+                                        })
+
+                                # Erase SCALE lines sitting directly beneath any erased foreign view caption
+                                base_captions = list(caption_mask_boxes_to_erase)
+                                for tb in page_text_boxes:
+                                    if not _SCALE_CAPTION_RE.search(tb.get("text", "")):
+                                        continue
+                                    sb = tb["bbox_px"]
+                                    if any(_intersection_area(pc, sb) > 0 for pc in protected_callout_boxes):
+                                        continue
+                                    sx0, sy0, sx1, sy1 = _box_edges(sb)
+                                    is_under_caption = any(
+                                        sx0 <= cx1 + 24.0
+                                        and cx0 - 24.0 <= sx1
+                                        and -4.0 <= (sy0 - cy1) <= 22.0
+                                        for cbox in base_captions
+                                        for cx0, cy0, cx1, cy1 in (_box_edges(cbox),)
+                                    )
+                                    if is_under_caption:
+                                        caption_mask_boxes_to_erase.append({
+                                            "x0": sx0 - 2.0,
+                                            "top": sy0 - 2.0,
+                                            "x1": sx1 + 2.0,
+                                            "bottom": sy1 + 2.0,
+                                        })
+
+                                # Erase orphaned outer callouts belonging exclusively to masked non-ortho views
+                                ortho_protect = [it["region"]["bbox_px"] for it in clean_ortho_items] + protected_callout_boxes
+                                for m_item in masked_candidates:
+                                    masked_callouts = _collect_attached_callout_boxes(
+                                        m_item["region"],
+                                        view_regions,
+                                        page_text_boxes,
+                                        max_scale=0.35,
+                                        min_outer_dist=56.0,
+                                        max_outer_cap=200.0,
+                                        exclude_boxes=ortho_protect,
+                                    )
+                                    for mcb in masked_callouts:
+                                        mb_c = mcb["bbox_px"]
+                                        mx0, my0, mx1, my1 = _box_edges(mb_c)
+                                        if (
+                                            max(float(ux0), mx0 - 4.0) < min(float(ux1), mx1 + 4.0)
+                                            and max(float(uy0), my0 - 4.0) < min(float(uy1), my1 + 4.0)
+                                        ):
+                                            caption_mask_boxes_to_erase.append({
+                                                "x0": mx0 - 4.0,
+                                                "top": my0 - 4.0,
+                                                "x1": mx1 + 4.0,
+                                                "bottom": my1 + 4.0,
+                                            })
+
+                                # Erase non-ortho perimeter text stubs partially sliced at left/right crop boundaries
+                                for tb in page_text_boxes:
+                                    sb = tb["bbox_px"]
+                                    if any(_intersection_area(pb, sb) > 0 for pb in ortho_protect):
+                                        continue
+                                    sx0, sy0, sx1, sy1 = _box_edges(sb)
+                                    sliced_left = sx0 < float(ux0) - 2.0 < sx1
+                                    sliced_right = sx0 < float(ux1) + 2.0 < sx1
+                                    if sliced_left or sliced_right:
+                                        caption_mask_boxes_to_erase.append({
+                                            "x0": sx0 - 2.0,
+                                            "top": sy0 - 2.0,
+                                            "x1": sx1 + 2.0,
+                                            "bottom": sy1 + 2.0,
                                         })
 
                                 if view_mask_boxes_to_erase or caption_mask_boxes_to_erase:
