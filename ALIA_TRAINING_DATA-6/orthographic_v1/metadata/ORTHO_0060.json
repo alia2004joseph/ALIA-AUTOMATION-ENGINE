@@ -1,0 +1,100 @@
+{
+  "image_id": "ORTHO_0060",
+  "source_filename": "PracticeProblems_1_2_ENG.pdf",
+  "source_drawing_id": "PracticeProblems_1_2_ENG_e836d12c_p001",
+  "page_number": 1,
+  "source_reference": "PracticeProblems_1_2_ENG.pdf",
+  "source_view_id": "view-01,view-03",
+  "sheet_composition": "multi_view_orthographic",
+  "included_view_ids": [
+    "view-01",
+    "view-03"
+  ],
+  "included_views": [
+    {
+      "view_id": "view-01",
+      "bbox_px": {
+        "x": 16,
+        "y": 355,
+        "width": 236,
+        "height": 335
+      },
+      "heuristic_classification": "orthographic",
+      "heuristic_score": 0.95,
+      "dimension_count": 4,
+      "cutting_plane_indicators": []
+    },
+    {
+      "view_id": "view-03",
+      "bbox_px": {
+        "x": 375,
+        "y": 348,
+        "width": 479,
+        "height": 338
+      },
+      "heuristic_classification": "orthographic",
+      "heuristic_score": 0.77,
+      "dimension_count": 2,
+      "cutting_plane_indicators": []
+    }
+  ],
+  "masked_non_orthographic_regions": [],
+  "content_hash": "sha256:533590eb4705ab6b3521b8c1f0ac1ada044a25b6efd4b455805707dd03f6e942",
+  "view_category": "orthographic",
+  "classification_evidence": {
+    "heuristic_classification": "orthographic",
+    "heuristic_score": 0.95,
+    "heuristic_evidence": [
+      "axis-aligned-line-dominance",
+      "orth_score:1.00",
+      "line_count:28",
+      "orth_score:0.55",
+      "line_count:49"
+    ],
+    "recognition_method": "hough_line_orientation_heuristic",
+    "detector_predictions": [
+      {
+        "class": "orthographic",
+        "score": 0.9901345372200012,
+        "iou": 0.346
+      },
+      {
+        "class": "orthographic",
+        "score": 0.9889810085296631,
+        "iou": 0.77
+      },
+      {
+        "class": "orthographic",
+        "score": 0.8880732655525208,
+        "iou": 0.378
+      }
+    ],
+    "detector_status": "ok",
+    "included_view_count": 2,
+    "total_dimension_count": 6
+  },
+  "associated_label": null,
+  "label_association_status": "none_detected",
+  "cutting_plane_indicators": [],
+  "original_image_dimensions": {
+    "width": 973,
+    "height": 697,
+    "mode": "L"
+  },
+  "crop_coordinates": {
+    "x": 0,
+    "y": 298,
+    "width": 918,
+    "height": 399
+  },
+  "crop_dimensions": {
+    "width": 918,
+    "height": 399,
+    "mode": "L"
+  },
+  "extraction_status": "accepted",
+  "quality_warnings": [],
+  "processing_errors": [],
+  "requires_manual_review": false,
+  "output_image_path": "images/ORTHO_0060.png"
+}
