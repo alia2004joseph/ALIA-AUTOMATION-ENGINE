@@ -1,0 +1,137 @@
+{
+  "image_id": "ORTHO_0070",
+  "source_filename": "PracticeProblems_5_12_ENG.pdf",
+  "source_drawing_id": "PracticeProblems_5_12_ENG_7ec96704_p001",
+  "page_number": 1,
+  "source_reference": "PracticeProblems_5_12_ENG.pdf",
+  "source_view_id": "view-01,view-02,view-04",
+  "sheet_composition": "multi_view_orthographic",
+  "included_view_ids": [
+    "view-01",
+    "view-02",
+    "view-04"
+  ],
+  "included_views": [
+    {
+      "view_id": "view-01",
+      "bbox_px": {
+        "x": 34,
+        "y": 17,
+        "width": 302,
+        "height": 208
+      },
+      "heuristic_classification": "orthographic",
+      "heuristic_score": 0.891,
+      "dimension_count": 2,
+      "cutting_plane_indicators": []
+    },
+    {
+      "view_id": "view-02",
+      "bbox_px": {
+        "x": 34,
+        "y": 302,
+        "width": 329,
+        "height": 222
+      },
+      "heuristic_classification": "orthographic",
+      "heuristic_score": 0.95,
+      "dimension_count": 3,
+      "cutting_plane_indicators": []
+    },
+    {
+      "view_id": "view-04",
+      "bbox_px": {
+        "x": 432,
+        "y": 283,
+        "width": 242,
+        "height": 241
+      },
+      "heuristic_classification": "orthographic",
+      "heuristic_score": 0.926,
+      "dimension_count": 2,
+      "cutting_plane_indicators": []
+    }
+  ],
+  "masked_non_orthographic_regions": [
+    {
+      "view_id": "view-03",
+      "view_category": "isometric",
+      "bbox_px": {
+        "x": 391,
+        "y": 8,
+        "width": 225,
+        "height": 214
+      }
+    }
+  ],
+  "content_hash": "sha256:3b49a8b421e5fded82f612de40d8a28007a9a043ba8be7291f2d85c0337ccbee",
+  "view_category": "orthographic",
+  "classification_evidence": {
+    "heuristic_classification": "orthographic",
+    "heuristic_score": 0.95,
+    "heuristic_evidence": [
+      "axis-aligned-line-dominance",
+      "orth_score:0.85",
+      "line_count:54",
+      "orth_score:1.00",
+      "line_count:36",
+      "orth_score:0.94",
+      "line_count:33"
+    ],
+    "recognition_method": "hough_line_orientation_heuristic",
+    "detector_predictions": [
+      {
+        "class": "orthographic",
+        "score": 0.9698550701141357,
+        "iou": 0.634
+      },
+      {
+        "class": "orthographic",
+        "score": 0.6735844612121582,
+        "iou": 0.599
+      },
+      {
+        "class": "orthographic",
+        "score": 0.984514594078064,
+        "iou": 0.794
+      },
+      {
+        "class": "orthographic",
+        "score": 0.6458103060722351,
+        "iou": 0.372
+      },
+      {
+        "class": "orthographic",
+        "score": 0.9979361295700073,
+        "iou": 0.719
+      }
+    ],
+    "detector_status": "ok",
+    "included_view_count": 3,
+    "total_dimension_count": 7
+  },
+  "associated_label": null,
+  "label_association_status": "none_detected",
+  "cutting_plane_indicators": [],
+  "original_image_dimensions": {
+    "width": 732,
+    "height": 532,
+    "mode": "L"
+  },
+  "crop_coordinates": {
+    "x": 0,
+    "y": 0,
+    "width": 732,
+    "height": 532
+  },
+  "crop_dimensions": {
+    "width": 732,
+    "height": 532,
+    "mode": "L"
+  },
+  "extraction_status": "accepted",
+  "quality_warnings": [],
+  "processing_errors": [],
+  "requires_manual_review": false,
+  "output_image_path": "images/ORTHO_0070.png"
+}

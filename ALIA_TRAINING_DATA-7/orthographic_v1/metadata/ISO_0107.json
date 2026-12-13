@@ -1,0 +1,53 @@
+{
+  "image_id": "ISO_0107",
+  "source_filename": "PracticeProblems_6_13_ENG.pdf",
+  "source_drawing_id": "PracticeProblems_6_13_ENG_a01189fe_p001",
+  "page_number": 1,
+  "source_reference": "PracticeProblems_6_13_ENG.pdf",
+  "source_view_id": "view-04",
+  "content_hash": "sha256:dc538ab61ce1aecb373856c1d815abb8af85a4c4ff41bb93420dd3139ff315c5",
+  "view_category": "isometric",
+  "classification_evidence": {
+    "heuristic_classification": "isometric_reference",
+    "heuristic_score": 0.786,
+    "heuristic_evidence": [
+      "isometric-angle-clusters",
+      "iso_score:0.84",
+      "line_count:44"
+    ],
+    "recognition_method": "hough_line_orientation_heuristic",
+    "detector_predictions": [
+      {
+        "class": "isometric",
+        "score": 0.9944425225257874,
+        "iou": 0.876
+      }
+    ],
+    "detector_status": "ok",
+    "dimension_count": 0
+  },
+  "associated_label": null,
+  "label_association_status": "none_detected",
+  "cutting_plane_indicators": [],
+  "original_image_dimensions": {
+    "width": 548,
+    "height": 507,
+    "mode": "L"
+  },
+  "crop_coordinates": {
+    "x": 246,
+    "y": 26,
+    "width": 233,
+    "height": 225
+  },
+  "crop_dimensions": {
+    "width": 233,
+    "height": 225,
+    "mode": "L"
+  },
+  "extraction_status": "preserved_other_view",
+  "quality_warnings": [],
+  "processing_errors": [],
+  "requires_manual_review": false,
+  "output_image_path": "other_views/isometric/ISO_0107.png"
+}
