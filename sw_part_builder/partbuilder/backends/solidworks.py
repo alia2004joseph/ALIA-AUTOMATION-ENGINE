@@ -140,21 +140,50 @@ class SolidWorksBuilder:
         except pywintypes.com_error as exc:
             raise SWError(f"{label} failed: {_fmt_com(exc)}") from exc
 
-    def connect(self):
+    def connect(self, prog_id: str = "SldWorks.Application"):
         if not AVAILABLE:
             raise SWError("pywin32 is not installed (Windows only): pip install pywin32")
-        try:
-            self.app = win32com.client.gencache.EnsureDispatch("SldWorks.Application")
-            self.log("Connected to SolidWorks (early-bound).")
-        except Exception:
-            self.app = win32com.client.Dispatch("SldWorks.Application")
-            self.log("Connected to SolidWorks (late-bound).")
+        dynamic_mod = getattr(win32com.client, "dynamic", None)
+        dynamic_dispatch = getattr(dynamic_mod, "Dispatch", None)
+        if callable(dynamic_dispatch):
+            self.app = dynamic_dispatch(prog_id)
+            mode = "late-bound dynamic"
+        else:
+            self.app = win32com.client.Dispatch(prog_id)
+            mode = "late-bound"
+        revision = self._read_revision_number()
+        rev_note = f", revision {revision}" if revision else ""
+        self.log(f"Connected to SolidWorks ({mode}{rev_note}).")
         self.app.Visible = True
         return self.app
 
+    def _read_revision_number(self) -> Optional[str]:
+        if self.app is None:
+            return None
+        try:
+            rev = getattr(self.app, "RevisionNumber", None)
+            value = rev() if callable(rev) else rev
+            return str(value).strip() if value else None
+        except Exception:
+            return None
+
     @staticmethod
     def _callout():
-        return win32com.client.VARIANT(pythoncom.VT_DISPATCH, None)
+        return win32com.client.VARIANT(pythoncom.VT_DISPATCH, None) if AVAILABLE else None
+
+    @staticmethod
+    def _empty_variant():
+        return win32com.client.VARIANT(pythoncom.VT_EMPTY, None) if AVAILABLE else None
+
+    @staticmethod
+    def _dispatch_array(items):
+        seq = list(items)
+        if AVAILABLE:
+            return win32com.client.VARIANT(
+                pythoncom.VT_ARRAY | pythoncom.VT_DISPATCH,
+                seq,
+            )
+        return tuple(seq)
 
     def _new_part(self):
         template = self.call("GetUserPreferenceStringValue",
@@ -169,9 +198,13 @@ class SolidWorksBuilder:
 
     def _first_feature(self):
         """Get the first tree feature with late-bound method/property dispatch."""
+        oleobj = getattr(self.model, "_oleobj_", None)
+        if oleobj is None:
+            first = getattr(self.model, "FirstFeature", None)
+            return first() if callable(first) else first
         try:
-            dispatch_id = self.model._oleobj_.GetIDsOfNames(0, "FirstFeature")
-            feature = self.model._oleobj_.InvokeTypes(
+            dispatch_id = oleobj.GetIDsOfNames(0, "FirstFeature")
+            feature = oleobj.InvokeTypes(
                 dispatch_id,
                 0,
                 pythoncom.DISPATCH_METHOD,
@@ -181,6 +214,31 @@ class SolidWorksBuilder:
         except (pywintypes.com_error, TypeError, AttributeError) as exc:
             raise SWError(f"IModelDoc2.FirstFeature failed: {_fmt_com(exc)}") from exc
         return win32com.client.Dispatch(feature) if feature is not None else None
+
+    def _next_feature(self, feature, context: str = "feature traversal"):
+        """Advance to the next feature safely across COM dispatch modes."""
+        oleobj = getattr(feature, "_oleobj_", None)
+        if oleobj is None:
+            nxt = getattr(feature, "GetNextFeature", None)
+            return nxt() if callable(nxt) else nxt
+        try:
+            dispatch_id = oleobj.GetIDsOfNames(0, "GetNextFeature")
+            next_feature = oleobj.InvokeTypes(
+                dispatch_id,
+                0,
+                pythoncom.DISPATCH_METHOD,
+                (pythoncom.VT_DISPATCH, 0),
+                (),
+            )
+        except (pywintypes.com_error, TypeError, AttributeError) as exc:
+            raise SWError(
+                f"Feature-tree traversal failed during {context}: {_fmt_com(exc)}"
+            ) from exc
+        return (
+            win32com.client.Dispatch(next_feature)
+            if next_feature is not None
+            else None
+        )
 
     @staticmethod
     def _feature_type_name(feature) -> str:
@@ -196,29 +254,7 @@ class SolidWorksBuilder:
         while feat is not None:
             if self._feature_type_name(feat) == type_name:
                 last = feat
-
-            try:
-                dispatch_id = feat._oleobj_.GetIDsOfNames(
-                    0, "GetNextFeature"
-                )
-                next_feature = feat._oleobj_.InvokeTypes(
-                    dispatch_id,
-                    0,
-                    pythoncom.DISPATCH_METHOD,
-                    (pythoncom.VT_DISPATCH, 0),
-                    (),
-                )
-            except (pywintypes.com_error, TypeError, AttributeError) as exc:
-                raise SWError(
-                    f"Feature-tree traversal failed while searching "
-                    f"for '{type_name}': {_fmt_com(exc)}"
-                ) from exc
-
-            feat = (
-                win32com.client.Dispatch(next_feature)
-                if next_feature is not None
-                else None
-            )
+            feat = self._next_feature(feat, f"searching for '{type_name}'")
 
         return last
 
@@ -247,7 +283,7 @@ class SolidWorksBuilder:
                         return
                     break
                 idx += 1
-            feat = feat.GetNextFeature()
+            feat = self._next_feature(feat, f"plane fallback for '{name}'")
         raise SWError(f"Could not select the {name} plane.")
 
     # ------------------------------------------------------------ sketch
@@ -451,12 +487,13 @@ class SolidWorksBuilder:
             if not selected:
                 raise SWError(f"{name}: could not select persistent edge #{index + 1}.")
 
+        empty = self._empty_variant()
         feature = self.call(
             "FeatureFillet3",
             m.FeatureManager.FeatureFillet3,
             FILLET_UNIFORM_RADIUS, radius_mm * M, 0.0, 0.5,
             FILLET_SIMPLE, FILLET_OVERFLOW_DEFAULT, 0,
-            None, None, None, None, None, None, None,
+            empty, empty, empty, empty, empty, empty, empty,
         )
         if feature is None:
             raise SWError(f"{name}: SolidWorks rejected the fillet.")
@@ -474,7 +511,7 @@ class SolidWorksBuilder:
         )
         if group is None:
             raise SWError(f"{w.name}: could not create a structural-member group.")
-        group.Segments = tuple(segments)
+        group.Segments = self._dispatch_array(segments)
         group.ApplyCornerTreatment = True
         group.CornerTreatmentType = w.corner_treatment
         feat = self.call(
@@ -483,7 +520,7 @@ class SolidWorksBuilder:
             w.profile_path,
             WELDMENT_CONNECTED_SIMPLE_CUT,
             False,
-            (group,),
+            self._dispatch_array((group,)),
             "",
         )
         if feat is None:

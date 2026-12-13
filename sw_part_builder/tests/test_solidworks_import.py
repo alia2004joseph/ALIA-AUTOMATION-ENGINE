@@ -276,3 +276,180 @@ def test_symmetric_through_all_cut_uses_double_ended_api_mapping():
     args = calls[0]
     assert len(args) == 27
     assert args[:7] == (False, False, False, 1, 1, 0.01, 0.01)
+
+
+def test_connect_prefers_late_bound_dynamic_dispatch_and_logs_revision(monkeypatch):
+    import types
+    from partbuilder.backends import solidworks
+
+    calls = []
+
+    class FakeApp:
+        Visible = False
+
+        def RevisionNumber(self):
+            return "32.1.0"
+
+    def fake_dynamic_dispatch(prog_id):
+        calls.append(("dynamic", prog_id))
+        return FakeApp()
+
+    def forbidden_ensure_dispatch(prog_id):
+        raise AssertionError("EnsureDispatch should not be called by connect()")
+
+    fake_win32 = types.SimpleNamespace(
+        client=types.SimpleNamespace(
+            dynamic=types.SimpleNamespace(Dispatch=fake_dynamic_dispatch),
+            gencache=types.SimpleNamespace(EnsureDispatch=forbidden_ensure_dispatch),
+            Dispatch=lambda prog_id: FakeApp(),
+            VARIANT=lambda vt, val: ("VARIANT", vt, val),
+        )
+    )
+    monkeypatch.setattr(solidworks, "AVAILABLE", True)
+    monkeypatch.setattr(solidworks, "win32com", fake_win32, raising=False)
+
+    messages = []
+    builder = solidworks.SolidWorksBuilder(log=messages.append)
+    app = builder.connect("SldWorks.Application.32")
+
+    assert app.Visible is True
+    assert calls == [("dynamic", "SldWorks.Application.32")]
+    assert any("revision 32.1.0" in m for m in messages)
+
+
+def test_select_plane_fallback_handles_property_and_method_get_next_feature():
+    from partbuilder.backends.solidworks import SolidWorksBuilder
+
+    selected = []
+
+    class FakeFeature:
+        def __init__(self, type_name, name, nxt=None, prop_next=False):
+            self.GetTypeName2 = type_name
+            self.name = name
+            if prop_next:
+                self.GetNextFeature = nxt
+            else:
+                self._nxt = nxt
+
+        def GetNextFeature(self):
+            return getattr(self, "_nxt", None)
+
+        def Select2(self, append, mark):
+            selected.append((self.name, append, mark))
+            return True
+
+    right_plane = FakeFeature("RefPlane", "Plane3")
+    top_plane = FakeFeature("RefPlane", "Plane2", nxt=right_plane, prop_next=True)
+    front_plane = FakeFeature("RefPlane", "Plane1", nxt=top_plane)
+    origin = FakeFeature("OriginProfileFeature", "Origin", nxt=front_plane)
+
+    class FakeModel:
+        class Extension:
+            @staticmethod
+            def SelectByID2(*args):
+                return False
+
+        @staticmethod
+        def ClearSelection2(clear):
+            pass
+
+        @staticmethod
+        def FirstFeature():
+            return origin
+
+    builder = SolidWorksBuilder()
+    builder.model = FakeModel()
+    builder._select_plane("Right")
+
+    assert selected == [("Plane3", False, 0)]
+
+
+def test_fillet_and_weldment_marshal_variants_when_com_available(monkeypatch):
+    import types
+    from partbuilder.backends import solidworks
+    from partbuilder.core.model import WeldmentMember
+
+    monkeypatch.setattr(solidworks, "AVAILABLE", True)
+    monkeypatch.setattr(
+        solidworks,
+        "pythoncom",
+        types.SimpleNamespace(VT_EMPTY=0, VT_DISPATCH=9, VT_ARRAY=0x2000, com_error=Exception),
+        raising=False,
+    )
+    monkeypatch.setattr(
+        solidworks,
+        "win32com",
+        types.SimpleNamespace(
+            client=types.SimpleNamespace(
+                VARIANT=lambda vt, val: ("VARIANT", vt, val),
+            )
+        ),
+        raising=False,
+    )
+
+    fillet_calls = []
+    weldment_calls = []
+
+    class FakeGroup:
+        Segments = None
+        ApplyCornerTreatment = False
+        CornerTreatmentType = None
+
+    group_obj = FakeGroup()
+
+    class FakeFeature:
+        Name = ""
+
+    class FakeEdge:
+        def Select4(self, append, data):
+            return True
+
+    class FakeModel:
+        class SelectionManager:
+            @staticmethod
+            def CreateSelectData():
+                return object()
+
+        class Extension:
+            @staticmethod
+            def GetObjectByPersistReference3(raw):
+                return (FakeEdge(), 0)
+
+        class FeatureManager:
+            @staticmethod
+            def FeatureFillet3(*args):
+                fillet_calls.append(args)
+                return FakeFeature()
+
+            @staticmethod
+            def CreateStructuralMemberGroup():
+                return group_obj
+
+            @staticmethod
+            def InsertStructuralWeldment5(*args):
+                weldment_calls.append(args)
+                return FakeFeature()
+
+        @staticmethod
+        def ClearSelection2(clear):
+            pass
+
+    builder = solidworks.SolidWorksBuilder()
+    builder.model = FakeModel()
+    builder._sketch3d_segments["Sk3D"] = ["seg1", "seg2"]
+
+    builder._apply_fillet("Fillet1", 2.0, ["ZWRnZS0x"])
+    builder._create_weldment(
+        WeldmentMember(
+            name="Beam1",
+            sketch_3d_name="Sk3D",
+            profile_path="pipe.sldlfp",
+            corner_treatment=1,
+        )
+    )
+
+    assert len(fillet_calls) == 1
+    assert all(arg == ("VARIANT", 0, None) for arg in fillet_calls[0][7:])
+    assert group_obj.Segments == ("VARIANT", 0x2000 | 9, ["seg1", "seg2"])
+    assert weldment_calls[0][3] == ("VARIANT", 0x2000 | 9, [group_obj])
+
