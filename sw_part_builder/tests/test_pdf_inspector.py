@@ -384,3 +384,55 @@ def test_content_type_covers_vector_raster_and_mixed_cases():
     assert _content_type(True, True, True) == "mixed"
     assert _content_type(False, False, True) == "text-only"
     assert _content_type(False, False, False) == "empty"
+
+
+def test_smask_composites_black_background_onto_white_and_falls_back_cleanly():
+    np = pytest.importorskip("numpy")
+    from partbuilder.core.pdf_raster_extract import _as_grayscale, _stream_to_array
+
+    class FakeObjRef:
+        def __init__(self, target):
+            self._target = target
+
+        def resolve(self):
+            return self._target
+
+    class FakeStream:
+        def __init__(self, data: bytes, attrs: dict):
+            self._data = data
+            self.attrs = attrs
+
+        def get_data(self):
+            return self._data
+
+    # 8x8 RGB image with solid black (0,0,0) base pixels + opaque center square in SMask
+    rgb = np.zeros((8, 8, 3), dtype=np.uint8)
+    rgb[2:6, 2:6] = 40
+    alpha = np.zeros((8, 8), dtype=np.uint8)
+    alpha[2:6, 2:6] = 255
+
+    smask_stream = FakeStream(alpha.tobytes(), {"Width": 8, "Height": 8, "BitsPerComponent": 8})
+    base_stream = FakeStream(rgb.tobytes(), {"Width": 8, "Height": 8, "SMask": FakeObjRef(smask_stream)})
+
+    arr = _stream_to_array({
+        "stream": base_stream,
+        "srcsize": (8, 8),
+        "colorspace": ["DeviceRGB"],
+        "bits": 8,
+    })
+    assert arr is not None
+    gray = _as_grayscale(arr)
+    assert gray.shape == (8, 8)
+    assert int(gray[0, 0]) == 255
+    assert int(gray[3, 3]) == 40
+
+    # Corrupt/empty SMask must cause _stream_to_array to return None so render-crop fallback engages
+    bad_smask = FakeStream(b"", {"Width": 8, "Height": 8, "BitsPerComponent": 8})
+    bad_base = FakeStream(rgb.tobytes(), {"Width": 8, "Height": 8, "SMask": bad_smask})
+    assert _stream_to_array({
+        "stream": bad_base,
+        "srcsize": (8, 8),
+        "colorspace": ["DeviceRGB"],
+        "bits": 8,
+    }) is None
+

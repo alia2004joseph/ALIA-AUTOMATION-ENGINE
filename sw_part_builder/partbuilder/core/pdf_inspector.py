@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .pdf_raster_extract import extract_page_drawing_raster
+from .pdf_raster_extract import _composite_pil_onto_white, extract_page_drawing_raster
 
 
 class PdfInspectionError(ValueError):
@@ -538,19 +538,23 @@ def _render_pages(
             pdf_page = document[page_index]
             bitmap = None
             image = None
+            composited = None
             try:
                 bitmap = pdf_page.render(scale=dpi / 72.0)
                 image = bitmap.to_pil()
+                composited = _composite_pil_onto_white(image)
                 filename = f"page-{page_index + 1:03d}.png"
-                image.save(render_dir / filename, format="PNG", compress_level=1)
+                composited.save(render_dir / filename, format="PNG", compress_level=1)
                 if return_grayscale:
-                    rendered_grays[page_index + 1] = np.asarray(image.convert("L"))
+                    rendered_grays[page_index + 1] = np.asarray(composited.convert("L"))
                 page_report["render"] = {
                     "file": filename,
-                    "width_px": int(image.width),
-                    "height_px": int(image.height),
+                    "width_px": int(composited.width),
+                    "height_px": int(composited.height),
                 }
             finally:
+                if composited is not None and composited is not image:
+                    composited.close()
                 if image is not None:
                     image.close()
                 if bitmap is not None:

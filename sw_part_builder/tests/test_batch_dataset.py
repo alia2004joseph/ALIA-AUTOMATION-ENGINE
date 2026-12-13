@@ -980,7 +980,174 @@ def test_audit4_fixes_shaded_views_retry_ocr_iso_tiebreak_and_outer_callouts(
     # Foreign "VIEW B-B" inside margin must be masked white
     with Image.open(output_dir / "images" / "ORTHO_0001.png") as comp:
         region_patch = comp.crop((68 - cc["x"], 308 - cc["y"], 140 - cc["x"], 324 - cc["y"]))
-        assert min(region_patch.getdata()) == 255
+        patch_pixels = (
+            region_patch.get_flattened_data()
+            if hasattr(region_patch, "get_flattened_data")
+            else region_patch.getdata()
+        )
+        assert min(patch_pixels) == 255
+
+
+def test_audit5_fixes_table_false_rejects_fasteners_ties_and_thin_views(
+    tmp_path, monkeypatch
+):
+    Image = pytest.importorskip("PIL.Image")
+    ImageDraw = pytest.importorskip("PIL.ImageDraw")
+
+    # 1. Dimensioned engineering view with many callout & watermark tokens must NOT false-reject in Branch 1
+    pawn_img = Image.new("L", (320, 420), 255)
+    pd = ImageDraw.Draw(pawn_img)
+    pd.rectangle((80, 50, 240, 380), fill=175, outline=0, width=2)
+    pawn_box = {"x": 80.0, "y": 50.0, "width": 160.0, "height": 330.0}
+    pawn_texts = [
+        {"text": "Ø13", "bbox_px": {"x0": 130.0, "top": 60.0, "x1": 180.0, "bottom": 85.0}},
+        {"text": "R7.5", "bbox_px": {"x0": 185.0, "top": 100.0, "x1": 235.0, "bottom": 125.0}},
+        {"text": "DS", "bbox_px": {"x0": 90.0, "top": 150.0, "x1": 230.0, "bottom": 210.0}},
+        {"text": "SOLIDWORKS", "bbox_px": {"x0": 85.0, "top": 220.0, "x1": 235.0, "bottom": 290.0}},
+        {"text": "CSK M2 Flat Head", "bbox_px": {"x0": 90.0, "top": 300.0, "x1": 230.0, "bottom": 325.0}},
+        {"text": "Machine Screw", "bbox_px": {"x0": 100.0, "top": 330.0, "x1": 225.0, "bottom": 355.0}},
+        {"text": "Ø18", "bbox_px": {"x0": 130.0, "top": 356.0, "x1": 185.0, "bottom": 378.0}},
+    ]
+    assert batch_dataset._looks_like_text_or_title_table(pawn_box, pawn_img, pawn_texts) is False
+
+    # 2. Thin valid orthographic bar projection (242x24 px) must NOT reject as crop_too_small
+    thin_bar = Image.new("L", (242, 24), 255)
+    td = ImageDraw.Draw(thin_bar)
+    td.rectangle((6, 4, 236, 19), fill=165, outline=0, width=2)
+    thin_qc, thin_warn = batch_dataset._evaluate_crop_quality(
+        thin_bar, {"left": False, "top": False, "right": False, "bottom": False}
+    )
+    assert thin_qc == "ok"
+    assert thin_warn == []
+
+    # 3. Label touching top of lower view and bottom of upper view (dist=0) breaks cleanly toward upper view
+    views = [
+        {"view_id": "view-top", "bbox_px": {"x": 200.0, "y": 40.0, "width": 200.0, "height": 180.0}},
+        {"view_id": "view-bot", "bbox_px": {"x": 180.0, "y": 235.0, "width": 240.0, "height": 220.0}},
+    ]
+    confirmed_lbls, ambiguous_lbls, _ = batch_dataset._associate_labels_with_views(
+        views,
+        [{
+            "category": "detailed",
+            "raw_text": "DETAIL A",
+            "identifier": "A",
+            "bbox_px": {"x0": 265.0, "top": 212.0, "x1": 335.0, "bottom": 240.0},
+            "source": "offline_tesseract_ocr",
+        }],
+        [],
+        600,
+        500,
+    )
+    assert "view-top" in confirmed_lbls
+    assert ambiguous_lbls == {}
+
+    # 4. End-to-end composite check:
+    # - view-01 ortho with overhanging multi-line "CBORE for #8" + "Socket Head Cap Screw X 9"
+    # - foreign "VIEW B-B" sitting slightly inside view-01 padded perimeter must be masked completely
+    # - view-02 thin orthographic top projection (240x24) included in ORTHO
+    # - view-03 confirmed DETAIL B touching left border preserved in DETAIL_0001 (not REVIEW)
+    input_dir = tmp_path / "inputs"
+    output_dir = tmp_path / "dataset" / "orthographic_v1"
+    input_dir.mkdir(parents=True)
+
+    sheet = Image.new("L", (1000, 600), 255)
+    d = ImageDraw.Draw(sheet)
+    d.rectangle((60, 120, 260, 320), fill=175, outline=0, width=3)  # view-01 front
+    d.text((300, 180), "CBORE for #8", fill=0)
+    d.text((300, 200), "Socket Head Cap Screw X 9", fill=0)
+    d.text((75, 130), "VIEW B-B", fill=0)  # inside view-01 box perimeter
+    d.rectangle((60, 60, 300, 84), fill=170, outline=0, width=2)  # view-02 thin top bar (240x24)
+    d.rectangle((640, 120, 860, 340), outline=0, width=3)  # view-03 detail B
+    d.line((640, 120, 640, 340), fill=0, width=4)  # touches boundary left
+    d.text((710, 355), "DETAIL B", fill=0)
+    sheet.save(input_dir / "audit5_case.png")
+
+    def fake_inspect(source_path, *, dpi, output_dir, run_ocr):
+        ocr_text = [
+            {"text": "CBORE", "bbox_px": {"x0": 300, "top": 180, "x1": 345, "bottom": 194}},
+            {"text": "for", "bbox_px": {"x0": 349, "top": 180, "x1": 370, "bottom": 194}},
+            {"text": "#8", "bbox_px": {"x0": 374, "top": 180, "x1": 392, "bottom": 194}},
+            {"text": "Socket", "bbox_px": {"x0": 300, "top": 200, "x1": 342, "bottom": 214}},
+            {"text": "Head", "bbox_px": {"x0": 346, "top": 200, "x1": 380, "bottom": 214}},
+            {"text": "Cap", "bbox_px": {"x0": 384, "top": 200, "x1": 408, "bottom": 214}},
+            {"text": "Screw", "bbox_px": {"x0": 412, "top": 200, "x1": 450, "bottom": 214}},
+            {"text": "X", "bbox_px": {"x0": 454, "top": 200, "x1": 464, "bottom": 214}},
+            {"text": "9", "bbox_px": {"x0": 468, "top": 200, "x1": 478, "bottom": 214}},
+            {"text": "VIEW", "bbox_px": {"x0": 75, "top": 130, "x1": 110, "bottom": 144}},
+            {"text": "B-B", "bbox_px": {"x0": 114, "top": 130, "x1": 140, "bottom": 144}},
+            {"text": "DETAIL", "bbox_px": {"x0": 710, "top": 355, "x1": 765, "bottom": 370}},
+            {"text": "B", "bbox_px": {"x0": 770, "top": 355, "x1": 784, "bottom": 370}},
+        ]
+        regions = [
+            {
+                "view_id": "view-01",
+                "classification": "orthographic",
+                "heuristic_score": 0.90,
+                "bbox_px": {"x": 60, "y": 120, "width": 200, "height": 200},
+            },
+            {
+                "view_id": "view-02",
+                "classification": "orthographic",
+                "heuristic_score": 0.88,
+                "bbox_px": {"x": 60, "y": 60, "width": 240, "height": 24},
+            },
+            {
+                "view_id": "view-03",
+                "classification": "orthographic",
+                "heuristic_score": 0.85,
+                "bbox_px": {"x": 640, "y": 120, "width": 220, "height": 220},
+            },
+        ]
+        return {
+            "status": "ok",
+            "source_file": Path(source_path).name,
+            "input_type": "raster_image",
+            "pages": [{
+                "page_number": 1,
+                "width_px": 1000,
+                "height_px": 600,
+                "native_text": [],
+                "ocr_text": ocr_text,
+                "raster_analysis": {
+                    "status": "ok",
+                    "analysis_scale": 1.0,
+                    "crop_offset_px": {"left": 0, "top": 0},
+                    "source_size_px": {"width": 1000, "height": 600},
+                    "ocr_text": ocr_text,
+                    "view_regions": regions,
+                    "view_detector_predictions": [],
+                },
+            }],
+        }
+
+    monkeypatch.setattr(batch_dataset, "inspect_drawing_source", fake_inspect)
+    monkeypatch.setattr(batch_dataset, "VIEW_DETECTOR_CHECKPOINT", tmp_path / "missing.pt")
+
+    report = batch_dataset.generate_orthographic_dataset(
+        input_dir, output_dir, target_count=5, recursive=True, include_pdf=False
+    )
+
+    assert report["accepted_unique_images"] == 1
+    assert report["detailed_views_detected"] == 1
+    assert report["review_images"] == 0
+    assert report["rejected_views"] == 0
+
+    meta = json.loads((output_dir / "metadata" / "ORTHO_0001.json").read_text(encoding="utf-8"))
+    assert meta["included_view_ids"] == ["view-01", "view-02"]
+    cc = meta["crop_coordinates"]
+    # Overhanging "Socket Head Cap Screw X 9" (ending at x=478) must be preserved
+    assert cc["x"] + cc["width"] >= 478
+
+    # Foreign "VIEW B-B" inside view-01 perimeter must be completely masked white
+    with Image.open(output_dir / "images" / "ORTHO_0001.png") as comp:
+        vb_patch = comp.crop((75 - cc["x"], 130 - cc["y"], 140 - cc["x"], 144 - cc["y"]))
+        vb_pixels = (
+            vb_patch.get_flattened_data()
+            if hasattr(vb_patch, "get_flattened_data")
+            else vb_patch.getdata()
+        )
+        assert min(vb_pixels) == 255
+
 
 
 
