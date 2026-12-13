@@ -1,0 +1,87 @@
+{
+  "image_id": "REVIEW_0011",
+  "source_filename": "PracticeProblems_6_7_ENG.pdf",
+  "source_drawing_id": "PracticeProblems_6_7_ENG_55692e46_p001",
+  "page_number": 1,
+  "source_reference": "PracticeProblems_6_7_ENG.pdf",
+  "source_view_id": "view-01,view-02",
+  "sheet_composition": "multi_view_orthographic",
+  "included_view_ids": [
+    "view-01",
+    "view-02"
+  ],
+  "included_views": [
+    {
+      "view_id": "view-01",
+      "bbox_px": {
+        "x": 0,
+        "y": 0,
+        "width": 629,
+        "height": 704
+      },
+      "heuristic_classification": "unknown",
+      "heuristic_score": 0.3,
+      "dimension_count": 7,
+      "cutting_plane_indicators": []
+    },
+    {
+      "view_id": "view-02",
+      "bbox_px": {
+        "x": 91,
+        "y": 86,
+        "width": 133,
+        "height": 69
+      },
+      "heuristic_classification": "orthographic",
+      "heuristic_score": 0.95,
+      "dimension_count": 0,
+      "cutting_plane_indicators": []
+    }
+  ],
+  "masked_non_orthographic_regions": [],
+  "content_hash": "sha256:9e21c16094cea508384fd072cfcf09c5eb0d1da0754cae9fddc092e2c9b2c4fc",
+  "view_category": "uncertain",
+  "classification_evidence": {
+    "heuristic_classification": "orthographic",
+    "heuristic_score": 0.95,
+    "heuristic_evidence": [
+      "page-scale-container",
+      "line_count:14",
+      "detector_recovered_orthographic",
+      "axis-aligned-line-dominance",
+      "orth_score:1.00",
+      "line_count:4"
+    ],
+    "recognition_method": "hough_line_orientation_heuristic",
+    "detector_predictions": [],
+    "detector_status": "ok",
+    "included_view_count": 2,
+    "total_dimension_count": 7
+  },
+  "associated_label": null,
+  "label_association_status": "none_detected",
+  "cutting_plane_indicators": [],
+  "original_image_dimensions": {
+    "width": 629,
+    "height": 704,
+    "mode": "L"
+  },
+  "crop_coordinates": {
+    "x": 0,
+    "y": 0,
+    "width": 629,
+    "height": 704
+  },
+  "crop_dimensions": {
+    "width": 629,
+    "height": 704,
+    "mode": "L"
+  },
+  "extraction_status": "review_required",
+  "quality_warnings": [
+    "boundary_stroke_clipped:left,right,top,bottom"
+  ],
+  "processing_errors": [],
+  "requires_manual_review": true,
+  "output_image_path": "rejected/images_requiring_review/REVIEW_0011.png"
+}
