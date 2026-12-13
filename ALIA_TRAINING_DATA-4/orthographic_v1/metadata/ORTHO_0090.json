@@ -1,0 +1,97 @@
+{
+  "image_id": "ORTHO_0090",
+  "source_filename": "PracticeProblems_6_17_ENG.pdf",
+  "source_drawing_id": "PracticeProblems_6_17_ENG_ced30aaf_p001",
+  "page_number": 1,
+  "source_reference": "PracticeProblems_6_17_ENG.pdf",
+  "source_view_id": "view-01",
+  "sheet_composition": "single_view_orthographic",
+  "included_view_ids": [
+    "view-01"
+  ],
+  "included_views": [
+    {
+      "view_id": "view-01",
+      "bbox_px": {
+        "x": 27,
+        "y": 220,
+        "width": 153,
+        "height": 295
+      },
+      "heuristic_classification": "orthographic",
+      "heuristic_score": 0.891,
+      "dimension_count": 2,
+      "cutting_plane_indicators": [
+        {
+          "raw_text": "A",
+          "bbox_px": {
+            "x0": 136.0,
+            "top": 226.0,
+            "x1": 146.0,
+            "bottom": 237.0
+          },
+          "source": "offline_tesseract_ocr"
+        }
+      ]
+    }
+  ],
+  "masked_non_orthographic_regions": [],
+  "content_hash": "sha256:cba86772415f766af5df1c6f6add73b2e02afcf2e94bd58508b14ebdf2b3573b",
+  "view_category": "orthographic",
+  "classification_evidence": {
+    "heuristic_classification": "orthographic",
+    "heuristic_score": 0.891,
+    "heuristic_evidence": [
+      "axis-aligned-line-dominance",
+      "orth_score:0.85",
+      "line_count:34",
+      "cutting_plane_indicator_preserved_on_orthographic"
+    ],
+    "recognition_method": "hough_line_orientation_heuristic",
+    "detector_predictions": [
+      {
+        "class": "orthographic",
+        "score": 0.9962007403373718,
+        "iou": 0.875
+      }
+    ],
+    "detector_status": "ok",
+    "included_view_count": 1,
+    "total_dimension_count": 2
+  },
+  "associated_label": null,
+  "label_association_status": "cutting_plane_indicator_only",
+  "cutting_plane_indicators": [
+    {
+      "raw_text": "A",
+      "bbox_px": {
+        "x0": 136.0,
+        "top": 226.0,
+        "x1": 146.0,
+        "bottom": 237.0
+      },
+      "source": "offline_tesseract_ocr"
+    }
+  ],
+  "original_image_dimensions": {
+    "width": 584,
+    "height": 555,
+    "mode": "L"
+  },
+  "crop_coordinates": {
+    "x": 3,
+    "y": 176,
+    "width": 201,
+    "height": 379
+  },
+  "crop_dimensions": {
+    "width": 201,
+    "height": 379,
+    "mode": "L"
+  },
+  "extraction_status": "accepted",
+  "quality_warnings": [],
+  "processing_errors": [],
+  "requires_manual_review": false,
+  "output_image_path": "images/ORTHO_0090.png"
+}
