@@ -837,3 +837,150 @@ def test_local_text_dedup_strict_labels_and_dimension_counter():
     assert batch_dataset._count_view_dimensions(views[1], views, dedup_boxes) == 0
 
 
+def test_audit4_fixes_shaded_views_retry_ocr_iso_tiebreak_and_outer_callouts(
+    tmp_path, monkeypatch
+):
+    Image = pytest.importorskip("PIL.Image")
+    ImageDraw = pytest.importorskip("PIL.ImageDraw")
+
+    # 1. Verify gray-shaded CAD crop is NOT rejected as solid_dark_crop, while solid black IS
+    shaded = Image.new("L", (160, 120), 175)
+    sd = ImageDraw.Draw(shaded)
+    sd.rectangle((20, 20, 140, 100), fill=140, outline=0, width=2)
+    qc_shaded, warn_shaded = batch_dataset._evaluate_crop_quality(
+        shaded, {"left": False, "top": False, "right": False, "bottom": False}
+    )
+    assert qc_shaded == "ok"
+    assert warn_shaded == []
+
+    all_black = Image.new("L", (160, 120), 12)
+    qc_black, warn_black = batch_dataset._evaluate_crop_quality(
+        all_black, {"left": False, "top": False, "right": False, "bottom": False}
+    )
+    assert qc_black == "reject"
+    assert warn_black == ["solid_dark_crop"]
+
+    # 2. Shaded plate with TYP/DRILL callouts must NOT trigger _looks_like_text_or_title_table
+    plate_box = {"x": 10.0, "y": 10.0, "width": 140.0, "height": 100.0}
+    plate_text = [
+        {"text": "30 TYP", "bbox_px": {"x0": 20.0, "top": 20.0, "x1": 65.0, "bottom": 34.0}},
+        {"text": "Ø8 DRILL", "bbox_px": {"x0": 70.0, "top": 40.0, "x1": 120.0, "bottom": 54.0}},
+        {"text": "CHAMFER 0.5X45°", "bbox_px": {"x0": 25.0, "top": 70.0, "x1": 130.0, "bottom": 84.0}},
+    ]
+    assert batch_dataset._looks_like_text_or_title_table(plate_box, shaded, plate_text) is False
+
+    # 3. End-to-end drawing verifying:
+    # - view-01: ortho with overhanging outer callout "30 TYP" to the right (must be preserved unclipped!)
+    # - view-02: weak iso heuristic (0.62) overridden by det ortho (0.95) vs iso (0.67) -> included in ORTHO
+    # - view-03: bare "DETAIL" in page OCR recovered by retry OCR into "DETAIL C" -> DETAIL_0001 (not REVIEW)
+    # - foreign "VIEW B-B" caption sitting inside ORTHO union margin -> masked white!
+    input_dir = tmp_path / "inputs"
+    output_dir = tmp_path / "dataset" / "orthographic_v1"
+    input_dir.mkdir(parents=True)
+
+    sheet = Image.new("L", (1000, 600), 255)
+    d = ImageDraw.Draw(sheet)
+    d.rectangle((60, 80, 260, 260), fill=175, outline=0, width=3)  # view-01 shaded ortho
+    d.text((310, 150), "30 TYP", fill=0)  # overhanging callout outside bbox
+    d.text((70, 310), "VIEW B-B", fill=0)  # foreign caption inside union margin
+    d.rectangle((60, 360, 260, 520), fill=180, outline=0, width=3)  # view-02 ortho rescued from iso
+    d.rectangle((620, 80, 860, 280), outline=0, width=3)  # view-03 detail C
+    sheet_path = input_dir / "audit4_case.png"
+    sheet.save(sheet_path)
+
+    def fake_inspect(source_path, *, dpi, output_dir, run_ocr):
+        ocr_text = [
+            {"text": "30", "bbox_px": {"x0": 308, "top": 148, "x1": 328, "bottom": 164}},
+            {"text": "TYP", "bbox_px": {"x0": 332, "top": 148, "x1": 362, "bottom": 164}},
+            {"text": "VIEW", "bbox_px": {"x0": 68, "top": 308, "x1": 106, "bottom": 324}},
+            {"text": "B-B", "bbox_px": {"x0": 110, "top": 308, "x1": 140, "bottom": 324}},
+            # Page-level OCR dropped "C" after "DETAIL"
+            {"text": "DETAIL", "bbox_px": {"x0": 700, "top": 295, "x1": 760, "bottom": 312}},
+        ]
+        regions = [
+            {
+                "view_id": "view-01",
+                "classification": "orthographic",
+                "heuristic_score": 0.90,
+                "bbox_px": {"x": 60, "y": 80, "width": 200, "height": 180},
+            },
+            {
+                "view_id": "view-02",
+                "classification": "isometric_reference",
+                "heuristic_score": 0.62,
+                "bbox_px": {"x": 60, "y": 360, "width": 200, "height": 160},
+            },
+            {
+                "view_id": "view-03",
+                "classification": "isometric_reference",
+                "heuristic_score": 0.66,
+                "bbox_px": {"x": 620, "y": 80, "width": 240, "height": 200},
+            },
+        ]
+        detector_preds = [
+            {"class": "orthographic", "score": 0.95, "box_xyxy": [60, 360, 260, 520]},
+            {"class": "isometric", "score": 0.67, "box_xyxy": [60, 360, 260, 520]},
+            {"class": "orthographic", "score": 0.58, "box_xyxy": [620, 80, 860, 280]},
+        ]
+        return {
+            "status": "ok",
+            "source_file": Path(source_path).name,
+            "input_type": "raster_image",
+            "pages": [{
+                "page_number": 1,
+                "width_px": 1000,
+                "height_px": 600,
+                "native_text": [],
+                "ocr_text": ocr_text,
+                "raster_analysis": {
+                    "status": "ok",
+                    "analysis_scale": 1.0,
+                    "crop_offset_px": {"left": 0, "top": 0},
+                    "source_size_px": {"width": 1000, "height": 600},
+                    "ocr_text": ocr_text,
+                    "view_regions": regions,
+                    "view_detector_predictions": detector_preds,
+                },
+            }],
+        }
+
+    def fake_retry_ocr(source_img, region_box, *, target_region=None, all_regions=None):
+        if float(region_box["x"]) >= 600:
+            return {
+                "category": "detailed",
+                "raw_text": "DETAIL C",
+                "identifier": "C",
+                "bbox_px": {"x0": 700.0, "top": 295.0, "x1": 780.0, "bottom": 312.0},
+                "source": "offline_tesseract_crop_retry",
+                "distance_px": 15.0,
+                "association_status": "confirmed",
+            }, None
+        return None, None
+
+    monkeypatch.setattr(batch_dataset, "inspect_drawing_source", fake_inspect)
+    monkeypatch.setattr(batch_dataset, "VIEW_DETECTOR_CHECKPOINT", tmp_path / "missing.pt")
+    monkeypatch.setattr(batch_dataset, "_retry_local_crop_label_ocr", fake_retry_ocr)
+
+    report = batch_dataset.generate_orthographic_dataset(
+        input_dir, output_dir, target_count=5, recursive=True, include_pdf=False
+    )
+
+    assert report["accepted_unique_images"] == 1
+    assert report["detailed_views_detected"] == 1
+    assert report["isometric_views_detected"] == 0
+    assert report["review_images"] == 0
+    assert report["rejected_views"] == 0
+
+    meta = json.loads((output_dir / "metadata" / "ORTHO_0001.json").read_text(encoding="utf-8"))
+    assert meta["included_view_ids"] == ["view-01", "view-02"]
+    cc = meta["crop_coordinates"]
+    # Overhanging "30 TYP" (ending at x=362) must be fully inside the composite crop
+    assert cc["x"] + cc["width"] >= 362
+
+    # Foreign "VIEW B-B" inside margin must be masked white
+    with Image.open(output_dir / "images" / "ORTHO_0001.png") as comp:
+        region_patch = comp.crop((68 - cc["x"], 308 - cc["y"], 140 - cc["x"], 324 - cc["y"]))
+        assert min(region_patch.getdata()) == 255
+
+
+

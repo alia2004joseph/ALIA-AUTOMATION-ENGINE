@@ -40,6 +40,10 @@ _UNREADABLE_LABEL_RE = re.compile(
     r"\b(?:SECTION|SECT\.?|DETAIL)\b(?:\s*[:?\-–_]+)?\s*$",
     re.IGNORECASE,
 )
+_AUX_VIEW_LABEL_RE = re.compile(
+    r"\bVIEW\s+[A-Z]{1,2}(?:\s*[-–]\s*[A-Z]{1,2})?\b",
+    re.IGNORECASE,
+)
 _CUTTING_PLANE_TOKEN_RE = re.compile(r"^[A-Z](?:\s*[-–]\s*[A-Z])?$")
 _GENERAL_ISOMETRIC_NOTE_RE = re.compile(
     r"\b(?:ALL\s+(?:FILLETS|ROUNDS|RADII|CHAMFERS)|FILLETS?\s+(?:AND|&)\s+ROUNDS|"
@@ -56,6 +60,11 @@ _DIMENSION_SYMBOL_OR_VALUE_RE = re.compile(
     r"|(?<![A-Z0-9./-])\d+(?:[.,]\d+)?(?:/\d+)?(?![A-Z0-9])",
     re.IGNORECASE,
 )
+_CAD_CALLOUT_SPEC_WORDS = frozenset({
+    "MM", "IN", "DEG", "TYP", "THRU", "DEEP", "MIN", "MAX", "REF",
+    "DRILL", "CBORE", "CSK", "CHAMFER", "DIA", "PLACES", "SPACES",
+    "PITCH", "THREAD", "TAP", "FOR", "ALL", "BOTH", "SIDES", "EQ",
+})
 _ALPHA_PROSE_TOKEN_RE = re.compile(r"[A-Z]{3,}", re.IGNORECASE)
 _ALIA_ANALYSIS_DIR_RE = re.compile(r"-drawing-analysis$", re.IGNORECASE)
 _ALIA_ARTIFACT_NAME_RE = re.compile(
@@ -587,17 +596,23 @@ def _associate_labels_with_views(
                 effective_dist = dist * 0.90
             else:
                 effective_dist = dist * 1.10
-            scored.append((effective_dist, dist, view))
+            scored.append((effective_dist, dist, horiz_aligned and (directly_below_view or directly_above_view), view))
 
         scored.sort(key=lambda item: item[0])
         if not scored:
             unassigned_labels.append({**label, "association_status": "unassigned"})
             continue
 
-        best_eff, best_raw, best_view = scored[0]
+        best_eff, best_raw, best_aligned, best_view = scored[0]
         if len(scored) > 1:
-            second_eff, _second_raw, second_view = scored[1]
-            if second_eff <= best_eff * 1.10 and abs(second_eff - best_eff) <= 15.0:
+            second_eff, _second_raw, second_aligned, second_view = scored[1]
+            # When one view owns the vertical caption column and the other sits off to the side,
+            # require a much tighter near-tie before dragging both views into REVIEW.
+            if best_aligned and not second_aligned:
+                is_tie = second_eff <= best_eff * 1.04 and abs(second_eff - best_eff) <= 6.0
+            else:
+                is_tie = second_eff <= best_eff * 1.10 and abs(second_eff - best_eff) <= 15.0
+            if is_tie:
                 for candidate in (best_view, second_view):
                     vid = candidate["view_id"]
                     ambiguous_map.setdefault(vid, []).append({
@@ -855,7 +870,9 @@ def _is_pure_dimension_text(text: str) -> bool:
         return False
     if _DIMENSION_SYMBOL_OR_VALUE_RE.search(cleaned):
         stripped = _DIMENSION_SYMBOL_OR_VALUE_RE.sub("", cleaned)
-        stripped = re.sub(r"[\s+\-*/×x°().,±Ø⌀%MMINCHDRX]+", "", stripped, flags=re.IGNORECASE)
+        for tok in _CAD_CALLOUT_SPEC_WORDS:
+            stripped = re.sub(rf"\b{tok}\b", "", stripped, flags=re.IGNORECASE)
+        stripped = re.sub(r"[\s+\-*/×x°().,±Ø⌀%]+", "", stripped, flags=re.IGNORECASE)
         if not stripped:
             return True
     return False
@@ -863,18 +880,58 @@ def _is_pure_dimension_text(text: str) -> bool:
 
 def _is_engineering_dimension_callout(text: str) -> bool:
     cleaned = str(text or "").strip()
-    if not cleaned or len(cleaned) > 36:
+    if not cleaned or len(cleaned) > 48:
         return False
     if _GENERAL_ISOMETRIC_NOTE_RE.search(cleaned):
         return False
     if not _DIMENSION_SYMBOL_OR_VALUE_RE.search(cleaned):
         return False
-    # Exclude multi-word prose / title-block field values (allow short unit/typ tokens like MM, THRU, TYP, DEEP)
+    # Exclude multi-word prose / title-block field values (allow short CAD callout tokens)
     alpha_words = [
         w.upper() for w in _ALPHA_PROSE_TOKEN_RE.findall(cleaned)
-        if w.upper() not in {"MM", "IN", "DEG", "TYP", "THRU", "DEEP", "MIN", "MAX", "REF"}
+        if w.upper() not in _CAD_CALLOUT_SPEC_WORDS
     ]
     return len(alpha_words) == 0
+
+
+def _collect_attached_callout_boxes(
+    target_region: dict[str, Any],
+    all_regions: list[dict[str, Any]],
+    page_text_boxes: list[dict[str, Any]],
+    *,
+    max_scale: float = 0.22,
+    min_outer_dist: float = 36.0,
+    max_outer_cap: float = 140.0,
+    exclude_boxes: list[dict[str, float]] | None = None,
+) -> list[dict[str, Any]]:
+    """Return engineering dimension/callout text boxes attached to target_region."""
+    vbox = target_region["bbox_px"]
+    vx0, vy0, vx1, vy1 = _box_edges(vbox)
+    vw = max(1.0, vx1 - vx0)
+    vh = max(1.0, vy1 - vy0)
+    max_outer_dist = max(min_outer_dist, min(max_outer_cap, max(vw, vh) * max_scale))
+
+    attached: list[dict[str, Any]] = []
+    for tb in page_text_boxes:
+        if not _is_engineering_dimension_callout(tb.get("text", "")):
+            continue
+        tbox = tb["bbox_px"]
+        if exclude_boxes and any(_intersection_area(ex, tbox) > 0 for ex in exclude_boxes):
+            continue
+        t_area = max(1.0, (tbox["x1"] - tbox["x0"]) * (tbox["bottom"] - tbox["top"]))
+        inside_frac = _intersection_area(vbox, tbox) / t_area
+        if inside_frac >= 0.40:
+            attached.append(tb)
+            continue
+        dist = _edge_distance_between_boxes(vbox, tbox)
+        if dist <= max_outer_dist:
+            nearest = min(
+                all_regions,
+                key=lambda r: _edge_distance_between_boxes(r["bbox_px"], tbox),
+            )
+            if nearest is target_region:
+                attached.append(tb)
+    return attached
 
 
 def _count_view_dimensions(
@@ -883,46 +940,37 @@ def _count_view_dimensions(
     page_text_boxes: list[dict[str, Any]],
 ) -> int:
     """Count distinct engineering dimension callouts belonging to this view region."""
-    vbox = region["bbox_px"]
-    vx0, vy0, vx1, vy1 = _box_edges(vbox)
-    vw = max(1.0, vx1 - vx0)
-    vh = max(1.0, vy1 - vy0)
-    max_outer_dist = max(36.0, min(140.0, max(vw, vh) * 0.22))
-
-    count = 0
-    for tb in page_text_boxes:
-        if not _is_engineering_dimension_callout(tb.get("text", "")):
-            continue
-        tbox = tb["bbox_px"]
-        t_area = max(1.0, (tbox["x1"] - tbox["x0"]) * (tbox["bottom"] - tbox["top"]))
-        inside_frac = _intersection_area(vbox, tbox) / t_area
-        if inside_frac >= 0.40:
-            count += 1
-            continue
-        dist = _edge_distance_between_boxes(vbox, tbox)
-        if dist <= max_outer_dist:
-            nearest = min(
-                all_regions,
-                key=lambda r: _edge_distance_between_boxes(r["bbox_px"], tbox),
-            )
-            if nearest is region:
-                count += 1
-    return count
+    return len(_collect_attached_callout_boxes(region, all_regions, page_text_boxes))
 
 
-def _count_separated_bands(flags: Any, min_gap: int = 6) -> int:
+def _count_separated_bands(
+    flags: Any,
+    min_gap: int = 6,
+    *,
+    max_band_width: int | None = None,
+) -> int:
     count = 0
     in_band = False
+    band_len = 0
     gap = min_gap
     for val in flags:
         if val:
-            if not in_band and gap >= min_gap:
-                count += 1
-            in_band = True
-            gap = 0
+            if not in_band:
+                in_band = True
+                band_len = 1
+            else:
+                band_len += 1
         else:
-            in_band = False
-            gap += 1
+            if in_band:
+                if (max_band_width is None or band_len <= max_band_width) and gap >= min_gap:
+                    count += 1
+                in_band = False
+                band_len = 0
+                gap = 1
+            else:
+                gap += 1
+    if in_band and (max_band_width is None or band_len <= max_band_width) and gap >= min_gap:
+        count += 1
     return count
 
 
@@ -931,7 +979,7 @@ def _looks_like_text_or_title_table(
     crop_image: Any,
     page_text_boxes: list[dict[str, Any]],
 ) -> bool:
-    """Detect CAD header boxes and parameter tables without false-rejecting dimensioned views."""
+    """Detect CAD header boxes and parameter tables without false-rejecting shaded/dimensioned views."""
     import numpy as np
 
     rx0, ry0, rx1, ry1 = _box_edges(region_box)
@@ -961,12 +1009,21 @@ def _looks_like_text_or_title_table(
     if len(inside_lines) >= 6 and len(non_dim_lines) >= 4 and (text_area / r_area) >= 0.22:
         return True
 
+    # Only inspect thin dark ruled strokes (gray < 115, band <= 10px), never solid shaded part faces
     gray = np.asarray(crop_image.convert("L"))
-    ink_mask = gray < 215
-    h, w = ink_mask.shape
-    horiz_lines = _count_separated_bands(ink_mask.sum(axis=1) >= w * 0.80)
-    vert_lines = _count_separated_bands(ink_mask.sum(axis=0) >= h * 0.75)
-    if horiz_lines >= 3 and vert_lines >= 3 and len(inside_lines) >= 2:
+    dark_rule_mask = gray < 115
+    h, w = dark_rule_mask.shape
+    horiz_lines = _count_separated_bands(
+        dark_rule_mask.sum(axis=1) >= w * 0.78,
+        min_gap=6,
+        max_band_width=10,
+    )
+    vert_lines = _count_separated_bands(
+        dark_rule_mask.sum(axis=0) >= h * 0.75,
+        min_gap=6,
+        max_band_width=10,
+    )
+    if horiz_lines >= 3 and vert_lines >= 3 and len(non_dim_lines) >= 2:
         return True
     return False
 
@@ -974,6 +1031,9 @@ def _looks_like_text_or_title_table(
 def _retry_local_crop_label_ocr(
     source_img: Any,
     region_box: dict[str, Any],
+    *,
+    target_region: dict[str, Any] | None = None,
+    all_regions: list[dict[str, Any]] | None = None,
 ) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     """Run high-resolution local OCR around an unlabeled orthographic region to catch missed SECTION/DETAIL captions."""
     try:
@@ -993,7 +1053,7 @@ def _retry_local_crop_label_ocr(
     x0 = max(0, round(left - max(24.0, w * 0.12)))
     y0 = max(0, round(top - max(24.0, h * 0.15)))
     x1 = min(src_w, round(right + max(24.0, w * 0.12)))
-    y1 = min(src_h, round(bottom + max(48.0, h * 0.28)))
+    y1 = min(src_h, round(bottom + max(48.0, h * 0.25)))
     if x1 <= x0 or y1 <= y0:
         return None, None
 
@@ -1029,6 +1089,14 @@ def _retry_local_crop_label_ocr(
             },
         })
 
+    def _belongs_to_target(lbox: dict[str, float]) -> bool:
+        if target_region is None or not all_regions or len(all_regions) <= 1:
+            return True
+        if _intersection_area(region_box, lbox) > 0:
+            return True
+        nearest = min(all_regions, key=lambda r: _edge_distance_between_boxes(r["bbox_px"], lbox))
+        return nearest is target_region
+
     for seg in _group_words_into_local_segments(mapped_words, source="offline_tesseract_crop_retry"):
         text = str(seg.get("text", "")).strip()
         if not text:
@@ -1036,8 +1104,10 @@ def _retry_local_crop_label_ocr(
         for category, pattern in (("section", _SECTION_LABEL_RE), ("detailed", _DETAIL_LABEL_RE)):
             match = pattern.search(text)
             if match and _is_valid_view_identifier(match.group(1)):
-                ident = re.sub(r"\s+", "", match.group(1).upper()).replace("–", "-")
                 bbox = _segment_span_bbox_px(seg, match.start(), match.end())
+                if not _belongs_to_target(bbox):
+                    continue
+                ident = re.sub(r"\s+", "", match.group(1).upper()).replace("–", "-")
                 dist = round(_edge_distance_between_boxes(bbox, region_box), 2)
                 return {
                     "category": category,
@@ -1050,6 +1120,8 @@ def _retry_local_crop_label_ocr(
                 }, None
         if _UNREADABLE_LABEL_RE.search(text):
             bbox = seg["bbox_px"]
+            if not _belongs_to_target(bbox):
+                continue
             return None, {
                 "category": "uncertain",
                 "raw_text": text,
@@ -1124,7 +1196,8 @@ def _evaluate_crop_quality(
     ink_ratio = dark_pixels / max(total_pixels, 1)
     if dark_pixels < 25 or ink_ratio < 0.002:
         return "reject", ["empty_or_blank_crop"]
-    if ink_ratio > 0.96:
+    very_dark_ratio = float(np.count_nonzero(gray < 65)) / max(total_pixels, 1)
+    if very_dark_ratio > 0.96 and float(np.std(gray)) < 18.0:
         return "reject", ["solid_dark_crop"]
 
     # Boundary clipping check only on zero-margin tight edges where outer 1px touches dense ink
@@ -1508,13 +1581,23 @@ def generate_orthographic_dataset(
                             dim_count = _count_view_dimensions(region, view_regions, page_text_boxes)
                             has_detailed_dimensions = (
                                 dim_count >= 2
-                                or (dim_count >= 1 and (heuristic_cls == "orthographic" or max_det_ortho >= 0.70))
+                                or (
+                                    dim_count >= 1
+                                    and (
+                                        heuristic_cls == "orthographic"
+                                        or max_det_ortho >= 0.55
+                                        or max_det_iso < 0.75
+                                    )
+                                )
                             )
                             weak_iso_overridden_by_det = (
                                 heuristic_cls == "isometric_reference"
-                                and float(heuristic_score or 0.0) < 0.75
-                                and max_det_ortho >= 0.85
-                                and max_det_iso < 0.55
+                                and (
+                                    (float(heuristic_score or 0.0) < 0.75 and max_det_ortho >= 0.85 and max_det_iso < 0.55)
+                                    or (max_det_ortho >= 0.80 and max_det_ortho >= max_det_iso + 0.15 and float(heuristic_score or 0.0) < 0.78)
+                                    or (max_det_ortho >= 0.75 and max_det_ortho > max_det_iso and float(heuristic_score or 0.0) < 0.72)
+                                    or (max_det_ortho >= 0.55 and max_det_iso == 0.0 and float(heuristic_score or 0.0) < 0.72)
+                                )
                             )
 
                             expanded_vbox = {
@@ -1534,21 +1617,30 @@ def generate_orthographic_dataset(
                             requires_review = False
                             reject_table = False
 
+                            only_unreadable_label = bool(ambiguous_labels) and all(
+                                al.get("association_status") == "unreadable_label"
+                                for al in ambiguous_labels
+                            )
                             if (
-                                not ambiguous_labels
-                                and associated_label is None
+                                associated_label is None
+                                and (not ambiguous_labels or only_unreadable_label)
                                 and (
                                     heuristic_cls == "orthographic"
-                                    or max_det_non_iso >= 0.70
+                                    or max_det_non_iso >= 0.50
                                     or has_detailed_dimensions
+                                    or only_unreadable_label
                                 )
                             ):
                                 crop_lbl, crop_unreadable = _retry_local_crop_label_ocr(
-                                    source_img, region["bbox_px"]
+                                    source_img,
+                                    region["bbox_px"],
+                                    target_region=region,
+                                    all_regions=view_regions,
                                 )
                                 if crop_lbl is not None:
                                     associated_label = crop_lbl
-                                elif crop_unreadable is not None:
+                                    ambiguous_labels = []
+                                elif crop_unreadable is not None and not ambiguous_labels:
                                     ambiguous_labels = [crop_unreadable]
 
                             if ambiguous_labels:
@@ -1956,6 +2048,29 @@ def generate_orthographic_dataset(
                             raw_uy0 = min(_box_edges(it["region"]["bbox_px"])[1] for it in clean_ortho_items)
                             raw_ux1 = max(_box_edges(it["region"]["bbox_px"])[2] for it in clean_ortho_items)
                             raw_uy1 = max(_box_edges(it["region"]["bbox_px"])[3] for it in clean_ortho_items)
+
+                            foreign_exclude_boxes = [
+                                m["region"]["bbox_px"] for m in masked_candidates
+                            ] + [
+                                lbl["bbox_px"] for lbl in (confirmed_labels + unreadable_labels)
+                            ]
+                            for it in clean_ortho_items:
+                                attached_callouts = _collect_attached_callout_boxes(
+                                    it["region"],
+                                    view_regions,
+                                    page_text_boxes,
+                                    max_scale=0.30,
+                                    min_outer_dist=48.0,
+                                    max_outer_cap=160.0,
+                                    exclude_boxes=foreign_exclude_boxes,
+                                )
+                                for cb in attached_callouts:
+                                    cx0, cy0, cx1, cy1 = _box_edges(cb["bbox_px"])
+                                    raw_ux0 = min(raw_ux0, max(0.0, cx0 - 8.0))
+                                    raw_uy0 = min(raw_uy0, max(0.0, cy0 - 8.0))
+                                    raw_ux1 = max(raw_ux1, min(float(source_w), cx1 + 8.0))
+                                    raw_uy1 = max(raw_uy1, min(float(source_h), cy1 + 8.0))
+
                             union_region = {
                                 "view_id": "union_ortho",
                                 "bbox_px": {
@@ -2032,6 +2147,24 @@ def generate_orthographic_dataset(
                                             "top": ly0 - pad_l,
                                             "x1": lx1 + pad_l,
                                             "bottom": ly1 + pad_l,
+                                        })
+                                for tb in page_text_boxes:
+                                    if not _AUX_VIEW_LABEL_RE.search(tb.get("text", "")):
+                                        continue
+                                    ab = tb["bbox_px"]
+                                    if any(_intersection_area(it["region"]["bbox_px"], ab) > 0 for it in clean_ortho_items):
+                                        continue
+                                    ax0, ay0, ax1, ay1 = _box_edges(ab)
+                                    pad_a = 6.0
+                                    if (
+                                        max(float(ux0), ax0 - pad_a) < min(float(ux1), ax1 + pad_a)
+                                        and max(float(uy0), ay0 - pad_a) < min(float(uy1), ay1 + pad_a)
+                                    ):
+                                        mask_boxes_to_erase.append({
+                                            "x0": ax0 - pad_a,
+                                            "top": ay0 - pad_a,
+                                            "x1": ax1 + pad_a,
+                                            "bottom": ay1 + pad_a,
                                         })
 
                                 if mask_boxes_to_erase:
