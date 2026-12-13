@@ -1217,52 +1217,55 @@ def test_audit6_fixes_section_cutting_plane_swap_oversized_watermark_and_foreign
 
     # 3. End-to-end composite ORTHO cleanup:
     # - view-01 hatched section sits above view-02 ortho with cutting tokens A..A
-    # - orphaned section callout "8X R2" attached to view-01 inside crop margin is erased
-    # - "DETAIL B" + "SCALE 2 : 1" directly below it are both erased
-    # - clipped "IEW C-C" caption stub inside ortho margin is erased
-    # - boundary-sliced "SHELL 3" stub crossing ux1 is erased
+    # - orphaned section callout "8X R2" attached to view-01 inside composite crop is erased
+    # - view-05 ("DETAIL B") + "SCALE 2 : 1" sitting near top of ortho view-04 are erased
+    # - clipped "IEW C-C" caption stub inside ortho view-02 margin is erased
+    # - boundary-sliced "SHELL 3" stub crossing ux1 before isometric neighbor view-03 is erased
     input_dir = tmp_path / "inputs"
     output_dir = tmp_path / "dataset" / "orthographic_v1"
     input_dir.mkdir(parents=True)
 
     sheet = Image.new("L", (1000, 820), 255)
     d = ImageDraw.Draw(sheet)
-    # view-01 hatched section (top)
-    d.rectangle((260, 40, 520, 250), outline=0, width=3)
-    d.text((340, 278), "SECTION A-A", fill=0)
-    d.text((200, 220), "8X R2", fill=0)  # outer callout attached to view-01
-    # view-02 ortho (bottom)
-    d.rectangle((240, 300, 540, 620), outline=0, width=3)
+    # view-01 hatched section (top-left)
+    d.rectangle((240, 60, 460, 240), outline=0, width=3)
+    d.text((300, 268), "SECTION A-A", fill=0)
+    d.text((475, 220), "8X R2", fill=0)  # outer callout attached to view-01
+    # view-02 ortho front (bottom-left) + view-04 ortho side (middle-right)
+    d.rectangle((240, 300, 500, 600), outline=0, width=3)
+    d.rectangle((560, 102, 760, 560), outline=0, width=3)
     d.text((290, 450), "A", fill=0)
-    d.text((480, 450), "100", fill=0)
-    # Clipped foreign caption stub & SCALE caption inside crop area
-    d.text((250, 260), "DETAIL B", fill=0)
-    d.text((250, 274), "SCALE 2 : 1", fill=0)
-    d.text((246, 560), "IEW C-C", fill=0)
-    # Neighbor detail view to the right clamping ux1 around x=619, slicing "SHELL 3"
-    d.rectangle((620, 320, 880, 580), outline=0, width=3)
-    d.text((595, 420), "SHELL 3", fill=0)
+    d.text((430, 450), "100", fill=0)
+    # view-05 detail B above view-04, with DETAIL B + SCALE 2 : 1 entering composite top
+    d.rectangle((560, 10, 740, 85), outline=0, width=3)
+    d.text((610, 95), "DETAIL B", fill=0)
+    d.text((610, 114), "SCALE 2 : 1", fill=0)
+    # Clipped foreign caption stub inside view-02
+    d.text((248, 560), "IEW C-C", fill=0)
+    # Neighbor isometric view-03 to the right clamping ux1 at 819, slicing "SHELL 3"
+    d.rectangle((820, 320, 970, 520), outline=0, width=3)
+    d.text((796, 420), "SHELL 3", fill=0)
     sheet_path = input_dir / "audit6_case.png"
     sheet.save(sheet_path)
 
     def fake_inspect(source_path, *, dpi, output_dir, run_ocr):
         ocr_text = [
-            {"text": "SECTION", "bbox_px": {"x0": 340, "top": 278, "x1": 398, "bottom": 291}},
-            {"text": "A-A", "bbox_px": {"x0": 402, "top": 278, "x1": 430, "bottom": 291}},
-            {"text": "8X", "bbox_px": {"x0": 200, "top": 220, "x1": 218, "bottom": 234}},
-            {"text": "R2", "bbox_px": {"x0": 222, "top": 220, "x1": 240, "bottom": 234}},
+            {"text": "SECTION", "bbox_px": {"x0": 300, "top": 268, "x1": 358, "bottom": 281}},
+            {"text": "A-A", "bbox_px": {"x0": 362, "top": 268, "x1": 390, "bottom": 281}},
+            {"text": "8X", "bbox_px": {"x0": 475, "top": 220, "x1": 493, "bottom": 234}},
+            {"text": "R2", "bbox_px": {"x0": 497, "top": 220, "x1": 515, "bottom": 234}},
             {"text": "A", "bbox_px": {"x0": 290, "top": 450, "x1": 302, "bottom": 464}},
-            {"text": "100", "bbox_px": {"x0": 480, "top": 450, "x1": 506, "bottom": 464}},
-            {"text": "DETAIL", "bbox_px": {"x0": 250, "top": 255, "x1": 296, "bottom": 268}},
-            {"text": "B", "bbox_px": {"x0": 300, "top": 255, "x1": 312, "bottom": 268}},
-            {"text": "SCALE", "bbox_px": {"x0": 250, "top": 274, "x1": 290, "bottom": 286}},
-            {"text": "2", "bbox_px": {"x0": 294, "top": 274, "x1": 302, "bottom": 286}},
-            {"text": ":", "bbox_px": {"x0": 305, "top": 274, "x1": 310, "bottom": 286}},
-            {"text": "1", "bbox_px": {"x0": 313, "top": 274, "x1": 321, "bottom": 286}},
-            {"text": "IEW", "bbox_px": {"x0": 246, "top": 560, "x1": 272, "bottom": 574}},
-            {"text": "C-C", "bbox_px": {"x0": 276, "top": 560, "x1": 300, "bottom": 574}},
-            {"text": "SHELL", "bbox_px": {"x0": 595, "top": 420, "x1": 635, "bottom": 434}},
-            {"text": "3", "bbox_px": {"x0": 638, "top": 420, "x1": 648, "bottom": 434}},
+            {"text": "100", "bbox_px": {"x0": 430, "top": 450, "x1": 456, "bottom": 464}},
+            {"text": "DETAIL", "bbox_px": {"x0": 610, "top": 95, "x1": 656, "bottom": 108}},
+            {"text": "B", "bbox_px": {"x0": 660, "top": 95, "x1": 672, "bottom": 108}},
+            {"text": "SCALE", "bbox_px": {"x0": 610, "top": 114, "x1": 650, "bottom": 126}},
+            {"text": "2", "bbox_px": {"x0": 654, "top": 114, "x1": 662, "bottom": 126}},
+            {"text": ":", "bbox_px": {"x0": 665, "top": 114, "x1": 670, "bottom": 126}},
+            {"text": "1", "bbox_px": {"x0": 673, "top": 114, "x1": 681, "bottom": 126}},
+            {"text": "IEW", "bbox_px": {"x0": 248, "top": 560, "x1": 274, "bottom": 574}},
+            {"text": "C-C", "bbox_px": {"x0": 278, "top": 560, "x1": 302, "bottom": 574}},
+            {"text": "SHELL", "bbox_px": {"x0": 796, "top": 420, "x1": 836, "bottom": 434}},
+            {"text": "3", "bbox_px": {"x0": 839, "top": 420, "x1": 849, "bottom": 434}},
         ]
         regions = [
             {
@@ -1270,22 +1273,39 @@ def test_audit6_fixes_section_cutting_plane_swap_oversized_watermark_and_foreign
                 "classification": "orthographic",
                 "heuristic_score": 0.72,
                 "evidence": ["isometric-angle-clusters"],
-                "bbox_px": {"x": 260, "y": 40, "width": 260, "height": 210},
+                "bbox_px": {"x": 240, "y": 60, "width": 220, "height": 180},
             },
             {
                 "view_id": "view-02",
                 "classification": "orthographic",
                 "heuristic_score": 0.96,
                 "evidence": ["axis-aligned-line-dominance"],
-                "bbox_px": {"x": 240, "y": 300, "width": 300, "height": 320},
+                "bbox_px": {"x": 240, "y": 300, "width": 260, "height": 300},
             },
             {
                 "view_id": "view-03",
                 "classification": "isometric_reference",
                 "heuristic_score": 0.78,
                 "evidence": ["isometric-angle-clusters"],
-                "bbox_px": {"x": 620, "y": 320, "width": 260, "height": 260},
+                "bbox_px": {"x": 820, "y": 320, "width": 150, "height": 200},
             },
+            {
+                "view_id": "view-04",
+                "classification": "orthographic",
+                "heuristic_score": 0.94,
+                "evidence": ["axis-aligned-line-dominance"],
+                "bbox_px": {"x": 560, "y": 102, "width": 200, "height": 458},
+            },
+            {
+                "view_id": "view-05",
+                "classification": "orthographic",
+                "heuristic_score": 0.82,
+                "evidence": ["axis-aligned-line-dominance"],
+                "bbox_px": {"x": 560, "y": 10, "width": 180, "height": 75},
+            },
+        ]
+        detector_preds = [
+            {"class": "isometric", "score": 0.88, "box_xyxy": [820, 320, 970, 520]},
         ]
         return {
             "status": "ok",
@@ -1304,7 +1324,7 @@ def test_audit6_fixes_section_cutting_plane_swap_oversized_watermark_and_foreign
                     "source_size_px": {"width": 1000, "height": 820},
                     "ocr_text": ocr_text,
                     "view_regions": regions,
-                    "view_detector_predictions": [],
+                    "view_detector_predictions": detector_preds,
                 },
             }],
         }
@@ -1319,17 +1339,19 @@ def test_audit6_fixes_section_cutting_plane_swap_oversized_watermark_and_foreign
     assert report["accepted_unique_images"] == 1
     assert report["section_views_detected"] == 1
     assert report["isometric_views_detected"] == 1
+    assert report["detailed_views_detected"] == 1
     assert report["review_images"] == 0
     assert report["rejected_views"] == 0
 
     meta = json.loads((output_dir / "metadata" / "ORTHO_0001.json").read_text(encoding="utf-8"))
-    assert meta["included_view_ids"] == ["view-02"]
+    assert meta["included_view_ids"] == ["view-02", "view-04"]
     assert meta["label_association_status"] == "cutting_plane_indicator_only"
     cc = meta["crop_coordinates"]
 
     with Image.open(output_dir / "images" / "ORTHO_0001.png") as comp:
-        # Orthographic view outline & cutting token must remain inked
+        # Orthographic view outlines & cutting token must remain inked
         assert comp.getpixel((240 - cc["x"], 300 - cc["y"])) == 0
+        assert comp.getpixel((560 - cc["x"], 102 - cc["y"])) == 0
 
         def _patch_min(x0: int, y0: int, x1: int, y1: int) -> int:
             px0 = max(0, x0 - cc["x"])
@@ -1342,10 +1364,10 @@ def test_audit6_fixes_section_cutting_plane_swap_oversized_watermark_and_foreign
             data = patch.get_flattened_data() if hasattr(patch, "get_flattened_data") else patch.getdata()
             return min(data)
 
-        assert _patch_min(200, 220, 240, 234) == 255  # orphaned section callout "8X R2"
-        assert _patch_min(250, 274, 321, 286) == 255  # "SCALE 2 : 1" under erased DETAIL B
-        assert _patch_min(246, 560, 300, 574) == 255  # clipped "IEW C-C" stub
-        assert _patch_min(595, 420, 619, 434) == 255  # boundary-sliced "SHELL 3" stub
+        assert _patch_min(475, 220, 515, 234) == 255  # orphaned section callout "8X R2"
+        assert _patch_min(610, 114, 681, 126) == 255  # "SCALE 2 : 1" under erased DETAIL B
+        assert _patch_min(248, 560, 302, 574) == 255  # clipped "IEW C-C" stub
+        assert _patch_min(796, 420, 819, 434) == 255  # boundary-sliced "SHELL 3" stub
 
 
 
