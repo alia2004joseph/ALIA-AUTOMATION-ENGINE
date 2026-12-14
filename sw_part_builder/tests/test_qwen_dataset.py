@@ -498,13 +498,30 @@ def test_infer_roles_tokens_and_auto_annotate_dataset(tmp_path: Path, monkeypatc
         "get_offline_ocr_status",
         lambda: {"status": "available", "engine": "Tesseract"},
     )
-    monkeypatch.setattr(
-        qwen_annotation_service,
-        "recognize_image_text",
-        lambda _img: (
-            [{"text": "Ø18", "bbox_px": {"x0": 80, "top": 210, "x1": 120, "bottom": 225}}],
-            {"status": "available"},
-        ),
+
+    def _fake_ocr(ocr_img):
+        # Account for automatic 2x upscaling when crop min-side < 600
+        scale = ocr_img.size[0] / 800.0
+        return (
+            [{
+                "text": "Ø18",
+                "bbox_px": {
+                    "x0": 80 * scale,
+                    "top": 210 * scale,
+                    "x1": 120 * scale,
+                    "bottom": 225 * scale,
+                },
+            }],
+            {"status": "completed"},
+        )
+
+    monkeypatch.setattr(qwen_annotation_service, "recognize_image_text", _fake_ocr)
+
+    # Simulate stale v1 cache with empty tokens to verify automatic v2 re-annotation
+    qwen_annotation_service.save_cached_token_info(
+        "ORTHO_0001",
+        dataset_root,
+        {"image_id": "ORTHO_0001", "auto_annotated": True, "tokens": []},
     )
 
     res = qwen_annotation_service.auto_annotate_dataset(
@@ -518,8 +535,23 @@ def test_infer_roles_tokens_and_auto_annotate_dataset(tmp_path: Path, monkeypatc
 
     cached = qwen_annotation_service.load_cached_token_info("ORTHO_0001", dataset_root)
     assert cached["auto_annotated"] is True
+    assert cached["auto_annotate_version"] == 2
     assert cached["tokens"][0]["text"] == "Ø18"
     assert len(cached["tokens"][0]["bbox_2d"]) == 4
+
+    # Fallback from non-dimension pdf_native words (e.g. PDF watermark) to offline_ocr
+    monkeypatch.setattr(
+        qwen_annotation_service,
+        "load_source_page_reference",
+        lambda *a, **kw: {"native_words_in_crop": [{"text": "SOLIDWORKS", "bbox_px": {"x0": 5, "top": 5, "x1": 90, "bottom": 20}}]},
+    )
+    words, _sz, gray_im, word_src = qwen_annotation_service._collect_words_for_record(
+        rec1, dataset_root, source_root=src_dir
+    )
+    if gray_im is not None:
+        gray_im.close()
+    assert word_src == "offline_ocr"
+    assert any(w["text"] == "Ø18" for w in words)
 
     # Source page reference returns raster image + exact crop highlight rectangle
     src_ref = qwen_annotation_service.load_source_page_reference(
@@ -527,5 +559,6 @@ def test_infer_roles_tokens_and_auto_annotate_dataset(tmp_path: Path, monkeypatc
     )
     assert src_ref["status"] == "ok"
     assert src_ref["crop_bbox_on_page"] == [100, 80, 900, 580]
+
 
 
