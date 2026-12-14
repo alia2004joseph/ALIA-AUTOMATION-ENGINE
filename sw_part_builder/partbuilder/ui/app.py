@@ -44,6 +44,8 @@ class App(ctk.CTk):
         self._preview_lock = threading.Lock()
         self._batch_dataset_running = False
         self._last_batch_input_dir = ""
+        self._last_qwen_dataset_dir = ""
+        self._qwen_annotator_window = None
 
         self._build_layout()
         self.refresh_all()
@@ -84,6 +86,14 @@ class App(ctk.CTk):
             command=self.on_batch_dataset_click,
         )
         self.btn_batch_dataset.pack(side="right", padx=4, pady=8)
+        self.btn_qwen_annotate = ctk.CTkButton(
+            bar,
+            text="Annotate for Qwen...",
+            width=145,
+            fg_color="#3A3A3A",
+            command=self.on_qwen_annotate_click,
+        )
+        self.btn_qwen_annotate.pack(side="right", padx=4, pady=8)
         ctk.CTkButton(
             bar,
             text="Restart GUI",
@@ -612,6 +622,7 @@ class App(ctk.CTk):
 
         duration_note = f" in {elapsed_seconds:.1f}s" if elapsed_seconds is not None else ""
         output_dir = Path(report["output_directory"])
+        self._last_qwen_dataset_dir = str(output_dir)
         self.safe_log_to_sw_panel(
             f"[BATCH DATASET] Complete{duration_note}: "
             f"{report['processing_summary']} Report saved to '{output_dir / 'metadata' / 'extraction_report.json'}'."
@@ -631,6 +642,39 @@ class App(ctk.CTk):
         )
         if messagebox.askyesno("Batch Orthographic Dataset Complete", summary_msg, parent=self):
             self._open_folder_in_file_manager(output_dir)
+
+    def on_qwen_annotate_click(self):
+        if self._qwen_annotator_window is not None:
+            try:
+                if self._qwen_annotator_window.winfo_exists():
+                    self._qwen_annotator_window.lift()
+                    self._qwen_annotator_window.focus_force()
+                    return
+            except TclError:
+                self._qwen_annotator_window = None
+
+        from .qwen_annotator import QwenAnnotationWindow
+
+        initial_dir = self._last_qwen_dataset_dir or None
+
+        def on_dataset_changed(dataset_path: Path):
+            self._last_qwen_dataset_dir = str(dataset_path)
+
+        def on_close():
+            win = self._qwen_annotator_window
+            self._qwen_annotator_window = None
+            if win is not None:
+                win.destroy()
+
+        win = QwenAnnotationWindow(
+            self,
+            initial_dataset_dir=initial_dir,
+            on_log=self.safe_log_to_sw_panel,
+            on_open_folder=self._open_folder_in_file_manager,
+            on_dataset_changed=on_dataset_changed,
+        )
+        win.protocol("WM_DELETE_WINDOW", on_close)
+        self._qwen_annotator_window = win
 
     def _show_reconstructed_sketch_page(
         self,

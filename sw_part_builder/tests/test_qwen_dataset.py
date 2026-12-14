@@ -1,0 +1,400 @@
+"""Tests for Qwen2.5-VL-3B draft annotation generation, validation, and JSONL packaging."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from partbuilder.core import qwen_dataset
+import train_qwen25vl_colab
+
+
+def _write_json(path: Path, payload: dict) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
+
+
+def _make_dummy_png(path: Path, width: int, height: int) -> None:
+    Image = pytest.importorskip("PIL.Image")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    img = Image.new("L", (width, height), 255)
+    img.save(path, format="PNG")
+    img.close()
+
+
+def test_smart_resize_dimensions_and_bbox_scaling():
+    w, h = qwen_dataset.smart_resize_dimensions(1006, 443)
+    assert w % 28 == 0
+    assert h % 28 == 0
+    assert qwen_dataset.DEFAULT_MIN_PIXELS <= w * h <= qwen_dataset.DEFAULT_MAX_PIXELS
+
+    w2, h2 = qwen_dataset.smart_resize_dimensions(1600, 1200)
+    assert w2 % 28 == 0
+    assert h2 % 28 == 0
+    assert w2 * h2 <= qwen_dataset.DEFAULT_MAX_PIXELS
+
+    scaled = qwen_dataset.scale_bbox_2d([100, 50, 500, 250], (1000, 500), (w2, h2))
+    assert len(scaled) == 4
+    assert 0 <= scaled[0] < scaled[2] <= w2
+    assert 0 <= scaled[1] < scaled[3] <= h2
+
+
+def test_prepare_validate_and_export_qwen_dataset(tmp_path: Path):
+    dataset_root = tmp_path / "orthographic_v1"
+    meta_dir = dataset_root / "metadata"
+
+    # Drawing 1: multi-view ORTHO + SECT + ISO
+    img_o1 = dataset_root / "images" / "ORTHO_0001.png"
+    img_s1 = dataset_root / "other_views" / "section" / "SECT_0001.png"
+    img_i1 = dataset_root / "other_views" / "isometric" / "ISO_0001.png"
+    _make_dummy_png(img_o1, 800, 600)
+    _make_dummy_png(img_s1, 300, 220)
+    _make_dummy_png(img_i1, 260, 200)
+
+    _write_json(
+        meta_dir / "ORTHO_0001.json",
+        {
+            "image_id": "ORTHO_0001",
+            "source_filename": "PartA.pdf",
+            "source_drawing_id": "PartA_p001",
+            "view_category": "orthographic",
+            "extraction_status": "accepted",
+            "output_image_path": "images/ORTHO_0001.png",
+            "crop_coordinates": {"x": 50, "y": 100, "width": 800, "height": 600},
+            "crop_dimensions": {"width": 800, "height": 600},
+            "included_views": [
+                {"view_id": "view-01", "bbox_px": {"x": 100, "y": 140, "width": 220, "height": 180}},
+                {"view_id": "view-02", "bbox_px": {"x": 450, "y": 380, "width": 260, "height": 220}},
+            ],
+        },
+    )
+    _write_json(
+        meta_dir / "SECT_0001.json",
+        {
+            "image_id": "SECT_0001",
+            "source_filename": "PartA.pdf",
+            "source_drawing_id": "PartA_p001",
+            "view_category": "section",
+            "extraction_status": "preserved_other_view",
+            "output_image_path": "other_views/section/SECT_0001.png",
+            "crop_dimensions": {"width": 300, "height": 220},
+            "associated_label": {"raw_text": "SECTION A-A SCALE 2 : 1", "identifier": "A-A"},
+        },
+    )
+    _write_json(
+        meta_dir / "ISO_0001.json",
+        {
+            "image_id": "ISO_0001",
+            "source_filename": "PartA.pdf",
+            "source_drawing_id": "PartA_p001",
+            "view_category": "isometric",
+            "extraction_status": "preserved_other_view",
+            "output_image_path": "other_views/isometric/ISO_0001.png",
+            "crop_dimensions": {"width": 260, "height": 200},
+        },
+    )
+
+    # Drawing 2 & 3: single-view ORTHO + DETAIL + REJECTED (rejected must be skipped)
+    _make_dummy_png(dataset_root / "images" / "ORTHO_0002.png", 900, 420)
+    _make_dummy_png(dataset_root / "other_views" / "detailed" / "DETAIL_0001.png", 280, 240)
+    _make_dummy_png(dataset_root / "images" / "ORTHO_0003.png", 640, 480)
+    _make_dummy_png(dataset_root / "rejected" / "REJECTED_0001.png", 400, 150)
+
+    _write_json(
+        meta_dir / "ORTHO_0002.json",
+        {
+            "image_id": "ORTHO_0002",
+            "source_filename": "PartB.pdf",
+            "source_drawing_id": "PartB_p001",
+            "view_category": "orthographic",
+            "extraction_status": "accepted",
+            "output_image_path": "images/ORTHO_0002.png",
+            "crop_coordinates": {"x": 0, "y": 200, "width": 900, "height": 420},
+            "crop_dimensions": {"width": 900, "height": 420},
+            "included_views": [
+                {"view_id": "view-01", "bbox_px": {"x": 40, "y": 240, "width": 800, "height": 340}},
+            ],
+        },
+    )
+    _write_json(
+        meta_dir / "DETAIL_0001.json",
+        {
+            "image_id": "DETAIL_0001",
+            "source_filename": "PartB.pdf",
+            "source_drawing_id": "PartB_p001",
+            "view_category": "detailed",
+            "extraction_status": "preserved_other_view",
+            "output_image_path": "other_views/detailed/DETAIL_0001.png",
+            "crop_dimensions": {"width": 280, "height": 240},
+            "associated_label": {"raw_text": "DETAIL B", "identifier": "B"},
+        },
+    )
+    _write_json(
+        meta_dir / "ORTHO_0003.json",
+        {
+            "image_id": "ORTHO_0003",
+            "source_filename": "PartC.pdf",
+            "source_drawing_id": "PartC_p001",
+            "view_category": "orthographic",
+            "extraction_status": "accepted",
+            "output_image_path": "images/ORTHO_0003.png",
+            "crop_coordinates": {"x": 0, "y": 0, "width": 640, "height": 480},
+            "crop_dimensions": {"width": 640, "height": 480},
+            "included_views": [
+                {"view_id": "view-01", "bbox_px": {"x": 40, "y": 40, "width": 560, "height": 400}},
+            ],
+        },
+    )
+    _write_json(
+        meta_dir / "REJECTED_0001.json",
+        {
+            "image_id": "REJECTED_0001",
+            "source_filename": "PartC.pdf",
+            "source_drawing_id": "PartC_p001",
+            "view_category": "uncertain",
+            "extraction_status": "rejected",
+            "output_image_path": "rejected/REJECTED_0001.png",
+            "crop_dimensions": {"width": 400, "height": 150},
+        },
+    )
+
+    summary = qwen_dataset.prepare_qwen_draft_annotations(dataset_root, iso_limit=1)
+    assert summary["total_generated"] == 6
+    assert summary["generated_counts"] == {
+        "detail": 1,
+        "isometric": 1,
+        "orthographic_sheet": 3,
+        "section": 1,
+    }
+
+    drafts_dir = dataset_root / "qwen_annotations" / "drafts"
+    assert not (drafts_dir / "REJECTED_0001.json").exists()
+
+    o1_draft = json.loads((drafts_dir / "ORTHO_0001.json").read_text(encoding="utf-8"))
+    assert o1_draft["target"]["projection_standard"] == "third_angle"
+    # Crop origin (50, 100) subtracted from view-01 (100, 140, w=220, h=180)
+    assert o1_draft["target"]["views"][0]["bbox_2d"] == [50, 40, 270, 220]
+    assert o1_draft["target"]["views"][0]["role"] == "unknown"
+
+    s1_draft = json.loads((drafts_dir / "SECT_0001.json").read_text(encoding="utf-8"))
+    assert s1_draft["target"]["section_id"] == "A-A"
+    assert s1_draft["target"]["scale"] == "2:1"
+    assert s1_draft["target"]["ignore_hatching"] is True
+
+    # Strict export rejects unverified drafts & unknown multi-view roles
+    with pytest.raises(ValueError, match="validation failed"):
+        qwen_dataset.export_qwen_jsonl_dataset(
+            drafts_dir, dataset_root, tmp_path / "jsonl_fail", require_verified=True
+        )
+
+    # Mark all drafts verified & assign roles on ORTHO_0001
+    for p in sorted(drafts_dir.glob("*.json")):
+        rec = json.loads(p.read_text(encoding="utf-8"))
+        rec["review_status"] = "verified"
+        if rec["image_id"] == "ORTHO_0001":
+            rec["target"]["views"][0]["role"] = "top"
+            rec["target"]["views"][1]["role"] = "front"
+            rec["target"]["views"][1]["dimensions"] = ["Ø20", "82"]
+        p.write_text(json.dumps(rec, indent=2) + "\n", encoding="utf-8")
+
+    # Re-running draft preparation with overwrite=False preserves verified edits
+    rescan = qwen_dataset.prepare_qwen_draft_annotations(dataset_root, overwrite=False)
+    assert rescan["skipped_existing"] == 6
+
+    jsonl_dir = tmp_path / "qwen_jsonl"
+    export_summary = qwen_dataset.export_qwen_jsonl_dataset(
+        drafts_dir,
+        dataset_root,
+        jsonl_dir,
+        seed=42,
+        val_ratio=0.30,
+        test_ratio=0.30,
+        require_verified=True,
+        resize_images=True,
+    )
+    assert export_summary["total_samples"] == 6
+    assert export_summary["unique_source_drawings"] == 3
+
+    # Verify zero source_drawing_id leakage across splits
+    seen_by_split: dict[str, set[str]] = {}
+    for split in ("train", "val", "test"):
+        lines = [
+            json.loads(line)
+            for line in (jsonl_dir / f"{split}.jsonl").read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        seen_by_split[split] = {row["source_drawing_id"] for row in lines}
+        for row in lines:
+            assert (jsonl_dir / row["images"][0]).is_file()
+            asst = json.loads(row["messages"][2]["content"])
+            assert "view_type" in asst
+    assert not (seen_by_split["train"] & seen_by_split["val"])
+    assert not (seen_by_split["train"] & seen_by_split["test"])
+    assert not (seen_by_split["val"] & seen_by_split["test"])
+
+
+def test_evaluate_prediction_metrics():
+    gold = {
+        "view_type": "orthographic_sheet",
+        "is_2d_sketch_source": True,
+        "projection_standard": "third_angle",
+        "views": [
+            {"view_id": "view-01", "role": "top", "bbox_2d": [10, 10, 100, 100], "dimensions": ["Ø12"], "sketch_entities": []},
+            {"view_id": "view-02", "role": "front", "bbox_2d": [10, 120, 100, 220], "dimensions": ["50", "82"], "sketch_entities": []},
+        ],
+    }
+    pred_text = json.dumps({
+        "view_type": "orthographic_sheet",
+        "is_2d_sketch_source": True,
+        "projection_standard": "third_angle",
+        "views": [
+            {"view_id": "view-01", "role": "top", "bbox_2d": [12, 12, 98, 98], "dimensions": ["Ø12"], "sketch_entities": []},
+            {"view_id": "view-02", "role": "front", "bbox_2d": [10, 120, 100, 220], "dimensions": ["50"], "sketch_entities": []},
+        ],
+    })
+    metrics = train_qwen25vl_colab.evaluate_prediction_metrics([(gold, f"```json\n{pred_text}\n```")])
+    assert metrics["json_valid_rate"] == 1.0
+    assert metrics["view_type_acc"] == 1.0
+    assert metrics["role_acc"] == 1.0
+    assert 0.75 <= metrics["dim_f1"] <= 0.85
+
+
+def test_filter_summarize_ocr_candidates_and_canvas_math():
+    assert qwen_dataset.parse_tag_input("Ø12, 50; R5\nØ12") == ["Ø12", "50", "R5"]
+
+    records = [
+        {"image_id": "ORTHO_0001", "task": "orthographic_sheet", "review_status": "draft", "source_filename": "Bracket.pdf"},
+        {"image_id": "SECT_0001", "task": "section", "review_status": "verified", "source_filename": "Bracket.pdf"},
+        {"image_id": "ISO_0001", "task": "isometric", "review_status": "auto_seeded", "source_filename": "Cover.pdf"},
+    ]
+    assert len(qwen_dataset.filter_qwen_records(records, status_filter="needs_review")) == 2
+    assert len(qwen_dataset.filter_qwen_records(records, status_filter="draft")) == 1
+    assert len(qwen_dataset.filter_qwen_records(records, task_filter="section")) == 1
+    assert len(qwen_dataset.filter_qwen_records(records, search_query="cover")) == 1
+
+    summary = qwen_dataset.summarize_qwen_records(records)
+    assert summary["total"] == 3
+    assert summary["verified"] == 1
+    assert summary["draft"] == 1
+    assert summary["auto_seeded"] == 1
+    assert summary["ready_for_strict_export"] is False
+
+    # Canvas <-> original image coordinate roundtrip
+    transform = qwen_dataset.compute_canvas_fit_transform(1000, 500, 532, 432)
+    cbox = qwen_dataset.image_bbox_to_canvas([100, 50, 400, 250], transform)
+    roundtrip = qwen_dataset.canvas_bbox_to_image(cbox, transform, 1000, 500)
+    assert roundtrip == [100, 50, 400, 250]
+    assert qwen_dataset.hit_test_bbox_handle(cbox[0], cbox[1], cbox) == "nw"
+    assert qwen_dataset.hit_test_bbox_handle((cbox[0] + cbox[2]) / 2, (cbox[1] + cbox[3]) / 2, cbox) == "move"
+    assert qwen_dataset.hit_test_bbox_handle(0.0, 0.0, cbox) is None
+
+    # OCR word parsing separates scale from dimension candidates and assigns nearest view
+    words = [
+        {"text": "SCALE", "bbox_px": {"x0": 20, "top": 20, "x1": 70, "bottom": 35}},
+        {"text": "2:1", "bbox_px": {"x0": 75, "top": 20, "x1": 100, "bottom": 35}},
+        {"text": "Ø20", "bbox_px": {"x0": 150, "top": 120, "x1": 185, "bottom": 135}},
+        {"text": "82", "bbox_px": {"x0": 520, "top": 260, "x1": 545, "bottom": 275}},
+    ]
+    views = [
+        {"view_id": "view-01", "bbox_2d": [100, 80, 320, 260]},
+        {"view_id": "view-02", "bbox_2d": [460, 180, 680, 360]},
+    ]
+    parsed = qwen_dataset.extract_dimension_candidates_from_ocr_words(
+        words, views=views, image_size_px=(800, 600)
+    )
+    assert parsed["scale_hint"] == "2:1"
+    assert "Ø20" in parsed["by_view"]["view-01"]
+    assert "82" in parsed["by_view"]["view-02"]
+    assert "2:1" not in parsed["all_candidates"]
+
+
+def test_qwen_annotation_service_workflow(tmp_path: Path, monkeypatch):
+    from partbuilder.services import qwen_annotation_service
+
+    dataset_root = tmp_path / "orthographic_v1"
+    meta_dir = dataset_root / "metadata"
+    _make_dummy_png(dataset_root / "images" / "ORTHO_0001.png", 800, 600)
+    _make_dummy_png(dataset_root / "rejected" / "REJECTED_0001.png", 300, 150)
+
+    _write_json(
+        meta_dir / "ORTHO_0001.json",
+        {
+            "image_id": "ORTHO_0001",
+            "source_filename": "Shaft.pdf",
+            "source_drawing_id": "Shaft_p001",
+            "view_category": "orthographic",
+            "extraction_status": "accepted",
+            "output_image_path": "images/ORTHO_0001.png",
+            "crop_coordinates": {"x": 0, "y": 0, "width": 800, "height": 600},
+            "crop_dimensions": {"width": 800, "height": 600},
+            "included_views": [
+                {"view_id": "view-01", "bbox_px": {"x": 50, "y": 50, "width": 300, "height": 220}},
+                {"view_id": "view-02", "bbox_px": {"x": 420, "y": 50, "width": 300, "height": 220}},
+            ],
+        },
+    )
+    _write_json(
+        meta_dir / "REJECTED_0001.json",
+        {
+            "image_id": "REJECTED_0001",
+            "source_filename": "Shaft.pdf",
+            "source_drawing_id": "Shaft_p001",
+            "view_category": "uncertain",
+            "extraction_status": "rejected",
+            "output_image_path": "rejected/REJECTED_0001.png",
+            "crop_dimensions": {"width": 300, "height": 150},
+        },
+    )
+
+    session = qwen_annotation_service.open_qwen_dataset_folder(dataset_root, auto_seed=True)
+    assert len(session["records"]) == 1
+    rec = session["records"][0]
+    assert rec["image_id"] == "ORTHO_0001"
+
+    # Cannot mark multi-view draft verified while roles are still 'unknown'
+    ok, errs, _ = qwen_annotation_service.save_annotation_record(
+        rec, dataset_root, mark_verified=True
+    )
+    assert ok is False
+    assert any("unknown" in err for err in errs)
+    assert rec["review_status"] == "draft"
+
+    # Mock offline OCR to verify dimension pre-fill stays strictly inside dimensions (never geometry)
+    monkeypatch.setattr(
+        qwen_annotation_service,
+        "get_offline_ocr_status",
+        lambda: {"status": "available", "engine": "Tesseract"},
+    )
+    monkeypatch.setattr(
+        qwen_annotation_service,
+        "recognize_image_text",
+        lambda _img: (
+            [
+                {"text": "Ø25", "bbox_px": {"x0": 120, "top": 120, "x1": 160, "bottom": 135}},
+                {"text": "M8x1.25", "bbox_px": {"x0": 500, "top": 140, "x1": 560, "bottom": 155}},
+            ],
+            {"status": "available"},
+        ),
+    )
+    ocr_res = qwen_annotation_service.prefill_ocr_dimensions_for_record(rec, dataset_root)
+    assert ocr_res["status"] == "ok"
+    assert ocr_res["added_count"] == 2
+    assert rec["target"]["views"][0]["dimensions"] == ["Ø25"]
+    assert rec["target"]["views"][1]["dimensions"] == ["M8x1.25"]
+    assert rec["target"]["views"][0]["sketch_entities"] == []
+
+    # Assign roles -> save & verify succeeds -> regenerate restores original draft
+    rec["target"]["views"][0]["role"] = "front"
+    rec["target"]["views"][1]["role"] = "right"
+    ok2, errs2, saved_path = qwen_annotation_service.save_annotation_record(
+        rec, dataset_root, mark_verified=True
+    )
+    assert ok2 is True and errs2 == []
+    assert saved_path is not None and saved_path.is_file()
+    assert rec["review_status"] == "verified"
+
+    rebuilt = qwen_annotation_service.regenerate_single_draft_from_metadata("ORTHO_0001", dataset_root)
+    assert rebuilt["review_status"] == "draft"
+    assert rebuilt["target"]["views"][0]["role"] == "unknown"
+
