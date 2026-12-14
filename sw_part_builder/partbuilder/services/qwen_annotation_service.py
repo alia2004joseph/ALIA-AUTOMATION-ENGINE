@@ -473,6 +473,52 @@ def _merge_list_unique(
     return base, added
 
 
+def _run_upscaled_offline_ocr(gray_img: Any) -> tuple[list[dict[str, Any]], dict[str, Any]]:
+    """Run offline Tesseract OCR with automatic 2x/3x upscaling on small CAD crops."""
+    ocr_status = get_offline_ocr_status()
+    if ocr_status.get("status") != "available" or gray_img is None:
+        return [], ocr_status
+
+    w, h = gray_img.size
+    min_dim = min(w, h)
+    scale = 3 if min_dim < 300 else (2 if min_dim < 600 else 1)
+
+    ocr_pil = gray_img
+    try:
+        if scale > 1:
+            from PIL import Image
+
+            resample = getattr(getattr(Image, "Resampling", Image), "BICUBIC", Image.BICUBIC)
+            ocr_pil = gray_img.resize((w * scale, h * scale), resample)
+        words, recog_status = recognize_image_text(ocr_pil)
+    finally:
+        if ocr_pil is not gray_img:
+            ocr_pil.close()
+
+    if recog_status.get("status") not in {"completed", "available"}:
+        return [], recog_status
+
+    if scale == 1:
+        return words, recog_status
+
+    scaled_words: list[dict[str, Any]] = []
+    for word in words:
+        wb = word.get("bbox_px")
+        if not wb:
+            scaled_words.append(word)
+            continue
+        scaled_words.append({
+            **word,
+            "bbox_px": {
+                "x0": float(wb["x0"]) / scale,
+                "top": float(wb["top"]) / scale,
+                "x1": float(wb["x1"]) / scale,
+                "bottom": float(wb["bottom"]) / scale,
+            },
+        })
+    return scaled_words, recog_status
+
+
 def _collect_words_for_record(
     record: dict[str, Any],
     dataset_root: Path,
@@ -493,7 +539,7 @@ def _collect_words_for_record(
             gray_img = source.convert("L")
             img_size = gray_img.size
 
-    # Prefer native PDF text from the original source PDF if available (crisp Ø/tolerances)
+    # Prefer native PDF text when it yields real dimension candidates inside the crop
     native_words: list[dict[str, Any]] = []
     if source_root is not None:
         ref = load_source_page_reference(
@@ -505,15 +551,21 @@ def _collect_words_for_record(
         native_words = list(ref.get("native_words_in_crop") or [])
 
     if native_words:
-        return native_words, img_size, gray_img, "pdf_native"
+        native_probe = extract_dimension_candidates_from_ocr_words(
+            native_words,
+            image_size_px=img_size,
+        )
+        if native_probe.get("tokens"):
+            return native_words, img_size, gray_img, "pdf_native"
 
-    # Fallback to offline Tesseract OCR
+    # Fallback to offline Tesseract OCR (handles raster PDFs / embedded CAD screenshots)
     if gray_img is not None:
-        ocr_status = get_offline_ocr_status()
-        if ocr_status.get("status") == "available":
-            words, recog_status = recognize_image_text(gray_img)
-            if recog_status.get("status") == "available":
-                return words, img_size, gray_img, "offline_ocr"
+        words, recog_status = _run_upscaled_offline_ocr(gray_img)
+        if recog_status.get("status") in {"completed", "available"}:
+            return words, img_size, gray_img, "offline_ocr"
+
+    if native_words:
+        return native_words, img_size, gray_img, "pdf_native"
 
     return [], img_size, gray_img, "none"
 
@@ -581,7 +633,8 @@ def prefill_ocr_dimensions_for_record(
             "unassigned": list(extracted.get("unassigned") or []),
             "projection_hint": extracted.get("projection_hint"),
             "scale_hint": extracted.get("scale_hint"),
-            "auto_annotated": True,
+            "auto_annotated": word_source != "none",
+            "auto_annotate_version": 2,
         },
     )
 
@@ -768,7 +821,8 @@ def auto_annotate_record(
             "unassigned": list(extracted.get("unassigned") or []),
             "projection_hint": extracted.get("projection_hint"),
             "scale_hint": extracted.get("scale_hint"),
-            "auto_annotated": True,
+            "auto_annotated": word_source != "none",
+            "auto_annotate_version": 2,
         },
     )
 
@@ -807,7 +861,11 @@ def auto_annotate_dataset(
             continue
         if only_unprocessed and not overwrite_existing:
             cached = load_cached_token_info(str(rec.get("image_id") or ""), dataset_root)
-            if cached.get("auto_annotated"):
+            if (
+                cached.get("auto_annotated")
+                and int(cached.get("auto_annotate_version") or 1) >= 2
+                and cached.get("word_source") != "none"
+            ):
                 continue
         eligible.append(rec)
 

@@ -303,33 +303,33 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         self.pdf_title_label = ctk.CTkLabel(
             pdf_header,
             text="Original PDF / Sheet",
-            font=ctk.CTkFont(size=13, weight="bold"),
+            font=ctk.CTkFont(size=12, weight="bold"),
+            anchor="w",
         )
-        self.pdf_title_label.pack(side="left")
+        self.pdf_title_label.pack(fill="x", anchor="w")
 
         pdf_tools = ctk.CTkFrame(pdf_header, fg_color="transparent")
-        pdf_tools.pack(side="right")
+        pdf_tools.pack(fill="x", pady=(4, 0))
+        ctk.CTkButton(
+            pdf_tools, text="Fit", width=36, height=24, fg_color="#3A3A3A", command=self._reset_source_zoom
+        ).pack(side="left", padx=(0, 2))
+        ctk.CTkButton(
+            pdf_tools, text="+", width=26, height=24, fg_color="#3A3A3A",
+            command=lambda: self._adjust_source_zoom(1.25),
+        ).pack(side="left", padx=2)
+        ctk.CTkButton(
+            pdf_tools, text="-", width=26, height=24, fg_color="#3A3A3A",
+            command=lambda: self._adjust_source_zoom(0.8),
+        ).pack(side="left", padx=2)
         self.btn_open_external_pdf = ctk.CTkButton(
             pdf_tools,
             text="Open File",
-            width=75,
-            height=26,
+            width=72,
+            height=24,
             fg_color="#3A3A3A",
             command=self._on_open_external_pdf,
         )
-        self.btn_open_external_pdf.pack(side="right", padx=2)
-        ctk.CTkButton(
-            pdf_tools, text="-", width=28, height=26, fg_color="#3A3A3A",
-            command=lambda: self._adjust_source_zoom(0.8),
-        ).pack(side="right", padx=2)
-        ctk.CTkButton(
-            pdf_tools, text="+", width=28, height=26, fg_color="#3A3A3A",
-            command=lambda: self._adjust_source_zoom(1.25),
-        ).pack(side="right", padx=2)
-        ctk.CTkButton(
-            pdf_tools, text="Fit", width=38, height=26, fg_color="#3A3A3A",
-            command=self._reset_source_zoom,
-        ).pack(side="right", padx=2)
+        self.btn_open_external_pdf.pack(side="right")
 
         pdf_canvas_box = ctk.CTkFrame(self.pdf_panel, fg_color="#141414")
         pdf_canvas_box.grid(row=1, column=0, sticky="nsew", padx=8, pady=4)
@@ -591,13 +591,13 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
 
     def _configure_body_columns(self) -> None:
         if self.show_pdf_panel_var.get():
-            self.body_frame.grid_columnconfigure(0, weight=30, minsize=220)
-            self.body_frame.grid_columnconfigure(1, weight=37, minsize=280)
-            self.body_frame.grid_columnconfigure(2, weight=33, minsize=380)
+            self.body_frame.grid_columnconfigure(0, weight=23, minsize=210)
+            self.body_frame.grid_columnconfigure(1, weight=47, minsize=440)
+            self.body_frame.grid_columnconfigure(2, weight=30, minsize=340)
         else:
             self.body_frame.grid_columnconfigure(0, weight=0, minsize=0)
-            self.body_frame.grid_columnconfigure(1, weight=56, minsize=320)
-            self.body_frame.grid_columnconfigure(2, weight=44, minsize=380)
+            self.body_frame.grid_columnconfigure(1, weight=62, minsize=460)
+            self.body_frame.grid_columnconfigure(2, weight=38, minsize=340)
 
     def _toggle_pdf_panel(self) -> None:
         self._configure_body_columns()
@@ -767,6 +767,7 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             )
             return
 
+        self._refresh_summary()
         self._load_current_record()
         msg = (
             f"Auto-annotated {processed} draft(s): pre-filled roles, dimensions & geometry tags "
@@ -935,11 +936,12 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
                 max_pixels=DEFAULT_MAX_PIXELS,
             )
             source_name = str(rec.get("source_filename") or rec.get("source_drawing_id") or "")
-            tok_note = (
-                f" · {len(self._active_tokens)} clickable dim tag(s) on image"
-                if self._active_tokens
-                else ""
-            )
+            if self._active_tokens:
+                tok_note = f" · {len(self._active_tokens)} clickable dim tag(s)"
+            elif cached.get("word_source") == "none":
+                tok_note = " · OCR unavailable (install Tesseract for auto dims)"
+            else:
+                tok_note = " · 0 dim tags detected"
             self.image_meta_label.configure(
                 text=(
                     f"{source_name} ({self._canvas_img_size[0]}×{self._canvas_img_size[1]} → "
@@ -957,6 +959,13 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         if self.show_pdf_panel_var.get():
             self._load_source_pdf_preview()
 
+    @staticmethod
+    def _short_pdf_title(filename: str, page_number: int | None = None) -> str:
+        name = str(filename or "Source")
+        if len(name) > 28:
+            name = f"{name[:14]}...{name[-11:]}"
+        return f"Original: {name} (p.{page_number})" if page_number is not None else f"Original: {name}"
+
     def _load_source_pdf_preview(self) -> None:
         rec = self._current_record()
         if rec is None or self._dataset_dir is None or not self.show_pdf_panel_var.get():
@@ -970,7 +979,7 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         self._source_zoom = 1.0
         self._source_pan_x = 0.0
         self._source_pan_y = 0.0
-        self.pdf_title_label.configure(text=f"Original: {source_filename}")
+        self.pdf_title_label.configure(text=self._short_pdf_title(source_filename))
 
         cache_key = (str(self._source_input_dir or ""), image_id)
         if cache_key in self._source_page_cache:
@@ -1042,7 +1051,10 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         self._source_file_path = ref.get("source_path")
         self.btn_open_external_pdf.configure(state="normal")
         self.pdf_title_label.configure(
-            text=f"Original: {ref.get('source_filename', '')} (p.{ref.get('page_number', 1)})"
+            text=self._short_pdf_title(
+                str(ref.get("source_filename") or ""),
+                int(ref.get("page_number") or 1),
+            )
         )
         self.pdf_info_label.configure(
             text="Orange dashed box highlights where this crop came from on the original drawing."
@@ -1448,6 +1460,7 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
                     "orig_cbox": cbox,
                     "start_x": event.x,
                     "start_y": event.y,
+                    "moved": False,
                 }
                 return
 
@@ -1476,6 +1489,10 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
 
         dx = event.x - self._drag_state["start_x"]
         dy = event.y - self._drag_state["start_y"]
+        if not self._drag_state.get("moved"):
+            if abs(dx) < 4 and abs(dy) < 4:
+                return
+            self._drag_state["moved"] = True
         x1, y1, x2, y2 = self._drag_state["orig_cbox"]
         handle = self._drag_state["handle"]
         min_px = 10.0
@@ -1542,7 +1559,7 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             self._redraw_overlays()
             self._build_structured_form()
             self._refresh_raw_json_box()
-        elif state["kind"] == "edit":
+        elif state["kind"] == "edit" and state.get("moved"):
             self._build_structured_form()
             self._refresh_raw_json_box()
 
@@ -1930,10 +1947,10 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         views_card = ctk.CTkFrame(self.structured_scroll, fg_color="#2B2B2B")
         views_card.pack(fill="x", padx=6, pady=6)
         vh = ctk.CTkFrame(views_card, fg_color="transparent")
-        vh.pack(fill="x", padx=10, pady=(8, 4))
+        vh.pack(fill="x", padx=10, pady=(8, 2))
         ctk.CTkLabel(
             vh,
-            text=f"Views ({len(views)}) — check roles vs Original PDF",
+            text=f"Views ({len(views)})",
             font=ctk.CTkFont(size=13, weight="bold"),
         ).pack(side="left")
 
@@ -1945,11 +1962,23 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         ctk.CTkButton(
             vh,
             text="+ Draw Box",
-            width=95,
+            width=92,
             height=26,
             fg_color="#3A3A3A",
             command=trigger_draw_box,
         ).pack(side="right")
+
+        views_hint = ctk.CTkLabel(
+            views_card,
+            text="Select a view to edit its role, dimensions & features (compare vs Original PDF).",
+            text_color="#A8A8A8",
+            font=ctk.CTkFont(size=11),
+            wraplength=280,
+            anchor="w",
+            justify="left",
+        )
+        views_hint.pack(fill="x", anchor="w", padx=10, pady=(0, 4))
+        self._register_wrap_label(views_hint)
 
         for idx, view in enumerate(views):
             is_sel = idx == self._selected_view_idx
