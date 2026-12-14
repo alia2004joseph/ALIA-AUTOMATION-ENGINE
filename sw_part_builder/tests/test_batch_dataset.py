@@ -1218,6 +1218,42 @@ def test_audit6_fixes_section_cutting_plane_swap_oversized_watermark_and_foreign
     assert batch_dataset._looks_like_text_or_title_table(
         shaft_box, shaft_img, title_texts, dimension_count=7
     ) is False
+
+    # Shaded stepped shaft with 4 horizontal + 3 vertical extension lines must NOT trigger Branch 2,
+    # while a white ruled table with multi-char headers (CONFIG/DIMS) MUST reject via Branch 2.
+    shaded_shaft = Image.new("L", (400, 180), 255)
+    ssd = ImageDraw.Draw(shaded_shaft)
+    ssd.rectangle((40, 25, 360, 120), fill=140, outline=0, width=2)
+    for hy in (25, 50, 95, 120):
+        ssd.line((0, hy, 399, hy), fill=0, width=2)
+    for vx in (40, 180, 320):
+        ssd.line((vx, 0, vx, 179), fill=0, width=2)
+    shaded_shaft_texts = [
+        {"text": "Ø8", "bbox_px": {"x0": 370.0, "top": 40.0, "x1": 395.0, "bottom": 54.0}},
+        {"text": "Ø26", "bbox_px": {"x0": 370.0, "top": 70.0, "x1": 398.0, "bottom": 84.0}},
+        {"text": "A", "bbox_px": {"x0": 20.0, "top": 60.0, "x1": 32.0, "bottom": 74.0}},
+        {"text": "A", "bbox_px": {"x0": 340.0, "top": 60.0, "x1": 352.0, "bottom": 74.0}},
+    ]
+    assert batch_dataset._looks_like_text_or_title_table(
+        shaft_box, shaded_shaft, shaded_shaft_texts, dimension_count=7
+    ) is False
+
+    ruled_table = Image.new("L", (400, 180), 255)
+    rtd = ImageDraw.Draw(ruled_table)
+    for hy in (20, 60, 100, 140):
+        rtd.line((10, hy, 390, hy), fill=0, width=2)
+    for vx in (10, 130, 260, 390):
+        rtd.line((vx, 20, vx, 140), fill=0, width=2)
+    ruled_table_texts = [
+        {"text": "CONFIG", "bbox_px": {"x0": 20.0, "top": 30.0, "x1": 100.0, "bottom": 48.0}},
+        {"text": "DIMS", "bbox_px": {"x0": 160.0, "top": 30.0, "x1": 230.0, "bottom": 48.0}},
+        {"text": "30", "bbox_px": {"x0": 160.0, "top": 70.0, "x1": 190.0, "bottom": 88.0}},
+        {"text": "40", "bbox_px": {"x0": 160.0, "top": 110.0, "x1": 190.0, "bottom": 128.0}},
+    ]
+    assert batch_dataset._looks_like_text_or_title_table(
+        shaft_box, ruled_table, ruled_table_texts, dimension_count=2
+    ) is True
+
     assert batch_dataset._AUX_VIEW_LABEL_RE.search("VIEW B-8") is not None
     assert batch_dataset._AUX_VIEW_LABEL_RE.search("IEW C-C") is not None
 

@@ -1135,6 +1135,15 @@ def _looks_like_text_or_title_table(
 
     # Check ruled dark table gridlines first (gray < 115, band <= 10px), never solid shaded part faces
     gray = np.asarray(crop_image.convert("L"))
+    mid_gray_ratio = float(np.count_nonzero((gray >= 80) & (gray <= 210))) / max(1, gray.size)
+    has_multi_char_prose = any(
+        any(
+            len(w) >= 2
+            for w in _ALPHA_PROSE_TOKEN_RE.findall(str(tb.get("text", "")))
+            if w.upper() not in _CAD_CALLOUT_SPEC_WORDS and not _WATERMARK_NOISE_RE.match(w)
+        )
+        for tb in prose_lines
+    )
     dark_rule_mask = gray < 115
     h, w = dark_rule_mask.shape
     horiz_lines = _count_separated_bands(
@@ -1147,7 +1156,14 @@ def _looks_like_text_or_title_table(
         min_gap=6,
         max_band_width=10,
     )
-    if horiz_lines >= 3 and vert_lines >= 3 and len(non_dim_lines) >= 2:
+    if (
+        horiz_lines >= 3
+        and vert_lines >= 3
+        and len(non_dim_lines) >= 2
+        and has_multi_char_prose
+        and mid_gray_ratio < 0.06
+        and len(explicit_geom_dims) <= 1
+    ):
         return True
 
     # For un-ruled regions, only reject dense prose/title blocks that outnumber dims and lack geometric dims.
@@ -1339,11 +1355,13 @@ def _collect_masked_halo_boxes_to_erase(
     all_regions: list[dict[str, Any]],
     ortho_protect: list[dict[str, float]],
     crop_bounds: tuple[int, int, int, int],
+    *,
+    protected_callouts: list[dict[str, float]] | None = None,
 ) -> list[dict[str, float]]:
     """Run zoomed local OCR in a masked view's halo to erase captions/callouts missed at full-page OCR."""
     try:
         import numpy as np
-        from PIL import Image
+        from PIL import Image, ImageDraw
         from ..core.offline_ocr import get_offline_ocr_status, recognize_image_text
     except ImportError:
         return []
@@ -1361,15 +1379,47 @@ def _collect_masked_halo_boxes_to_erase(
     if rx1 <= rx0 + 12 or ry1 <= ry0 + 12:
         return []
 
+    ortho_boxes = [it["region"]["bbox_px"] for it in clean_ortho_items]
     roi_pil = source_img.crop((rx0, ry0, rx1, ry1)).convert("L")
+    # Paint interior of the masked view white (except any tiny corner overlap with ortho boxes)
+    # so dense hatching/shading does not drown small outer-halo callouts (e.g. "11", "8X R2").
+    roi_draw = ImageDraw.Draw(roi_pil)
+    imx0 = max(0, round(mx0 + 2.0) - rx0)
+    imy0 = max(0, round(my0 + 2.0) - ry0)
+    imx1 = min(roi_pil.width, round(mx1 - 2.0) - rx0)
+    imy1 = min(roi_pil.height, round(my1 - 2.0) - ry0)
+    if imx1 > imx0 and imy1 > imy0:
+        roi_draw.rectangle((imx0, imy0, imx1 - 1, imy1 - 1), fill=255)
+    for ob in ortho_boxes:
+        ox0, oy0, ox1, oy1 = _box_edges(ob)
+        ix0 = max(rx0, int(math.floor(ox0)))
+        iy0 = max(ry0, int(math.floor(oy0)))
+        ix1 = min(rx1, int(math.ceil(ox1)))
+        iy1 = min(ry1, int(math.ceil(oy1)))
+        if ix1 > ix0 and iy1 > iy0 and (
+            max(float(ix0), mx0) < min(float(ix1), mx1)
+            and max(float(iy0), my0) < min(float(iy1), my1)
+        ):
+            patch = source_img.crop((ix0, iy0, ix1, iy1)).convert("L")
+            roi_pil.paste(patch, (ix0 - rx0, iy0 - ry0))
+            patch.close()
+
+    pad_px = 24
     try:
-        scale = 3 if min(roi_pil.size) < 420 else 2
+        scale = 3 if max(roi_pil.size) <= 900 else 2
         resample = getattr(getattr(Image, "Resampling", Image), "BICUBIC", Image.BICUBIC)
-        ocr_pil = roi_pil.resize((roi_pil.width * scale, roi_pil.height * scale), resample)
+        scaled_pil = roi_pil.resize((roi_pil.width * scale, roi_pil.height * scale), resample)
+        padded_pil = Image.new(
+            "L",
+            (scaled_pil.width + pad_px * 2, scaled_pil.height + pad_px * 2),
+            255,
+        )
+        padded_pil.paste(scaled_pil, (pad_px, pad_px))
+        scaled_pil.close()
         try:
-            words, ocr_status = recognize_image_text(np.asarray(ocr_pil))
+            words, ocr_status = recognize_image_text(np.asarray(padded_pil))
         finally:
-            ocr_pil.close()
+            padded_pil.close()
     finally:
         roi_pil.close()
 
@@ -1384,19 +1434,19 @@ def _collect_masked_halo_boxes_to_erase(
         mapped_words.append({
             **word,
             "bbox_px": {
-                "x0": float(rx0) + float(wb["x0"]) / scale,
-                "top": float(ry0) + float(wb["top"]) / scale,
-                "x1": float(rx0) + float(wb["x1"]) / scale,
-                "bottom": float(ry0) + float(wb["bottom"]) / scale,
+                "x0": float(rx0) + (float(wb["x0"]) - pad_px) / scale,
+                "top": float(ry0) + (float(wb["top"]) - pad_px) / scale,
+                "x1": float(rx0) + (float(wb["x1"]) - pad_px) / scale,
+                "bottom": float(ry0) + (float(wb["bottom"]) - pad_px) / scale,
             },
         })
 
-    ortho_boxes = [it["region"]["bbox_px"] for it in clean_ortho_items]
     cutting_boxes = [
         tok["bbox_px"]
         for it in clean_ortho_items
         for tok in it["local_cutting_tokens"]
     ]
+    protected_set = list(protected_callouts or [])
 
     erase_boxes: list[dict[str, float]] = []
     for seg in _group_words_into_local_segments(mapped_words, source="offline_tesseract_crop_retry"):
@@ -1410,9 +1460,9 @@ def _collect_masked_halo_boxes_to_erase(
         sh = float(sb["bottom"]) - float(sb["top"])
         if sh > 44.0 or sw > 180.0:
             continue
-        if any(_intersection_area(pb, sb) > 0 for pb in ortho_protect):
-            continue
         if any(_intersection_area(cb, sb) > 0 for cb in cutting_boxes):
+            continue
+        if any(_intersection_area(pcb, sb) > 0 for pcb in protected_set):
             continue
 
         is_foreign_caption = bool(
@@ -1421,7 +1471,35 @@ def _collect_masked_halo_boxes_to_erase(
             or _DETAIL_LABEL_RE.search(text)
             or _SCALE_CAPTION_RE.search(text)
         )
+        sb_area = max(1.0, sw * sh)
+        inside_masked = _intersection_area(masked_region["bbox_px"], sb) >= 0.5 * sb_area
         dist_masked = _edge_distance_between_boxes(masked_region["bbox_px"], sb)
+
+        if is_foreign_caption and dist_masked <= 68.0:
+            erase_boxes.append({
+                "x0": float(sb["x0"]) - 3.0,
+                "top": float(sb["top"]) - 3.0,
+                "x1": float(sb["x1"]) + 3.0,
+                "bottom": float(sb["bottom"]) + 3.0,
+            })
+            continue
+
+        if inside_masked and (
+            _is_engineering_dimension_callout(text)
+            or _is_callout_continuation_line(text)
+            or len(text) <= 12
+        ):
+            erase_boxes.append({
+                "x0": max(mx0 - 4.0, float(sb["x0"]) - 12.0),
+                "top": float(sb["top"]) - 3.0,
+                "x1": float(sb["x1"]) + 3.0,
+                "bottom": float(sb["bottom"]) + 3.0,
+            })
+            continue
+
+        if any(_intersection_area(pb, sb) > 0 for pb in ortho_protect):
+            continue
+
         dist_ortho = min(
             (_edge_distance_between_boxes(ob, sb) for ob in ortho_boxes),
             default=1e9,
@@ -1430,7 +1508,7 @@ def _collect_masked_halo_boxes_to_erase(
             all_regions,
             key=lambda r: _edge_distance_between_boxes(r["bbox_px"], sb),
         )
-        is_isolated_masked_callout = (
+        if (
             nearest_region is masked_region
             and dist_masked <= 68.0
             and (dist_masked * 1.5 + 12.0) < dist_ortho
@@ -1439,14 +1517,116 @@ def _collect_masked_halo_boxes_to_erase(
                 or _is_callout_continuation_line(text)
                 or len(text) <= 12
             )
-        )
-        if is_foreign_caption or is_isolated_masked_callout:
+        ):
             erase_boxes.append({
                 "x0": float(sb["x0"]) - 3.0,
                 "top": float(sb["top"]) - 3.0,
                 "x1": float(sb["x1"]) + 3.0,
                 "bottom": float(sb["bottom"]) + 3.0,
             })
+    return erase_boxes
+
+
+def _collect_scale_caption_boxes_under_foreign_labels(
+    source_img: Any,
+    caption_boxes: list[dict[str, Any]],
+    ortho_protect: list[dict[str, float]],
+    cutting_boxes: list[dict[str, float]],
+    crop_bounds: tuple[int, int, int, int],
+) -> list[dict[str, float]]:
+    """Run zoomed OCR directly under foreign view captions to erase SCALE lines missed by page OCR."""
+    if not caption_boxes:
+        return []
+    try:
+        import numpy as np
+        from PIL import Image
+        from ..core.offline_ocr import get_offline_ocr_status, recognize_image_text
+    except ImportError:
+        return []
+
+    if get_offline_ocr_status().get("status") != "available":
+        return []
+
+    src_w, src_h = source_img.size
+    ux0, uy0, ux1, uy1 = crop_bounds
+    erase_boxes: list[dict[str, float]] = []
+    scale_or_ratio_re = re.compile(r"(?:\bSCALE\b|\b\d+\s*:\s*\d+\b)", re.IGNORECASE)
+
+    for cbox in caption_boxes:
+        cx0, cy0, cx1, cy1 = _box_edges(cbox)
+        ch = max(8.0, cy1 - cy0)
+        sx0 = max(0, int(math.floor(cx0 - 32.0)))
+        sy0 = max(0, int(math.floor(cy1 - 2.0)))
+        sx1 = min(src_w, int(math.ceil(cx1 + 32.0)))
+        sy1 = min(src_h, int(math.ceil(cy1 + max(32.0, ch * 1.8))))
+        if sx1 <= sx0 + 8 or sy1 <= sy0 + 6:
+            continue
+        if not (max(ux0, sx0) < min(ux1, sx1) and max(uy0, sy0) < min(uy1, sy1)):
+            continue
+
+        roi_pil = source_img.crop((sx0, sy0, sx1, sy1)).convert("L")
+        scale = 3
+        pad_px = 16
+        try:
+            resample = getattr(getattr(Image, "Resampling", Image), "BICUBIC", Image.BICUBIC)
+            scaled_pil = roi_pil.resize((roi_pil.width * scale, roi_pil.height * scale), resample)
+            padded_pil = Image.new(
+                "L",
+                (scaled_pil.width + pad_px * 2, scaled_pil.height + pad_px * 2),
+                255,
+            )
+            padded_pil.paste(scaled_pil, (pad_px, pad_px))
+            scaled_pil.close()
+            try:
+                words, ocr_status = recognize_image_text(np.asarray(padded_pil))
+            finally:
+                padded_pil.close()
+        finally:
+            roi_pil.close()
+
+        if ocr_status.get("status") != "completed" or not words:
+            continue
+
+        mapped_words = []
+        for word in words:
+            wb = word.get("bbox_px")
+            if not wb:
+                continue
+            mapped_words.append({
+                **word,
+                "bbox_px": {
+                    "x0": float(sx0) + (float(wb["x0"]) - pad_px) / scale,
+                    "top": float(sy0) + (float(wb["top"]) - pad_px) / scale,
+                    "x1": float(sx0) + (float(wb["x1"]) - pad_px) / scale,
+                    "bottom": float(sy0) + (float(wb["bottom"]) - pad_px) / scale,
+                },
+            })
+
+        for seg in _group_words_into_local_segments(mapped_words, source="offline_tesseract_crop_retry"):
+            text = str(seg.get("text", "")).strip()
+            if not text:
+                continue
+            if not (_SCALE_CAPTION_RE.search(text) or scale_or_ratio_re.search(text)):
+                continue
+            sb = seg["bbox_px"]
+            bx0, by0, bx1, by1 = _box_edges(sb)
+            if any(_intersection_area(pb, sb) > 0 for pb in ortho_protect):
+                continue
+            if any(_intersection_area(cb, sb) > 0 for cb in cutting_boxes):
+                continue
+            if (
+                bx0 <= cx1 + 24.0
+                and cx0 - 24.0 <= bx1
+                and -4.0 <= (by0 - cy1) <= max(28.0, ch * 1.8)
+                and max(float(ux0), bx0 - 3.0) < min(float(ux1), bx1 + 3.0)
+                and max(float(uy0), by0 - 3.0) < min(float(uy1), by1 + 3.0)
+            ):
+                erase_boxes.append({
+                    "x0": bx0 - 3.0,
+                    "top": by0 - 3.0,
+                    "x1": bx1 + 3.0,
+                    "bottom": by1 + 3.0,
+                })
     return erase_boxes
 
 
@@ -2583,6 +2763,20 @@ def generate_orthographic_dataset(
 
                                 # Erase orphaned outer callouts belonging exclusively to masked non-ortho views
                                 ortho_protect = [it["region"]["bbox_px"] for it in clean_ortho_items] + protected_callout_boxes
+                                all_cutting_boxes = [
+                                    tok["bbox_px"]
+                                    for it in clean_ortho_items
+                                    for tok in it["local_cutting_tokens"]
+                                ]
+                                caption_mask_boxes_to_erase.extend(
+                                    _collect_scale_caption_boxes_under_foreign_labels(
+                                        source_img,
+                                        all_page_caption_boxes,
+                                        ortho_protect,
+                                        all_cutting_boxes,
+                                        (ux0, uy0, ux1, uy1),
+                                    )
+                                )
                                 for m_item in masked_candidates:
                                     masked_callouts = _collect_attached_callout_boxes(
                                         m_item["region"],
@@ -2620,6 +2814,7 @@ def generate_orthographic_dataset(
                                                 view_regions,
                                                 ortho_protect,
                                                 (ux0, uy0, ux1, uy1),
+                                                protected_callouts=protected_callout_boxes,
                                             )
                                         )
 
