@@ -601,3 +601,380 @@ def export_qwen_jsonl_dataset(
         encoding="utf-8",
     )
     return summary
+
+
+VALID_REVIEW_STATUSES = frozenset({"draft", "auto_seeded", "verified"})
+
+TASK_DISPLAY_ORDER: dict[str, int] = {
+    "orthographic_sheet": 0,
+    "section": 1,
+    "detail": 2,
+    "isometric": 3,
+}
+
+COMMON_SKETCH_ENTITY_TAGS: dict[str, tuple[str, ...]] = {
+    "orthographic_sheet": (
+        "outer_profile",
+        "through_hole",
+        "blind_hole",
+        "counterbore",
+        "countersink",
+        "slot",
+        "fillet",
+        "chamfer",
+        "rib",
+        "boss",
+        "pocket",
+        "keyway",
+    ),
+    "section": (
+        "stepped_bore",
+        "through_bore",
+        "counterbore",
+        "internal_groove",
+        "keyway",
+        "wall_thickness",
+        "thread",
+        "chamfer",
+        "fillet",
+    ),
+    "detail": (
+        "fillet",
+        "chamfer",
+        "undercut",
+        "o_ring_groove",
+        "thread_relief",
+        "stepped_edge",
+        "corner_radius",
+    ),
+    "isometric": (
+        "3d_isometric_reference",
+        "flanged_housing",
+        "bracket_with_holes",
+        "stepped_shaft",
+        "machined_block",
+        "ribbed_casting",
+    ),
+}
+
+_SCALE_CANDIDATE_RE = re.compile(r"\bSCALE\s+(\d+\s*:\s*\d+)\b", re.IGNORECASE)
+
+
+def sort_qwen_records(records: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Order Qwen records cleanly by task priority then image_id."""
+    return sorted(
+        records,
+        key=lambda rec: (
+            TASK_DISPLAY_ORDER.get(str(rec.get("task") or ""), 99),
+            str(rec.get("image_id") or ""),
+        ),
+    )
+
+
+def load_qwen_annotation_records(annotations_dir: str | Path) -> list[dict[str, Any]]:
+    """Load all per-image Qwen annotation JSON records from a drafts directory."""
+    ann_root = Path(annotations_dir).resolve()
+    if not ann_root.is_dir():
+        return []
+    records: list[dict[str, Any]] = []
+    for path in sorted(ann_root.glob("*.json")):
+        if path.name == "drafts_index.json":
+            continue
+        records.append(_read_json(path))
+    return sort_qwen_records(records)
+
+
+def save_qwen_annotation_record(
+    record: dict[str, Any],
+    annotations_dir: str | Path,
+) -> Path:
+    """Persist one Qwen annotation record to ANNOTATIONS_DIR/{image_id}.json."""
+    image_id = str(record.get("image_id") or "").strip()
+    if not image_id:
+        raise ValueError("Annotation record is missing a valid 'image_id'.")
+    ann_root = Path(annotations_dir).resolve()
+    ann_root.mkdir(parents=True, exist_ok=True)
+    clean_payload = {
+        key: value
+        for key, value in record.items()
+        if not str(key).startswith("_")
+    }
+    target_path = ann_root / f"{image_id}.json"
+    target_path.write_text(
+        json.dumps(clean_payload, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+    return target_path
+
+
+def filter_qwen_records(
+    records: list[dict[str, Any]],
+    *,
+    status_filter: str = "all",
+    task_filter: str = "all",
+    search_query: str = "",
+) -> list[dict[str, Any]]:
+    """Filter loaded Qwen annotation records by review status, task, and text query."""
+    status_norm = str(status_filter or "all").strip().lower()
+    task_norm = str(task_filter or "all").strip().lower()
+    query_norm = str(search_query or "").strip().lower()
+
+    filtered: list[dict[str, Any]] = []
+    for rec in records:
+        status = str(rec.get("review_status") or "draft").lower()
+        task = str(rec.get("task") or "").lower()
+        if status_norm == "needs_review":
+            if status == "verified":
+                continue
+        elif status_norm != "all" and status != status_norm:
+            continue
+        if task_norm != "all" and task != task_norm:
+            continue
+        if query_norm:
+            haystack = " ".join(
+                [
+                    str(rec.get("image_id") or ""),
+                    str(rec.get("source_filename") or ""),
+                    str(rec.get("source_drawing_id") or ""),
+                    str(rec.get("image_rel_path") or ""),
+                ]
+            ).lower()
+            if query_norm not in haystack:
+                continue
+        filtered.append(rec)
+    return filtered
+
+
+def summarize_qwen_records(records: list[dict[str, Any]]) -> dict[str, Any]:
+    """Compute progress and per-task counts for the GUI header and export check."""
+    status_counts: Counter[str] = Counter()
+    task_counts: Counter[str] = Counter()
+    verified_by_task: Counter[str] = Counter()
+
+    for rec in records:
+        status = str(rec.get("review_status") or "draft")
+        task = str(rec.get("task") or "unknown")
+        status_counts[status] += 1
+        task_counts[task] += 1
+        if status in {"verified", "auto_seeded"}:
+            verified_by_task[task] += 1
+
+    total = len(records)
+    ready_count = status_counts["verified"] + status_counts["auto_seeded"]
+    return {
+        "total": total,
+        "verified": status_counts["verified"],
+        "auto_seeded": status_counts["auto_seeded"],
+        "draft": status_counts["draft"],
+        "ready_for_strict_export": total > 0 and status_counts["draft"] == 0,
+        "ready_ratio": (ready_count / total) if total else 0.0,
+        "task_counts": dict(sorted(task_counts.items())),
+        "verified_by_task": dict(sorted(verified_by_task.items())),
+    }
+
+
+def parse_tag_input(raw_text: str) -> list[str]:
+    """Split comma/newline-separated dimension or feature tags cleanly without empty entries."""
+    items: list[str] = []
+    seen: set[str] = set()
+    for chunk in re.split(r"[,;\n]+", str(raw_text or "")):
+        cleaned = " ".join(chunk.strip().split())
+        if not cleaned or cleaned in seen:
+            continue
+        seen.add(cleaned)
+        items.append(cleaned)
+    return items
+
+
+def _clean_ocr_dimension_text(raw_text: str, kind: str) -> str | None:
+    text = " ".join(str(raw_text or "").strip().split())
+    if not text:
+        return None
+    if kind == "linear":
+        # Ignore bare decimals/integers equal to 0 or wildly noisy > 100000
+        try:
+            numeric = float(re.sub(r"[^0-9.\-+]", "", text.split()[0]))
+        except (ValueError, IndexError):
+            return None
+        if numeric <= 0 or numeric > 100000:
+            return None
+    return text
+
+
+def extract_dimension_candidates_from_ocr_words(
+    words: list[dict[str, Any]],
+    *,
+    views: list[dict[str, Any]] | None = None,
+    image_size_px: tuple[int, int] | None = None,
+) -> dict[str, Any]:
+    """Extract clean CAD dimension strings and hints from offline OCR word detections."""
+    from .drawing_interpreter import (
+        _dimension_annotations,
+        _projection_convention,
+        _text_lines,
+    )
+
+    lines = _text_lines(words)
+    projection_hint = _projection_convention(lines)
+
+    scale_hint: str | None = None
+    filtered_lines: list[dict[str, Any]] = []
+    for line in lines:
+        line_text = str(line.get("text") or "")
+        scale_match = _SCALE_CANDIDATE_RE.search(line_text)
+        if scale_match:
+            if scale_hint is None:
+                scale_hint = re.sub(r"\s+", "", scale_match.group(1))
+            stripped = _SCALE_CANDIDATE_RE.sub(" ", line_text).strip()
+            if not stripped:
+                continue
+            cloned = dict(line)
+            cloned["text"] = stripped
+            filtered_lines.append(cloned)
+        else:
+            filtered_lines.append(line)
+
+    interp_views: list[dict[str, Any]] = []
+    for idx, view in enumerate(views or [], start=1):
+        bbox = view.get("bbox_2d")
+        if not isinstance(bbox, list) or len(bbox) != 4:
+            continue
+        x1, y1, x2, y2 = (float(v) for v in bbox)
+        interp_views.append({
+            "view_id": str(view.get("view_id") or f"view-{idx:02d}"),
+            "bbox_px": {
+                "x": x1,
+                "y": y1,
+                "width": max(1.0, x2 - x1),
+                "height": max(1.0, y2 - y1),
+            },
+        })
+
+    if image_size_px is not None:
+        img_w, img_h = image_size_px
+    else:
+        max_x = max((float(w.get("bbox_px", {}).get("x1", 0)) for w in words), default=800.0)
+        max_y = max((float(w.get("bbox_px", {}).get("bottom", 0)) for w in words), default=600.0)
+        img_w, img_h = int(max(1.0, max_x)), int(max(1.0, max_y))
+
+    page_stub = {"width_px": img_w, "height_px": img_h}
+    annotations = _dimension_annotations(filtered_lines, interp_views, page_stub)
+
+    all_candidates: list[str] = []
+    by_view: dict[str, list[str]] = {v["view_id"]: [] for v in interp_views}
+    unassigned: list[str] = []
+
+    for ann in annotations:
+        cleaned = _clean_ocr_dimension_text(
+            ann.get("raw_text", ""),
+            str(ann.get("dimension_type") or ""),
+        )
+        if not cleaned:
+            continue
+        if cleaned not in all_candidates:
+            all_candidates.append(cleaned)
+        cand_view_id = ann.get("candidate_view_id")
+        if cand_view_id and cand_view_id in by_view:
+            if cleaned not in by_view[cand_view_id]:
+                by_view[cand_view_id].append(cleaned)
+        else:
+            if cleaned not in unassigned:
+                unassigned.append(cleaned)
+
+    return {
+        "all_candidates": all_candidates,
+        "by_view": by_view,
+        "unassigned": unassigned,
+        "projection_hint": projection_hint,
+        "scale_hint": scale_hint,
+    }
+
+
+def compute_canvas_fit_transform(
+    img_w: int,
+    img_h: int,
+    canvas_w: int,
+    canvas_h: int,
+    *,
+    zoom: float = 1.0,
+    pan_x: float = 0.0,
+    pan_y: float = 0.0,
+    padding: int = 16,
+) -> tuple[float, float, float]:
+    """Compute (scale, offset_x, offset_y) mapping original image px to canvas px."""
+    if img_w <= 0 or img_h <= 0:
+        raise ValueError("Image dimensions must be positive.")
+    avail_w = max(32.0, float(canvas_w) - 2.0 * padding)
+    avail_h = max(32.0, float(canvas_h) - 2.0 * padding)
+    base_scale = min(avail_w / float(img_w), avail_h / float(img_h))
+    scale = max(0.05, base_scale * max(0.1, float(zoom)))
+    drawn_w = float(img_w) * scale
+    drawn_h = float(img_h) * scale
+    offset_x = (float(canvas_w) - drawn_w) / 2.0 + float(pan_x)
+    offset_y = (float(canvas_h) - drawn_h) / 2.0 + float(pan_y)
+    return scale, offset_x, offset_y
+
+
+def image_bbox_to_canvas(
+    bbox_2d: list[Any],
+    transform: tuple[float, float, float],
+) -> tuple[float, float, float, float]:
+    """Map an image-pixel [x1, y1, x2, y2] box to canvas display coordinates."""
+    scale, offset_x, offset_y = transform
+    x1, y1, x2, y2 = (float(v) for v in bbox_2d)
+    return (
+        x1 * scale + offset_x,
+        y1 * scale + offset_y,
+        x2 * scale + offset_x,
+        y2 * scale + offset_y,
+    )
+
+
+def canvas_bbox_to_image(
+    canvas_bbox: tuple[float, float, float, float],
+    transform: tuple[float, float, float],
+    img_w: int,
+    img_h: int,
+) -> list[int]:
+    """Convert canvas display coordinates back to clamped original-image [x1, y1, x2, y2]."""
+    scale, offset_x, offset_y = transform
+    if scale <= 0:
+        raise ValueError("Transform scale must be positive.")
+    cx1, cy1, cx2, cy2 = (float(v) for v in canvas_bbox)
+    lx1, lx2 = min(cx1, cx2), max(cx1, cx2)
+    ly1, ly2 = min(cy1, cy2), max(cy1, cy2)
+    ix1 = (lx1 - offset_x) / scale
+    iy1 = (ly1 - offset_y) / scale
+    ix2 = (lx2 - offset_x) / scale
+    iy2 = (ly2 - offset_y) / scale
+    return _clamp_bbox_2d([ix1, iy1, ix2, iy2], int(img_w), int(img_h))
+
+
+def hit_test_bbox_handle(
+    cx: float,
+    cy: float,
+    canvas_bbox: tuple[float, float, float, float],
+    *,
+    handle_radius: float = 8.0,
+) -> str | None:
+    """Return resize handle ('nw','ne','sw','se','n','s','e','w'), 'move', or None."""
+    x1, y1, x2, y2 = canvas_bbox
+    mx = (x1 + x2) / 2.0
+    my = (y1 + y2) / 2.0
+    handles = (
+        ("nw", x1, y1),
+        ("ne", x2, y1),
+        ("sw", x1, y2),
+        ("se", x2, y2),
+        ("n", mx, y1),
+        ("s", mx, y2),
+        ("w", x1, my),
+        ("e", x2, my),
+    )
+    for name, hx, hy in handles:
+        if abs(cx - hx) <= handle_radius and abs(cy - hy) <= handle_radius:
+            return name
+    if x1 <= cx <= x2 and y1 <= cy <= y2:
+        return "move"
+    return None
+
