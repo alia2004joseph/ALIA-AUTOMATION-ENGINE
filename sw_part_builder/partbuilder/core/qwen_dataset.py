@@ -863,6 +863,7 @@ def extract_dimension_candidates_from_ocr_words(
     all_candidates: list[str] = []
     by_view: dict[str, list[str]] = {v["view_id"]: [] for v in interp_views}
     unassigned: list[str] = []
+    tokens: list[dict[str, Any]] = []
 
     for ann in annotations:
         cleaned = _clean_ocr_dimension_text(
@@ -881,10 +882,25 @@ def extract_dimension_candidates_from_ocr_words(
             if cleaned not in unassigned:
                 unassigned.append(cleaned)
 
+        box = ann.get("bbox_px") or {}
+        if all(k in box for k in ("x0", "top", "x1", "bottom")):
+            tok_box = _clamp_bbox_2d(
+                [box["x0"], box["top"], box["x1"], box["bottom"]],
+                max(2, int(img_w)),
+                max(2, int(img_h)),
+            )
+            tokens.append({
+                "text": cleaned,
+                "bbox_2d": tok_box,
+                "kind": str(ann.get("dimension_type") or "linear"),
+                "candidate_view_id": cand_view_id,
+            })
+
     return {
         "all_candidates": all_candidates,
         "by_view": by_view,
         "unassigned": unassigned,
+        "tokens": tokens,
         "projection_hint": projection_hint,
         "scale_hint": scale_hint,
     }
@@ -977,4 +993,195 @@ def hit_test_bbox_handle(
     if x1 <= cx <= x2 and y1 <= cy <= y2:
         return "move"
     return None
+
+
+def infer_orthographic_view_roles(
+    views: list[dict[str, Any]],
+    projection_standard: str = "third_angle",
+) -> list[str]:
+    """Heuristically guess orthographic roles ('front', 'top', 'right', etc.) from layout."""
+    if not views:
+        return []
+    if len(views) == 1:
+        return ["front"]
+
+    boxes: list[tuple[float, float, float, float]] = []
+    for v in views:
+        b = v.get("bbox_2d") or [0, 0, 10, 10]
+        x1, y1, x2, y2 = (float(x) for x in b)
+        w = max(1.0, x2 - x1)
+        h = max(1.0, y2 - y1)
+        boxes.append((x1 + w / 2.0, y1 + h / 2.0, w, h))
+
+    # Anchor candidate: most orthogonal projections aligned (same row or column), tie-break by area
+    def _anchor_score(idx: int) -> tuple[int, float]:
+        ax, ay, aw, ah = boxes[idx]
+        aligned_count = 0
+        for j, (bx, by, bw, bh) in enumerate(boxes):
+            if j == idx:
+                continue
+            same_col = abs(bx - ax) <= max(aw, bw) * 0.65
+            same_row = abs(by - ay) <= max(ah, bh) * 0.65
+            if same_col or same_row:
+                aligned_count += 1
+        return (aligned_count, aw * ah)
+
+    anchor_idx = max(range(len(views)), key=_anchor_score)
+    ax, ay, aw, ah = boxes[anchor_idx]
+    roles = ["unknown"] * len(views)
+    roles[anchor_idx] = "front"
+    used_roles = {"front"}
+
+    is_first = str(projection_standard or "").lower() == "first_angle"
+
+    # Sort remaining views by proximity to anchor so primary views claim cardinal roles first
+    other_indices = sorted(
+        (i for i in range(len(views)) if i != anchor_idx),
+        key=lambda i: math.hypot(boxes[i][0] - ax, boxes[i][1] - ay),
+    )
+
+    for idx in other_indices:
+        bx, by, bw, bh = boxes[idx]
+        dx = bx - ax
+        dy = by - ay
+        same_col = abs(dx) <= max(aw, bw) * 0.65
+        same_row = abs(dy) <= max(ah, bh) * 0.65
+
+        candidate: str | None = None
+        if same_col and not same_row:
+            if dy < 0:
+                candidate = "bottom" if is_first else "top"
+            else:
+                candidate = "top" if is_first else "bottom"
+        elif same_row and not same_col:
+            if dx > 0:
+                candidate = "left" if is_first else "right"
+            else:
+                candidate = "right" if is_first else "left"
+        else:
+            # Diagonal or secondary offset: pick dominant axis
+            if abs(dy) >= abs(dx):
+                candidate = ("bottom" if is_first else "top") if dy < 0 else ("top" if is_first else "bottom")
+            else:
+                candidate = ("left" if is_first else "right") if dx > 0 else ("right" if is_first else "left")
+
+        if candidate in used_roles:
+            if candidate in {"left", "right"} and "back" not in used_roles:
+                candidate = "back"
+            else:
+                candidate = "auxiliary"
+        roles[idx] = candidate
+        used_roles.add(candidate)
+
+    return roles
+
+
+def estimate_geometry_feature_tags(
+    gray_pixels: Any,
+    *,
+    bbox_2d: list[Any] | None = None,
+    task: str = "orthographic_sheet",
+) -> list[str]:
+    """Deterministically pre-seed coarse 2D CAD feature tags from grayscale crop geometry."""
+    try:
+        import cv2
+        import numpy as np
+    except ImportError:
+        if task == "orthographic_sheet":
+            return ["outer_profile"]
+        if task == "section":
+            return ["stepped_bore"]
+        if task == "detail":
+            return ["fillet"]
+        return []
+
+    arr = np.asarray(gray_pixels)
+    if arr.ndim == 3:
+        arr = cv2.cvtColor(arr, cv2.COLOR_RGB2GRAY)
+    if arr.ndim != 2 or arr.size == 0:
+        return []
+
+    h_img, w_img = arr.shape[:2]
+    if bbox_2d is not None and len(bbox_2d) == 4:
+        x1, y1, x2, y2 = _clamp_bbox_2d(bbox_2d, w_img, h_img)
+        roi = arr[y1:y2, x1:x2]
+    else:
+        roi = arr
+
+    if roi.size == 0 or min(roi.shape[:2]) < 16:
+        return []
+
+    _, inv = cv2.threshold(roi, 0, 255, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU)
+    contours, hierarchy = cv2.findContours(inv, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+    if not contours:
+        return []
+
+    roi_area = float(roi.shape[0] * roi.shape[1])
+    has_outer = False
+    has_circle_hole = False
+    has_slot = False
+    has_fillet_or_step = False
+
+    for idx, cnt in enumerate(contours):
+        area = float(cv2.contourArea(cnt))
+        if area < max(36.0, roi_area * 0.0015):
+            continue
+        x, y, w, h = cv2.boundingRect(cnt)
+        perim = float(cv2.arcLength(cnt, True))
+        circularity = (4.0 * math.pi * area / (perim * perim)) if perim > 1e-3 else 0.0
+        aspect = max(w, h) / max(1.0, min(w, h))
+        is_inner = hierarchy is not None and hierarchy[0][idx][3] != -1
+
+        if not is_inner and area >= roi_area * 0.03:
+            has_outer = True
+        if circularity >= 0.72 and area < roi_area * 0.45 and 0.75 <= (w / max(1, h)) <= 1.33:
+            has_circle_hole = True
+        elif is_inner and aspect >= 2.2 and circularity >= 0.35:
+            has_slot = True
+        elif len(cv2.approxPolyDP(cnt, 0.015 * perim, True)) >= 6:
+            has_fillet_or_step = True
+
+    # Also detect prominent circles via HoughCircles for dashed/centerlined bore holes
+    if not has_circle_hole:
+        blurred = cv2.GaussianBlur(roi, (5, 5), 1.0)
+        min_r = max(5, min(roi.shape[:2]) // 32)
+        max_r = max(min_r + 2, min(roi.shape[:2]) // 3)
+        circles = cv2.HoughCircles(
+            blurred,
+            cv2.HOUGH_GRADIENT,
+            dp=1.2,
+            minDist=max(12, min_r * 2),
+            param1=100,
+            param2=32,
+            minRadius=min_r,
+            maxRadius=max_r,
+        )
+        if circles is not None and circles.size > 0:
+            has_circle_hole = True
+
+    tags: list[str] = []
+    if task == "orthographic_sheet":
+        if has_outer or not has_circle_hole:
+            tags.append("outer_profile")
+        if has_circle_hole:
+            tags.append("through_hole")
+        if has_slot:
+            tags.append("slot")
+        if has_fillet_or_step and "fillet" not in tags:
+            tags.append("fillet")
+    elif task == "section":
+        if has_circle_hole or has_outer:
+            tags.append("stepped_bore")
+        tags.append("wall_thickness")
+        if has_fillet_or_step:
+            tags.append("chamfer")
+    elif task == "detail":
+        if has_fillet_or_step:
+            tags.append("fillet")
+        if has_circle_hole:
+            tags.append("o_ring_groove")
+        if not tags:
+            tags.append("stepped_edge")
+    return tags
+
 

@@ -398,3 +398,134 @@ def test_qwen_annotation_service_workflow(tmp_path: Path, monkeypatch):
     assert rebuilt["review_status"] == "draft"
     assert rebuilt["target"]["views"][0]["role"] == "unknown"
 
+
+def test_infer_roles_tokens_and_auto_annotate_dataset(tmp_path: Path, monkeypatch):
+    from partbuilder.services import qwen_annotation_service
+
+    # 1. Orthographic role heuristics (third_angle vs first_angle)
+    views_layout = [
+        {"view_id": "view-01", "bbox_2d": [100, 40, 300, 140]},   # above front
+        {"view_id": "view-02", "bbox_2d": [100, 180, 300, 320]},  # central anchor -> front
+        {"view_id": "view-03", "bbox_2d": [360, 180, 500, 320]},  # right of front
+    ]
+    assert qwen_dataset.infer_orthographic_view_roles(views_layout, "third_angle") == [
+        "top",
+        "front",
+        "right",
+    ]
+    assert qwen_dataset.infer_orthographic_view_roles(views_layout, "first_angle") == [
+        "bottom",
+        "front",
+        "left",
+    ]
+
+    # 2. PDF word mapping to crop-relative px & token bbox extraction
+    mapped = qwen_annotation_service._map_pdf_words_to_crop_px(
+        [{"text": "Ø30", "x0": 150.0, "top": 120.0, "x1": 190.0, "bottom": 135.0}],
+        page_width_pt=600.0,
+        page_height_pt=400.0,
+        orig_w=1200,
+        orig_h=800,
+        crop_coords={"x": 200, "y": 100, "width": 600, "height": 500},
+    )
+    assert len(mapped) == 1
+    assert mapped[0]["bbox_px"]["x0"] == pytest.approx(100.0)
+    assert mapped[0]["bbox_px"]["top"] == pytest.approx(140.0)
+
+    # 3. Full auto-annotation on unverified drafts (and source PDF folder discovery)
+    src_dir = tmp_path / "source_drawings"
+    dataset_root = tmp_path / "orthographic_v1"
+    meta_dir = dataset_root / "metadata"
+    _make_dummy_png(src_dir / "Plate.png", 1200, 900)
+    _make_dummy_png(dataset_root / "images" / "ORTHO_0001.png", 800, 500)
+    _make_dummy_png(dataset_root / "images" / "ORTHO_0002.png", 500, 400)
+
+    _write_json(
+        meta_dir / "extraction_report.json",
+        {"input_directory": str(src_dir)},
+    )
+    _write_json(
+        meta_dir / "ORTHO_0001.json",
+        {
+            "image_id": "ORTHO_0001",
+            "source_filename": "Plate.png",
+            "source_reference": "Plate.png",
+            "source_drawing_id": "Plate_p001",
+            "page_number": 1,
+            "view_category": "orthographic",
+            "extraction_status": "accepted",
+            "output_image_path": "images/ORTHO_0001.png",
+            "original_image_dimensions": {"width": 1200, "height": 900},
+            "crop_coordinates": {"x": 100, "y": 80, "width": 800, "height": 500},
+            "crop_dimensions": {"width": 800, "height": 500},
+            "included_views": [
+                {"view_id": "view-01", "bbox_px": {"x": 140, "y": 100, "width": 220, "height": 120}},
+                {"view_id": "view-02", "bbox_px": {"x": 140, "y": 260, "width": 220, "height": 180}},
+                {"view_id": "view-03", "bbox_px": {"x": 420, "y": 260, "width": 180, "height": 180}},
+            ],
+        },
+    )
+    _write_json(
+        meta_dir / "ORTHO_0002.json",
+        {
+            "image_id": "ORTHO_0002",
+            "source_filename": "Plate.png",
+            "source_reference": "Plate.png",
+            "source_drawing_id": "Plate2_p001",
+            "page_number": 1,
+            "view_category": "orthographic",
+            "extraction_status": "accepted",
+            "output_image_path": "images/ORTHO_0002.png",
+            "crop_coordinates": {"x": 0, "y": 0, "width": 500, "height": 400},
+            "crop_dimensions": {"width": 500, "height": 400},
+            "included_views": [
+                {"view_id": "view-01", "bbox_px": {"x": 40, "y": 40, "width": 400, "height": 300}},
+            ],
+        },
+    )
+
+    session = qwen_annotation_service.open_qwen_dataset_folder(dataset_root, auto_seed=True)
+    assert session["source_input_dir"] == src_dir.resolve()
+
+    # Pre-verify ORTHO_0002 so auto-annotate must leave it untouched
+    rec2 = next(r for r in session["records"] if r["image_id"] == "ORTHO_0002")
+    rec2["review_status"] = "verified"
+    rec2["target"]["views"][0]["dimensions"] = ["CUSTOM_99"]
+    qwen_annotation_service.save_annotation_record(rec2, dataset_root, mark_verified=True)
+
+    monkeypatch.setattr(
+        qwen_annotation_service,
+        "get_offline_ocr_status",
+        lambda: {"status": "available", "engine": "Tesseract"},
+    )
+    monkeypatch.setattr(
+        qwen_annotation_service,
+        "recognize_image_text",
+        lambda _img: (
+            [{"text": "Ø18", "bbox_px": {"x0": 80, "top": 210, "x1": 120, "bottom": 225}}],
+            {"status": "available"},
+        ),
+    )
+
+    res = qwen_annotation_service.auto_annotate_dataset(
+        session["records"], dataset_root, only_unprocessed=True
+    )
+    assert res["processed"] == 1  # only ORTHO_0001; verified ORTHO_0002 skipped
+    rec1 = next(r for r in session["records"] if r["image_id"] == "ORTHO_0001")
+    assert [v["role"] for v in rec1["target"]["views"]] == ["top", "front", "right"]
+    assert "Ø18" in rec1["target"]["views"][1]["dimensions"]
+    assert rec2["target"]["views"][0]["dimensions"] == ["CUSTOM_99"]
+
+    cached = qwen_annotation_service.load_cached_token_info("ORTHO_0001", dataset_root)
+    assert cached["auto_annotated"] is True
+    assert cached["tokens"][0]["text"] == "Ø18"
+    assert len(cached["tokens"][0]["bbox_2d"]) == 4
+
+    # Source page reference returns raster image + exact crop highlight rectangle
+    src_ref = qwen_annotation_service.load_source_page_reference(
+        "ORTHO_0001", dataset_root, include_image=True
+    )
+    assert src_ref["status"] == "ok"
+    assert src_ref["crop_bbox_on_page"] == [100, 80, 900, 580]
+
+

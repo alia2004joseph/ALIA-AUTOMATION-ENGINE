@@ -1,4 +1,4 @@
-"""Service workflows for GUI-assisted Qwen2.5-VL-3B annotation and Colab export."""
+"""Service workflows for GUI-assisted Qwen2.5-VL-3B annotation, auto-pre-annotation, source PDF lookup, and Colab export."""
 from __future__ import annotations
 
 from collections.abc import Callable
@@ -12,8 +12,10 @@ from ..core.qwen_dataset import (
     DEFAULT_MAX_PIXELS,
     DEFAULT_MIN_PIXELS,
     build_draft_annotation_from_metadata,
+    estimate_geometry_feature_tags,
     export_qwen_jsonl_dataset,
     extract_dimension_candidates_from_ocr_words,
+    infer_orthographic_view_roles,
     load_qwen_annotation_records,
     prepare_qwen_draft_annotations,
     save_qwen_annotation_record,
@@ -27,6 +29,328 @@ def _annotations_root(dataset_root: Path, annotations_dir: Path | None = None) -
     if annotations_dir is not None:
         return Path(annotations_dir).resolve()
     return dataset_root / "qwen_annotations" / "drafts"
+
+
+def _token_cache_dir(dataset_root: Path) -> Path:
+    return dataset_root / "qwen_annotations" / ".token_cache"
+
+
+def _studio_config_path(dataset_root: Path) -> Path:
+    return dataset_root / "qwen_annotations" / "studio_config.json"
+
+
+def _read_json_safe(path: Path) -> dict[str, Any] | None:
+    if not path.is_file():
+        return None
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
+def resolve_source_input_dir(dataset_dir: str | Path) -> Path | None:
+    """Resolve the original source drawings root folder from studio config or extraction_report.json."""
+    dataset_root = Path(dataset_dir).expanduser().resolve()
+    cfg = _read_json_safe(_studio_config_path(dataset_root))
+    if cfg and cfg.get("source_input_dir"):
+        cand = Path(str(cfg["source_input_dir"])).expanduser()
+        if cand.is_dir():
+            return cand.resolve()
+
+    report = _read_json_safe(dataset_root / "metadata" / "extraction_report.json")
+    if report and report.get("input_directory"):
+        cand = Path(str(report["input_directory"])).expanduser()
+        if cand.is_dir():
+            return cand.resolve()
+    return None
+
+
+def save_source_input_dir(dataset_dir: str | Path, source_dir: str | Path) -> Path:
+    """Remember a user-selected source PDF/drawings root for side-by-side preview."""
+    dataset_root = Path(dataset_dir).expanduser().resolve()
+    cfg_path = _studio_config_path(dataset_root)
+    cfg_path.parent.mkdir(parents=True, exist_ok=True)
+    cfg = _read_json_safe(cfg_path) or {}
+    resolved = Path(source_dir).expanduser().resolve()
+    cfg["source_input_dir"] = str(resolved)
+    cfg_path.write_text(json.dumps(cfg, indent=2) + "\n", encoding="utf-8")
+    return resolved
+
+
+def load_image_metadata_context(image_id: str, dataset_dir: str | Path) -> dict[str, Any]:
+    """Load source file, page number, and crop coordinates for an image from metadata/."""
+    dataset_root = Path(dataset_dir).resolve()
+    meta = _read_json_safe(dataset_root / "metadata" / f"{image_id}.json") or {}
+    return {
+        "image_id": image_id,
+        "source_filename": str(meta.get("source_filename") or ""),
+        "source_reference": str(meta.get("source_reference") or ""),
+        "page_number": int(meta.get("page_number") or 1),
+        "crop_coordinates": meta.get("crop_coordinates") or None,
+        "original_image_dimensions": meta.get("original_image_dimensions") or None,
+    }
+
+
+def resolve_source_file_for_image(
+    meta_ctx: dict[str, Any],
+    source_root: str | Path | None,
+) -> Path | None:
+    """Locate the original PDF or raster drawing file corresponding to a metadata record."""
+    if source_root is None:
+        return None
+    root = Path(source_root).expanduser()
+    if not root.is_dir():
+        return None
+
+    rel_ref = str(meta_ctx.get("source_reference") or "").strip()
+    if rel_ref:
+        cand = Path(rel_ref)
+        if not cand.is_absolute():
+            cand = root / rel_ref
+        if cand.is_file():
+            return cand.resolve()
+
+    filename = str(meta_ctx.get("source_filename") or "").strip()
+    if filename:
+        direct = root / filename
+        if direct.is_file():
+            return direct.resolve()
+        for found in root.rglob(filename):
+            if found.is_file():
+                return found.resolve()
+    return None
+
+
+def _map_pdf_words_to_crop_px(
+    raw_words: list[dict[str, Any]],
+    *,
+    page_width_pt: float,
+    page_height_pt: float,
+    orig_w: int,
+    orig_h: int,
+    crop_coords: dict[str, Any] | None,
+    region_pt: tuple[float, float, float, float] | None = None,
+) -> list[dict[str, Any]]:
+    """Transform pdfplumber page words into crop-relative pixel boxes matching Qwen crop."""
+    if page_width_pt <= 0 or page_height_pt <= 0 or orig_w <= 0 or orig_h <= 0:
+        return []
+
+    if region_pt is not None:
+        rx0, rtop, rx1, rbottom = region_pt
+        rw = max(1e-6, rx1 - rx0)
+        rh = max(1e-6, rbottom - rtop)
+    else:
+        rx0, rtop, rw, rh = 0.0, 0.0, page_width_pt, page_height_pt
+
+    sx = float(orig_w) / rw
+    sy = float(orig_h) / rh
+    cx = float((crop_coords or {}).get("x", 0.0))
+    cy = float((crop_coords or {}).get("y", 0.0))
+    cw = float((crop_coords or {}).get("width", orig_w))
+    ch = float((crop_coords or {}).get("height", orig_h))
+
+    mapped: list[dict[str, Any]] = []
+    for word in raw_words:
+        text = str(word.get("text") or "").strip()
+        if not text:
+            continue
+        x0 = (float(word["x0"]) - rx0) * sx - cx
+        top = (float(word["top"]) - rtop) * sy - cy
+        x1 = (float(word["x1"]) - rx0) * sx - cx
+        bottom = (float(word["bottom"]) - rtop) * sy - cy
+        if x1 < -12 or bottom < -12 or x0 > cw + 12 or top > ch + 12:
+            continue
+        mapped.append({
+            "text": text,
+            "bbox_px": {
+                "x0": max(0.0, x0),
+                "top": max(0.0, top),
+                "x1": min(cw, max(x0 + 1.0, x1)),
+                "bottom": min(ch, max(top + 1.0, bottom)),
+            },
+            "recognition_method": "native_pdf_text_pattern",
+        })
+    return mapped
+
+
+def _matching_embedded_region_pt(
+    page: Any,
+    orig_w: int,
+    orig_h: int,
+) -> tuple[float, float, float, float] | None:
+    """Return placed PDF box (x0, top, x1, bottom) if orig_w×orig_h matches an embedded image."""
+    for img in getattr(page, "images", None) or []:
+        srcsize = img.get("srcsize") or (0, 0)
+        if len(srcsize) != 2:
+            continue
+        if abs(int(srcsize[0]) - orig_w) <= 2 and abs(int(srcsize[1]) - orig_h) <= 2:
+            return (
+                float(img.get("x0", 0.0)),
+                float(img.get("top", 0.0)),
+                float(img.get("x1", page.width)),
+                float(img.get("bottom", page.height)),
+            )
+    return None
+
+
+def load_source_page_reference(
+    image_id: str,
+    dataset_dir: str | Path,
+    *,
+    source_root: str | Path | None = None,
+    render_dpi: int = 150,
+    include_image: bool = True,
+) -> dict[str, Any]:
+    """Load the original PDF/raster drawing page + crop highlight rectangle + native PDF words."""
+    dataset_root = Path(dataset_dir).resolve()
+    resolved_root = Path(source_root).resolve() if source_root else resolve_source_input_dir(dataset_root)
+    meta_ctx = load_image_metadata_context(image_id, dataset_root)
+    src_path = resolve_source_file_for_image(meta_ctx, resolved_root)
+    page_num = int(meta_ctx.get("page_number") or 1)
+    crop_coords = meta_ctx.get("crop_coordinates")
+    orig_dims = meta_ctx.get("original_image_dimensions") or {}
+    orig_w = int(orig_dims.get("width") or 0)
+    orig_h = int(orig_dims.get("height") or 0)
+
+    if src_path is None:
+        return {
+            "status": "missing_source",
+            "source_path": None,
+            "source_filename": meta_ctx.get("source_filename", ""),
+            "page_number": page_num,
+            "image": None,
+            "crop_bbox_on_page": None,
+            "native_words_in_crop": [],
+            "error": (
+                f"Original drawing '{meta_ctx.get('source_filename') or image_id}' not found. "
+                "Click 'Source PDFs...' to point to your drawings folder."
+            ),
+        }
+
+    try:
+        if src_path.suffix.lower() == ".pdf":
+            import pdfplumber
+
+            with pdfplumber.open(src_path) as pdf:
+                if not pdf.pages:
+                    raise ValueError("PDF has 0 pages.")
+                p_idx = max(0, min(len(pdf.pages) - 1, page_num - 1))
+                page = pdf.pages[p_idx]
+                raw_words = page.extract_words(
+                    keep_blank_chars=False,
+                    x_tolerance=2,
+                    y_tolerance=2,
+                ) or []
+                embedded_region = (
+                    _matching_embedded_region_pt(page, orig_w, orig_h)
+                    if orig_w > 0 and orig_h > 0
+                    else None
+                )
+                native_words = _map_pdf_words_to_crop_px(
+                    raw_words,
+                    page_width_pt=float(page.width),
+                    page_height_pt=float(page.height),
+                    orig_w=orig_w,
+                    orig_h=orig_h,
+                    crop_coords=crop_coords,
+                    region_pt=embedded_region,
+                )
+
+                page_image = None
+                crop_bbox_on_page = None
+                if include_image:
+                    rendered = page.to_image(resolution=render_dpi).original.convert("RGB")
+                    rw, rh = rendered.size
+                    page_image = rendered
+                    if crop_coords and orig_w > 0 and orig_h > 0:
+                        cx = float(crop_coords.get("x", 0.0))
+                        cy = float(crop_coords.get("y", 0.0))
+                        cw = float(crop_coords.get("width", 0.0))
+                        ch = float(crop_coords.get("height", 0.0))
+                        if embedded_region is not None:
+                            rx0, rtop, rx1, rbottom = embedded_region
+                            sx_pt = (rx1 - rx0) / float(orig_w)
+                            sy_pt = (rbottom - rtop) / float(orig_h)
+                            x1_pt = rx0 + cx * sx_pt
+                            y1_pt = rtop + cy * sy_pt
+                            x2_pt = rx0 + (cx + cw) * sx_pt
+                            y2_pt = rtop + (cy + ch) * sy_pt
+                            crop_bbox_on_page = [
+                                int(round(x1_pt * rw / float(page.width))),
+                                int(round(y1_pt * rh / float(page.height))),
+                                int(round(x2_pt * rw / float(page.width))),
+                                int(round(y2_pt * rh / float(page.height))),
+                            ]
+                        else:
+                            crop_bbox_on_page = [
+                                int(round(cx * rw / float(orig_w))),
+                                int(round(cy * rh / float(orig_h))),
+                                int(round((cx + cw) * rw / float(orig_w))),
+                                int(round((cy + ch) * rh / float(orig_h))),
+                            ]
+            return {
+                "status": "ok",
+                "source_path": src_path,
+                "source_filename": src_path.name,
+                "page_number": page_num,
+                "image": page_image,
+                "crop_bbox_on_page": crop_bbox_on_page,
+                "native_words_in_crop": native_words,
+            }
+
+        # Raster source drawing
+        from PIL import Image
+
+        page_image = None
+        crop_bbox_on_page = None
+        if include_image:
+            with Image.open(src_path) as src:
+                page_image = src.convert("RGB")
+            if crop_coords:
+                cx = int(round(float(crop_coords.get("x", 0.0))))
+                cy = int(round(float(crop_coords.get("y", 0.0))))
+                cw = int(round(float(crop_coords.get("width", 0.0))))
+                ch = int(round(float(crop_coords.get("height", 0.0))))
+                crop_bbox_on_page = [cx, cy, cx + cw, cy + ch]
+        return {
+            "status": "ok",
+            "source_path": src_path,
+            "source_filename": src_path.name,
+            "page_number": page_num,
+            "image": page_image,
+            "crop_bbox_on_page": crop_bbox_on_page,
+            "native_words_in_crop": [],
+        }
+    except Exception as exc:
+        return {
+            "status": "error",
+            "source_path": src_path,
+            "source_filename": src_path.name,
+            "page_number": page_num,
+            "image": None,
+            "crop_bbox_on_page": None,
+            "native_words_in_crop": [],
+            "error": str(exc),
+        }
+
+
+def load_cached_token_info(image_id: str, dataset_dir: str | Path) -> dict[str, Any]:
+    """Load cached clickable dimension token boxes & auto-annotation marker."""
+    cache_path = _token_cache_dir(Path(dataset_dir).resolve()) / f"{image_id}.json"
+    return _read_json_safe(cache_path) or {}
+
+
+def save_cached_token_info(
+    image_id: str,
+    dataset_dir: str | Path,
+    payload: dict[str, Any],
+) -> Path:
+    cache_dir = _token_cache_dir(Path(dataset_dir).resolve())
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    cache_path = cache_dir / f"{image_id}.json"
+    cache_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    return cache_path
 
 
 def open_qwen_dataset_folder(
@@ -74,6 +398,7 @@ def open_qwen_dataset_folder(
         "dataset_dir": dataset_root,
         "annotations_dir": annotations_dir,
         "export_dir": dataset_root / "qwen_export",
+        "source_input_dir": resolve_source_input_dir(dataset_root),
         "seed_summary": seed_summary,
         "summary": summarize_qwen_records(records),
         "records": records,
@@ -131,7 +456,7 @@ def save_annotation_record(
     return True, [], saved_path
 
 
-def _merge_dimension_list(
+def _merge_list_unique(
     existing: list[Any],
     candidates: list[str],
     *,
@@ -148,60 +473,91 @@ def _merge_dimension_list(
     return base, added
 
 
+def _collect_words_for_record(
+    record: dict[str, Any],
+    dataset_root: Path,
+    *,
+    source_root: Path | None = None,
+) -> tuple[list[dict[str, Any]], tuple[int, int] | None, Any, str]:
+    """Return (word_boxes, img_size, gray_image_or_none, source_tag)."""
+    image_id = str(record.get("image_id") or "")
+    rel_path = str(record.get("image_rel_path") or "")
+    img_path = dataset_root / rel_path
+    gray_img = None
+    img_size: tuple[int, int] | None = None
+
+    if img_path.is_file():
+        from PIL import Image
+
+        with Image.open(img_path) as source:
+            gray_img = source.convert("L")
+            img_size = gray_img.size
+
+    # Prefer native PDF text from the original source PDF if available (crisp Ø/tolerances)
+    native_words: list[dict[str, Any]] = []
+    if source_root is not None:
+        ref = load_source_page_reference(
+            image_id,
+            dataset_root,
+            source_root=source_root,
+            include_image=False,
+        )
+        native_words = list(ref.get("native_words_in_crop") or [])
+
+    if native_words:
+        return native_words, img_size, gray_img, "pdf_native"
+
+    # Fallback to offline Tesseract OCR
+    if gray_img is not None:
+        ocr_status = get_offline_ocr_status()
+        if ocr_status.get("status") == "available":
+            words, recog_status = recognize_image_text(gray_img)
+            if recog_status.get("status") == "available":
+                return words, img_size, gray_img, "offline_ocr"
+
+    return [], img_size, gray_img, "none"
+
+
 def prefill_ocr_dimensions_for_record(
     record: dict[str, Any],
     dataset_dir: str | Path,
     *,
+    source_root: str | Path | None = None,
     overwrite_existing: bool = False,
 ) -> dict[str, Any]:
-    """Run local Tesseract OCR on one crop and merge dimension candidates into target."""
+    """Extract PDF-native or offline OCR dimension candidates with clickable token boxes."""
     task = str(record.get("task") or "")
+    image_id = str(record.get("image_id") or "")
     if task == "isometric":
         return {
             "status": "skipped",
             "added_count": 0,
             "all_candidates": [],
             "unassigned": [],
+            "tokens": [],
             "message": "Isometric negative-guard samples do not require 2D sketch dimensions.",
         }
 
     dataset_root = Path(dataset_dir).resolve()
-    rel_path = str(record.get("image_rel_path") or "")
-    img_path = dataset_root / rel_path
-    if not img_path.is_file():
-        return {
-            "status": "missing_image",
-            "added_count": 0,
-            "all_candidates": [],
-            "unassigned": [],
-            "error": f"Image file not found: {img_path}",
-        }
+    resolved_source = Path(source_root).resolve() if source_root else resolve_source_input_dir(dataset_root)
 
-    ocr_status = get_offline_ocr_status()
-    if ocr_status.get("status") != "available":
-        return {
-            "status": ocr_status.get("status", "unavailable"),
-            "added_count": 0,
-            "all_candidates": [],
-            "unassigned": [],
-            "error": ocr_status.get("error", "Offline OCR is unavailable."),
-        }
+    words, img_size, gray_img, word_source = _collect_words_for_record(
+        record, dataset_root, source_root=resolved_source
+    )
+    if gray_img is not None:
+        gray_img.close()
 
-    from PIL import Image
-
-    with Image.open(img_path) as source:
-        gray = source.convert("L")
-        img_size = gray.size
-        words, recog_status = recognize_image_text(gray)
-
-    if recog_status.get("status") != "available":
-        return {
-            "status": recog_status.get("status", "recognition_error"),
-            "added_count": 0,
-            "all_candidates": [],
-            "unassigned": [],
-            "error": recog_status.get("error", "OCR recognition failed."),
-        }
+    if word_source == "none":
+        ocr_status = get_offline_ocr_status()
+        if ocr_status.get("status") != "available":
+            return {
+                "status": ocr_status.get("status", "unavailable"),
+                "added_count": 0,
+                "all_candidates": [],
+                "unassigned": [],
+                "tokens": [],
+                "error": ocr_status.get("error", "Offline OCR and native PDF text unavailable."),
+            }
 
     target = record.setdefault("target", {})
     views = target.get("views") if task == "orthographic_sheet" else None
@@ -211,16 +567,30 @@ def prefill_ocr_dimensions_for_record(
         image_size_px=img_size,
     )
 
+    tokens = list(extracted.get("tokens") or [])
+    for tok in tokens:
+        tok["source"] = word_source
+
+    save_cached_token_info(
+        image_id,
+        dataset_root,
+        {
+            "image_id": image_id,
+            "word_source": word_source,
+            "tokens": tokens,
+            "unassigned": list(extracted.get("unassigned") or []),
+            "projection_hint": extracted.get("projection_hint"),
+            "scale_hint": extracted.get("scale_hint"),
+            "auto_annotated": True,
+        },
+    )
+
     added_total = 0
     if task == "orthographic_sheet":
         view_list = target.get("views") or []
         if len(view_list) == 1:
-            combined = list(
-                dict.fromkeys(
-                    extracted["all_candidates"] + extracted["unassigned"]
-                )
-            )
-            merged, added = _merge_dimension_list(
+            combined = list(dict.fromkeys(extracted["all_candidates"] + extracted["unassigned"]))
+            merged, added = _merge_list_unique(
                 view_list[0].get("dimensions") or [],
                 combined,
                 overwrite_existing=overwrite_existing,
@@ -232,7 +602,7 @@ def prefill_ocr_dimensions_for_record(
             for view in view_list:
                 vid = str(view.get("view_id") or "")
                 view_cands = extracted["by_view"].get(vid, [])
-                merged, added = _merge_dimension_list(
+                merged, added = _merge_list_unique(
                     view.get("dimensions") or [],
                     view_cands,
                     overwrite_existing=overwrite_existing,
@@ -247,7 +617,7 @@ def prefill_ocr_dimensions_for_record(
                 "first_angle" if extracted["projection_hint"] == "first" else "third_angle"
             )
     elif task in {"section", "detail"}:
-        merged, added = _merge_dimension_list(
+        merged, added = _merge_list_unique(
             target.get("dimensions") or [],
             extracted["all_candidates"],
             overwrite_existing=overwrite_existing,
@@ -259,11 +629,211 @@ def prefill_ocr_dimensions_for_record(
 
     return {
         "status": "ok",
+        "word_source": word_source,
         "added_count": added_total,
         "all_candidates": extracted["all_candidates"],
         "unassigned": extracted["unassigned"],
+        "tokens": tokens,
         "projection_hint": extracted["projection_hint"],
         "scale_hint": extracted["scale_hint"],
+    }
+
+
+def auto_annotate_record(
+    record: dict[str, Any],
+    dataset_dir: str | Path,
+    *,
+    source_root: str | Path | None = None,
+    overwrite_existing: bool = False,
+) -> dict[str, Any]:
+    """Auto-populate roles, clickable OCR/PDF dimensions, and CAD geometry tags on one draft."""
+    task = str(record.get("task") or "")
+    image_id = str(record.get("image_id") or "")
+    if task == "isometric":
+        return {"status": "skipped", "changes": 0, "tokens": []}
+
+    dataset_root = Path(dataset_dir).resolve()
+    resolved_source = Path(source_root).resolve() if source_root else resolve_source_input_dir(dataset_root)
+
+    words, img_size, gray_img, word_source = _collect_words_for_record(
+        record, dataset_root, source_root=resolved_source
+    )
+    changes = 0
+    target = record.setdefault("target", {})
+    views = target.get("views") if task == "orthographic_sheet" else None
+
+    extracted = extract_dimension_candidates_from_ocr_words(
+        words,
+        views=views,
+        image_size_px=img_size,
+    )
+    tokens = list(extracted.get("tokens") or [])
+    for tok in tokens:
+        tok["source"] = word_source
+
+    try:
+        # 1. Orthographic projection standard & heuristic view roles
+        if task == "orthographic_sheet":
+            view_list = target.get("views") or []
+            if (
+                (overwrite_existing or target.get("projection_standard") in {None, "", "unknown"})
+                and extracted.get("projection_hint") in {"first", "third"}
+            ):
+                target["projection_standard"] = (
+                    "first_angle" if extracted["projection_hint"] == "first" else "third_angle"
+                )
+                changes += 1
+
+            proj = str(target.get("projection_standard") or "third_angle")
+            guessed_roles = infer_orthographic_view_roles(view_list, projection_standard=proj)
+            for view, guessed in zip(view_list, guessed_roles):
+                cur_role = str(view.get("role") or "unknown")
+                if overwrite_existing or cur_role == "unknown":
+                    if guessed != cur_role:
+                        view["role"] = guessed
+                        changes += 1
+
+            # 2. Dimensions (assign only when view dimensions are empty unless overwrite_existing)
+            if len(view_list) == 1:
+                combined = list(dict.fromkeys(extracted["all_candidates"] + extracted["unassigned"]))
+                if overwrite_existing or not view_list[0].get("dimensions"):
+                    merged, added = _merge_list_unique(
+                        view_list[0].get("dimensions") or [],
+                        combined,
+                        overwrite_existing=overwrite_existing,
+                    )
+                    view_list[0]["dimensions"] = merged
+                    changes += added
+                extracted["unassigned"] = []
+            else:
+                for view in view_list:
+                    if overwrite_existing or not view.get("dimensions"):
+                        vid = str(view.get("view_id") or "")
+                        merged, added = _merge_list_unique(
+                            view.get("dimensions") or [],
+                            extracted["by_view"].get(vid, []),
+                            overwrite_existing=overwrite_existing,
+                        )
+                        view["dimensions"] = merged
+                        changes += added
+
+            # 3. Geometry feature tags per view
+            if gray_img is not None:
+                import numpy as np
+
+                gray_arr = np.asarray(gray_img)
+                for view in view_list:
+                    if overwrite_existing or not view.get("sketch_entities"):
+                        tags = estimate_geometry_feature_tags(
+                            gray_arr,
+                            bbox_2d=view.get("bbox_2d"),
+                            task="orthographic_sheet",
+                        )
+                        if tags:
+                            view["sketch_entities"] = tags
+                            changes += len(tags)
+
+        elif task in {"section", "detail"}:
+            if (overwrite_existing or not target.get("scale")) and extracted.get("scale_hint"):
+                target["scale"] = extracted["scale_hint"]
+                changes += 1
+            if overwrite_existing or not target.get("dimensions"):
+                merged, added = _merge_list_unique(
+                    target.get("dimensions") or [],
+                    extracted["all_candidates"],
+                    overwrite_existing=overwrite_existing,
+                )
+                target["dimensions"] = merged
+                changes += added
+
+            feat_key = "internal_features" if task == "section" else "local_features"
+            if gray_img is not None and (overwrite_existing or not target.get(feat_key)):
+                import numpy as np
+
+                tags = estimate_geometry_feature_tags(np.asarray(gray_img), task=task)
+                if tags:
+                    target[feat_key] = tags
+                    changes += len(tags)
+    finally:
+        if gray_img is not None:
+            gray_img.close()
+
+    save_cached_token_info(
+        image_id,
+        dataset_root,
+        {
+            "image_id": image_id,
+            "word_source": word_source,
+            "tokens": tokens,
+            "unassigned": list(extracted.get("unassigned") or []),
+            "projection_hint": extracted.get("projection_hint"),
+            "scale_hint": extracted.get("scale_hint"),
+            "auto_annotated": True,
+        },
+    )
+
+    return {
+        "status": "ok",
+        "word_source": word_source,
+        "changes": changes,
+        "tokens": tokens,
+        "unassigned": list(extracted.get("unassigned") or []),
+    }
+
+
+def auto_annotate_dataset(
+    records: list[dict[str, Any]],
+    dataset_dir: str | Path,
+    *,
+    annotations_dir: str | Path | None = None,
+    source_root: str | Path | None = None,
+    only_unprocessed: bool = True,
+    overwrite_existing: bool = False,
+    progress_callback: Callable[[str], None] | None = None,
+) -> dict[str, Any]:
+    """Batch auto-pre-annotate unverified drafts (roles, OCR/PDF dims, geometry tags)."""
+    dataset_root = Path(dataset_dir).resolve()
+    ann_root = _annotations_root(
+        dataset_root,
+        Path(annotations_dir) if annotations_dir else None,
+    )
+    resolved_source = Path(source_root).resolve() if source_root else resolve_source_input_dir(dataset_root)
+
+    eligible: list[dict[str, Any]] = []
+    for rec in records:
+        if str(rec.get("task") or "") not in {"orthographic_sheet", "section", "detail"}:
+            continue
+        if str(rec.get("review_status") or "draft") == "verified":
+            continue
+        if only_unprocessed and not overwrite_existing:
+            cached = load_cached_token_info(str(rec.get("image_id") or ""), dataset_root)
+            if cached.get("auto_annotated"):
+                continue
+        eligible.append(rec)
+
+    updated_records = 0
+    total_changes = 0
+    for idx, rec in enumerate(eligible, start=1):
+        image_id = str(rec.get("image_id") or "")
+        if progress_callback:
+            progress_callback(f"Auto-annotating {idx}/{len(eligible)}: {image_id}")
+        res = auto_annotate_record(
+            rec,
+            dataset_root,
+            source_root=resolved_source,
+            overwrite_existing=overwrite_existing,
+        )
+        if res.get("status") == "ok":
+            save_qwen_annotation_record(rec, ann_root)
+            if int(res.get("changes", 0)) > 0:
+                updated_records += 1
+                total_changes += int(res["changes"])
+
+    return {
+        "status": "ok",
+        "processed": len(eligible),
+        "updated_records": updated_records,
+        "total_changes": total_changes,
     }
 
 
@@ -272,25 +842,28 @@ def prefill_ocr_dimensions_for_dataset(
     dataset_dir: str | Path,
     *,
     annotations_dir: str | Path | None = None,
+    source_root: str | Path | None = None,
     only_drafts: bool = True,
     progress_callback: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
-    """Run offline OCR dimension pre-fill across eligible records and persist updates."""
-    ocr_status = get_offline_ocr_status()
-    if ocr_status.get("status") != "available":
-        return {
-            "status": ocr_status.get("status", "unavailable"),
-            "processed": 0,
-            "updated_records": 0,
-            "added_dimensions": 0,
-            "error": ocr_status.get("error", "Offline Tesseract OCR is not available."),
-        }
-
+    """Run dimension pre-fill across eligible records and persist updates."""
     dataset_root = Path(dataset_dir).resolve()
     ann_root = _annotations_root(
         dataset_root,
         Path(annotations_dir) if annotations_dir else None,
     )
+    resolved_source = Path(source_root).resolve() if source_root else resolve_source_input_dir(dataset_root)
+
+    if resolved_source is None:
+        ocr_status = get_offline_ocr_status()
+        if ocr_status.get("status") != "available":
+            return {
+                "status": ocr_status.get("status", "unavailable"),
+                "processed": 0,
+                "updated_records": 0,
+                "added_dimensions": 0,
+                "error": ocr_status.get("error", "Offline Tesseract OCR is not available."),
+            }
 
     eligible = [
         rec for rec in records
@@ -303,8 +876,13 @@ def prefill_ocr_dimensions_for_dataset(
     for idx, rec in enumerate(eligible, start=1):
         image_id = str(rec.get("image_id") or "")
         if progress_callback:
-            progress_callback(f"OCR pre-fill {idx}/{len(eligible)}: {image_id}")
-        result = prefill_ocr_dimensions_for_record(rec, dataset_root, overwrite_existing=False)
+            progress_callback(f"Scanning dimensions {idx}/{len(eligible)}: {image_id}")
+        result = prefill_ocr_dimensions_for_record(
+            rec,
+            dataset_root,
+            source_root=resolved_source,
+            overwrite_existing=False,
+        )
         if result.get("status") == "ok" and result.get("added_count", 0) > 0:
             save_qwen_annotation_record(rec, ann_root)
             updated_records += 1
