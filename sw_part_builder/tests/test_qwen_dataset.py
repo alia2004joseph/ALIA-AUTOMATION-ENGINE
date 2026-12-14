@@ -540,18 +540,23 @@ def test_infer_roles_tokens_and_auto_annotate_dataset(tmp_path: Path, monkeypatc
     assert len(cached["tokens"][0]["bbox_2d"]) == 4
 
     # Fallback from non-dimension pdf_native words (e.g. PDF watermark) to offline_ocr
-    monkeypatch.setattr(
-        qwen_annotation_service,
-        "load_source_page_reference",
-        lambda *a, **kw: {"native_words_in_crop": [{"text": "SOLIDWORKS", "bbox_px": {"x0": 5, "top": 5, "x1": 90, "bottom": 20}}]},
-    )
-    words, _sz, gray_im, word_src = qwen_annotation_service._collect_words_for_record(
-        rec1, dataset_root, source_root=src_dir
-    )
-    if gray_im is not None:
-        gray_im.close()
-    assert word_src == "offline_ocr"
-    assert any(w["text"] == "Ø18" for w in words)
+    with monkeypatch.context() as mp:
+        mp.setattr(
+            qwen_annotation_service,
+            "load_source_page_reference",
+            lambda *a, **kw: {
+                "native_words_in_crop": [
+                    {"text": "SOLIDWORKS", "bbox_px": {"x0": 5, "top": 5, "x1": 90, "bottom": 20}}
+                ]
+            },
+        )
+        words, _sz, gray_im, word_src = qwen_annotation_service._collect_words_for_record(
+            rec1, dataset_root, source_root=src_dir
+        )
+        if gray_im is not None:
+            gray_im.close()
+        assert word_src == "offline_ocr"
+        assert any(w["text"] == "Ø18" for w in words)
 
     # Source page reference returns raster image + exact crop highlight rectangle
     src_ref = qwen_annotation_service.load_source_page_reference(
