@@ -14,6 +14,10 @@ from typing import Any, Callable
 
 import customtkinter as ctk
 
+from ..core.cad_symbol_recovery import (
+    CAD_QUICK_SYMBOLS,
+    toggle_symbol_on_dimension_text,
+)
 from ..core.qwen_dataset import (
     COMMON_SKETCH_ENTITY_TAGS,
     DEFAULT_MAX_PIXELS,
@@ -126,8 +130,10 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         self._bg_busy: bool = False
         self._wrap_labels: list[ctk.CTkLabel] = []
 
-        # Clickable OCR / native-PDF dimension tokens cached for active crop
+        # Clickable OCR / native-PDF dimension tokens and feature evidence cached for active crop
         self._active_tokens: list[dict[str, Any]] = []
+        self._active_feature_evidence: dict[str, dict[str, str]] = {}
+        self._focused_dim_idx: int | None = None
         self._dim_tag_hit_boxes: list[tuple[tuple[float, float, float, float], dict[str, Any]]] = []
 
         # Crop canvas state
@@ -880,6 +886,8 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         self._pil_image = None
         self._canvas_photo = None
         self._active_tokens = []
+        self._active_feature_evidence = {}
+        self._focused_dim_idx = None
         self._dim_tag_hit_boxes = []
         self.canvas.delete("all")
         self._source_pil_image = None
@@ -896,6 +904,7 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             return
 
         self._selected_view_idx = 0
+        self._focused_dim_idx = None
         self._zoom = 1.0
         self._pan_x = 0.0
         self._pan_y = 0.0
@@ -909,6 +918,7 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
 
         cached = load_cached_token_info(image_id, self._dataset_dir)
         self._active_tokens = list(cached.get("tokens") or [])
+        self._active_feature_evidence = dict(cached.get("feature_evidence") or {})
 
         self.image_title_label.configure(text=f"{image_id} ({task})")
         self.status_badge.configure(
@@ -1679,8 +1689,8 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         tip_lbl = ctk.CTkLabel(
             box,
             text=(
-                "Tip: Click green/amber tags directly on the drawing to add or remove dimensions. "
-                "Fix any misread OCR characters inline below (numbers only, e.g. Ø25, R5, 82)."
+                "Tip: Click green/amber tags on the drawing, fix misread text inline below, "
+                "or click a CAD symbol button to toggle Ø, R, M, °, ±, CBORE, CSK, C, ↧."
             ),
             text_color="#A8A8A8",
             font=ctk.CTkFont(size=11),
@@ -1690,6 +1700,44 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         )
         tip_lbl.pack(fill="x", anchor="w", padx=10, pady=(0, 6))
         self._register_wrap_label(tip_lbl)
+
+        row_handlers: list[tuple[ctk.StringVar, Callable[[], None]]] = []
+        new_var = ctk.StringVar()
+        new_entry_ref: list[Any] = []
+
+        sym_bar = ctk.CTkFrame(box, fg_color="#232323")
+        sym_bar.pack(fill="x", padx=10, pady=(0, 6))
+        for col_i in range(5):
+            sym_bar.grid_columnconfigure(col_i, weight=1)
+
+        def apply_quick_symbol(symbol: str) -> None:
+            idx = self._focused_dim_idx
+            if idx is not None and 0 <= idx < len(row_handlers):
+                target_var, commit_fn = row_handlers[idx]
+                updated_text = toggle_symbol_on_dimension_text(target_var.get(), symbol)
+                target_var.set(updated_text)
+                commit_fn()
+                return
+            updated_new = toggle_symbol_on_dimension_text(new_var.get(), symbol)
+            new_var.set(updated_new)
+            if new_entry_ref:
+                try:
+                    new_entry_ref[0].focus_set()
+                    new_entry_ref[0].icursor("end")
+                except Exception:
+                    pass
+
+        for s_idx, sym in enumerate(CAD_QUICK_SYMBOLS):
+            r_i, c_i = divmod(s_idx, 5)
+            ctk.CTkButton(
+                sym_bar,
+                text=sym,
+                height=24,
+                fg_color="#333333",
+                hover_color="#4B5563",
+                font=ctk.CTkFont(size=11, weight="bold"),
+                command=lambda s=sym: apply_quick_symbol(s),
+            ).grid(row=r_i, column=c_i, sticky="ew", padx=2, pady=2)
 
         if not items:
             empty_lbl = ctk.CTkLabel(
@@ -1717,16 +1765,25 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
                     updated = list(items)
                     if not new_val:
                         del updated[i]
+                        if self._focused_dim_idx == i:
+                            self._focused_dim_idx = None
                     elif updated[i] == new_val:
                         return
                     else:
                         updated[i] = new_val
                     on_change(updated)
 
+                def on_row_focus(_event=None, i=idx):
+                    self._focused_dim_idx = i
+
+                row_handlers.append((dim_var, commit_edit))
+                entry.bind("<FocusIn>", on_row_focus)
                 entry.bind("<Return>", commit_edit)
                 entry.bind("<FocusOut>", commit_edit)
 
                 def remove_at(i=idx):
+                    if self._focused_dim_idx == i:
+                        self._focused_dim_idx = None
                     updated = list(items)
                     del updated[i]
                     on_change(updated)
@@ -1744,7 +1801,6 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         add_row = ctk.CTkFrame(box, fg_color="transparent")
         add_row.pack(fill="x", padx=10, pady=(6, 8))
         add_row.grid_columnconfigure(0, weight=1)
-        new_var = ctk.StringVar()
         new_entry = ctk.CTkEntry(
             add_row,
             textvariable=new_var,
@@ -1752,6 +1808,8 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             height=28,
         )
         new_entry.grid(row=0, column=0, sticky="ew", padx=(0, 4))
+        new_entry_ref.append(new_entry)
+        new_entry.bind("<FocusIn>", lambda _e: setattr(self, "_focused_dim_idx", -1))
 
         def add_manual(_event=None):
             tags = parse_tag_input(new_var.get())
@@ -1784,6 +1842,7 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         placeholder: str,
         on_change: Callable[[list[str]], None],
         preset_tags: tuple[str, ...] = (),
+        evidence: dict[str, str] | None = None,
     ) -> None:
         box = ctk.CTkFrame(parent, fg_color="#2B2B2B")
         box.pack(fill="x", padx=6, pady=6)
@@ -1837,6 +1896,25 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
                     anchor="w",
                     command=toggle_tag,
                 ).grid(row=row_i, column=col_i, sticky="ew", padx=2, pady=2)
+
+            if evidence:
+                matched_ev = [
+                    f"{tag} ({evidence[tag]})"
+                    for tag in items
+                    if evidence.get(tag)
+                ]
+                if matched_ev:
+                    ev_lbl = ctk.CTkLabel(
+                        box,
+                        text="Detected evidence: " + " · ".join(matched_ev),
+                        text_color="#7DD3FC",
+                        font=ctk.CTkFont(size=11),
+                        wraplength=300,
+                        anchor="w",
+                        justify="left",
+                    )
+                    ev_lbl.pack(fill="x", anchor="w", padx=10, pady=(0, 6))
+                    self._register_wrap_label(ev_lbl)
 
             custom_items = [x for x in items if x not in preset_set]
             if custom_items:
@@ -1992,6 +2070,7 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
 
             def select_view(v_index=idx):
                 self._selected_view_idx = v_index
+                self._focused_dim_idx = None
                 self._redraw_overlays()
                 self._build_structured_form()
 
@@ -2107,6 +2186,7 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             placeholder="Add geometry feature tag...",
             on_change=on_entities_change,
             preset_tags=COMMON_SKETCH_ENTITY_TAGS["orthographic_sheet"],
+            evidence=self._active_feature_evidence.get(str(active.get("view_id") or "")),
         )
 
     def _build_section_form(self, rec: dict[str, Any], target: dict[str, Any]) -> None:
@@ -2170,6 +2250,7 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             placeholder="Add internal feature...",
             on_change=lambda lst: self._update_target_list(target, "internal_features", lst),
             preset_tags=COMMON_SKETCH_ENTITY_TAGS["section"],
+            evidence=self._active_feature_evidence.get("_root"),
         )
 
     def _build_detail_form(self, rec: dict[str, Any], target: dict[str, Any]) -> None:
@@ -2220,6 +2301,7 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             placeholder="Add local feature...",
             on_change=lambda lst: self._update_target_list(target, "local_features", lst),
             preset_tags=COMMON_SKETCH_ENTITY_TAGS["detail"],
+            evidence=self._active_feature_evidence.get("_root"),
         )
 
     def _build_isometric_form(self, rec: dict[str, Any], target: dict[str, Any]) -> None:
@@ -2383,6 +2465,8 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             self._set_footer_status("Isometric view already auto-seeded.", "#93C5FD")
             return
         self._active_tokens = list(res.get("tokens") or [])
+        self._active_feature_evidence = dict(res.get("feature_evidence") or {})
+        self._focused_dim_idx = None
         self._mark_dirty(True)
         self._redraw_overlays()
         self._build_structured_form()

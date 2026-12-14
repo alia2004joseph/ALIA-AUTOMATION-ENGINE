@@ -10,11 +10,27 @@ import re
 from typing import Any
 
 
+from .cad_symbol_recovery import (
+    analyze_view_geometry_features,
+    extract_extra_cad_annotations,
+    normalize_cad_callout_text,
+    recover_cad_symbols_in_words,
+)
+
+
 QWEN_SYSTEM_PROMPT = (
     "You are an engineering drawing parser. Return only compact valid JSON matching the "
     "requested schema. Keep written dimensions separate from 2D sketch entities, never treat "
     "hatching or dimension/center lines as part geometry, and output 'unknown' or null when "
-    "a field is not supported by the image."
+    "a field is not supported by the image. "
+    "CAD symbol & feature semantics (ASME Y14.5 / ISO 129-1 / SolidWorks): "
+    "'Ø' = circular diameter (through_hole if THRU/full depth, blind_hole if '↧' depth, or boss); "
+    "'R' or 'TYP' = arc/corner radius ('fillet' or round); "
+    "'C<n>', '<d>x45°', or '<a>x<b>' = straight beveled edge ('chamfer'); "
+    "'CBORE'/'⌴'/'SF' = flat-bottom stepped recess ('counterbore'); "
+    "'CSK'/'⌵' = conical hole entry ('countersink'); "
+    "'M'/'UNC'/'UNF' = screw thread ('thread'); "
+    "'↧' = feature depth; '±' = symmetric tolerance; '°' = angular dimension."
 )
 
 TASK_PROMPTS: dict[str, str] = {
@@ -619,6 +635,7 @@ COMMON_SKETCH_ENTITY_TAGS: dict[str, tuple[str, ...]] = {
         "blind_hole",
         "counterbore",
         "countersink",
+        "thread",
         "slot",
         "fillet",
         "chamfer",
@@ -787,7 +804,7 @@ def parse_tag_input(raw_text: str) -> list[str]:
 
 
 def _clean_ocr_dimension_text(raw_text: str, kind: str) -> str | None:
-    text = " ".join(str(raw_text or "").strip().split())
+    text = normalize_cad_callout_text(raw_text)
     if not text:
         return None
     if kind == "linear":
@@ -806,15 +823,19 @@ def extract_dimension_candidates_from_ocr_words(
     *,
     views: list[dict[str, Any]] | None = None,
     image_size_px: tuple[int, int] | None = None,
+    gray_image: Any = None,
 ) -> dict[str, Any]:
-    """Extract clean CAD dimension strings and hints from offline OCR word detections."""
+    """Extract clean CAD dimension strings and hints from OCR/PDF word detections."""
     from .drawing_interpreter import (
+        _bbox_for_text_span,
+        _candidate_view_link,
         _dimension_annotations,
         _projection_convention,
         _text_lines,
     )
 
-    lines = _text_lines(words)
+    recovered_words = recover_cad_symbols_in_words(words, gray_image=gray_image)
+    lines = _text_lines(recovered_words)
     projection_hint = _projection_convention(lines)
 
     scale_hint: str | None = None
@@ -853,19 +874,48 @@ def extract_dimension_candidates_from_ocr_words(
     if image_size_px is not None:
         img_w, img_h = image_size_px
     else:
-        max_x = max((float(w.get("bbox_px", {}).get("x1", 0)) for w in words), default=800.0)
-        max_y = max((float(w.get("bbox_px", {}).get("bottom", 0)) for w in words), default=600.0)
+        max_x = max((float(w.get("bbox_px", {}).get("x1", 0)) for w in recovered_words), default=800.0)
+        max_y = max((float(w.get("bbox_px", {}).get("bottom", 0)) for w in recovered_words), default=600.0)
         img_w, img_h = int(max(1.0, max_x)), int(max(1.0, max_y))
 
     page_stub = {"width_px": img_w, "height_px": img_h}
-    annotations = _dimension_annotations(filtered_lines, interp_views, page_stub)
+    base_annotations = _dimension_annotations(filtered_lines, interp_views, page_stub)
+    extra_annotations = extract_extra_cad_annotations(
+        filtered_lines,
+        interp_views,
+        page_stub,
+        bbox_for_span_fn=_bbox_for_text_span,
+        candidate_view_link_fn=_candidate_view_link,
+    )
+
+    merged_annotations: list[dict[str, Any]] = list(extra_annotations)
+    extra_boxes = [
+        (ann.get("bbox_px") or ann.get("bbox_pt") or {}, str(ann.get("raw_text") or ""))
+        for ann in extra_annotations
+    ]
+    for ann in base_annotations:
+        raw = normalize_cad_callout_text(str(ann.get("raw_text") or ""))
+        abox = ann.get("bbox_px") or ann.get("bbox_pt") or {}
+        ax0, ay0 = float(abox.get("x0", 0.0)), float(abox.get("top", 0.0))
+        ax1, ay1 = float(abox.get("x1", 0.0)), float(abox.get("bottom", 0.0))
+        subsumed = False
+        for ebox, eraw in extra_boxes:
+            ex0, ey0 = float(ebox.get("x0", 0.0)), float(ebox.get("top", 0.0))
+            ex1, ey1 = float(ebox.get("x1", 0.0)), float(ebox.get("bottom", 0.0))
+            overlap_x = min(ax1, ex1) - max(ax0, ex0)
+            overlap_y = min(ay1, ey1) - max(ay0, ey0)
+            if overlap_x > 2.0 and overlap_y > 2.0 and raw and raw in eraw and raw != eraw:
+                subsumed = True
+                break
+        if not subsumed:
+            merged_annotations.append(ann)
 
     all_candidates: list[str] = []
     by_view: dict[str, list[str]] = {v["view_id"]: [] for v in interp_views}
     unassigned: list[str] = []
     tokens: list[dict[str, Any]] = []
 
-    for ann in annotations:
+    for ann in merged_annotations:
         cleaned = _clean_ocr_dimension_text(
             ann.get("raw_text", ""),
             str(ann.get("dimension_type") or ""),
@@ -903,6 +953,7 @@ def extract_dimension_candidates_from_ocr_words(
         "tokens": tokens,
         "projection_hint": projection_hint,
         "scale_hint": scale_hint,
+        "recovered_words": recovered_words,
     }
 
 
@@ -1081,107 +1132,23 @@ def estimate_geometry_feature_tags(
     *,
     bbox_2d: list[Any] | None = None,
     task: str = "orthographic_sheet",
-) -> list[str]:
-    """Deterministically pre-seed coarse 2D CAD feature tags from grayscale crop geometry."""
-    try:
-        import cv2
-        import numpy as np
-    except ImportError:
-        if task == "orthographic_sheet":
-            return ["outer_profile"]
-        if task == "section":
-            return ["stepped_bore"]
-        if task == "detail":
-            return ["fillet"]
-        return []
+    suppress_boxes: list[list[Any]] | tuple[list[Any], ...] = (),
+    dimensions: list[str] = (),
+    raw_words: list[dict[str, Any]] | None = None,
+    return_evidence: bool = False,
+) -> Any:
+    """Evidence-backed 2D CAD feature tags from callouts and OCR-masked contour geometry."""
+    result = analyze_view_geometry_features(
+        gray_pixels,
+        bbox_2d=bbox_2d,
+        suppress_boxes=suppress_boxes,
+        dimensions=dimensions,
+        raw_words=raw_words,
+        task=task,
+    )
+    if return_evidence:
+        return result
+    return list(result.get("tags") or [])
 
-    arr = np.asarray(gray_pixels)
-    if arr.ndim == 3:
-        arr = cv2.cvtColor(arr, cv2.COLOR_RGB2GRAY)
-    if arr.ndim != 2 or arr.size == 0:
-        return []
-
-    h_img, w_img = arr.shape[:2]
-    if bbox_2d is not None and len(bbox_2d) == 4:
-        x1, y1, x2, y2 = _clamp_bbox_2d(bbox_2d, w_img, h_img)
-        roi = arr[y1:y2, x1:x2]
-    else:
-        roi = arr
-
-    if roi.size == 0 or min(roi.shape[:2]) < 16:
-        return []
-
-    _, inv = cv2.threshold(roi, 0, 255, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU)
-    contours, hierarchy = cv2.findContours(inv, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
-    if not contours:
-        return []
-
-    roi_area = float(roi.shape[0] * roi.shape[1])
-    has_outer = False
-    has_circle_hole = False
-    has_slot = False
-    has_fillet_or_step = False
-
-    for idx, cnt in enumerate(contours):
-        area = float(cv2.contourArea(cnt))
-        if area < max(36.0, roi_area * 0.0015):
-            continue
-        x, y, w, h = cv2.boundingRect(cnt)
-        perim = float(cv2.arcLength(cnt, True))
-        circularity = (4.0 * math.pi * area / (perim * perim)) if perim > 1e-3 else 0.0
-        aspect = max(w, h) / max(1.0, min(w, h))
-        is_inner = hierarchy is not None and hierarchy[0][idx][3] != -1
-
-        if not is_inner and area >= roi_area * 0.03:
-            has_outer = True
-        if circularity >= 0.72 and area < roi_area * 0.45 and 0.75 <= (w / max(1, h)) <= 1.33:
-            has_circle_hole = True
-        elif is_inner and aspect >= 2.2 and circularity >= 0.35:
-            has_slot = True
-        elif len(cv2.approxPolyDP(cnt, 0.015 * perim, True)) >= 6:
-            has_fillet_or_step = True
-
-    # Also detect prominent circles via HoughCircles for dashed/centerlined bore holes
-    if not has_circle_hole:
-        blurred = cv2.GaussianBlur(roi, (5, 5), 1.0)
-        min_r = max(5, min(roi.shape[:2]) // 32)
-        max_r = max(min_r + 2, min(roi.shape[:2]) // 3)
-        circles = cv2.HoughCircles(
-            blurred,
-            cv2.HOUGH_GRADIENT,
-            dp=1.2,
-            minDist=max(12, min_r * 2),
-            param1=100,
-            param2=32,
-            minRadius=min_r,
-            maxRadius=max_r,
-        )
-        if circles is not None and circles.size > 0:
-            has_circle_hole = True
-
-    tags: list[str] = []
-    if task == "orthographic_sheet":
-        if has_outer or not has_circle_hole:
-            tags.append("outer_profile")
-        if has_circle_hole:
-            tags.append("through_hole")
-        if has_slot:
-            tags.append("slot")
-        if has_fillet_or_step and "fillet" not in tags:
-            tags.append("fillet")
-    elif task == "section":
-        if has_circle_hole or has_outer:
-            tags.append("stepped_bore")
-        tags.append("wall_thickness")
-        if has_fillet_or_step:
-            tags.append("chamfer")
-    elif task == "detail":
-        if has_fillet_or_step:
-            tags.append("fillet")
-        if has_circle_hole:
-            tags.append("o_ring_groove")
-        if not tags:
-            tags.append("stepped_edge")
-    return tags
 
 
