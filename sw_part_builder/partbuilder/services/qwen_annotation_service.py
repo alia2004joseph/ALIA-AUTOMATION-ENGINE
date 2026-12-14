@@ -570,6 +570,96 @@ def _collect_words_for_record(
     return [], img_size, gray_img, "none"
 
 
+def _build_ocr_suppress_boxes(
+    tokens: list[dict[str, Any]],
+    recovered_words: list[dict[str, Any]],
+    image_size_px: tuple[int, int],
+) -> list[list[float]]:
+    """Collect text bounding boxes inside the crop so OCR text is masked before contour analysis."""
+    suppress_boxes: list[list[float]] = []
+    img_w = max(1.0, float(image_size_px[0]))
+    img_h = max(1.0, float(image_size_px[1]))
+    for tok in tokens:
+        tb = tok.get("bbox_2d")
+        if isinstance(tb, list) and len(tb) == 4:
+            suppress_boxes.append([float(v) for v in tb])
+    for rw in recovered_words:
+        rb = rw.get("bbox_px")
+        if isinstance(rb, dict) and all(k in rb for k in ("x0", "top", "x1", "bottom")):
+            rw_w = float(rb["x1"]) - float(rb["x0"])
+            rw_h = float(rb["bottom"]) - float(rb["top"])
+            if 0.0 < rw_w <= img_w * 0.35 and 0.0 < rw_h <= img_h * 0.25:
+                suppress_boxes.append([
+                    float(rb["x0"]),
+                    float(rb["top"]),
+                    float(rb["x1"]),
+                    float(rb["bottom"]),
+                ])
+    return suppress_boxes
+
+
+def _words_near_bbox(
+    words: list[dict[str, Any]],
+    bbox_2d: list[Any] | None,
+    *,
+    pad: float = 32.0,
+) -> list[dict[str, Any]]:
+    if not words or not isinstance(bbox_2d, list) or len(bbox_2d) != 4:
+        return list(words or [])
+    x1, y1, x2, y2 = (float(v) for v in bbox_2d)
+    kept: list[dict[str, Any]] = []
+    for word in words:
+        box = word.get("bbox_px") or word.get("bbox_pt") or {}
+        if not box:
+            continue
+        cx = (float(box.get("x0", 0.0)) + float(box.get("x1", 0.0))) / 2.0
+        cy = (float(box.get("top", 0.0)) + float(box.get("bottom", 0.0))) / 2.0
+        if (x1 - pad) <= cx <= (x2 + pad) and (y1 - pad) <= cy <= (y2 + pad):
+            kept.append(word)
+    return kept
+
+
+def _upgrade_dimensions_with_recovered_symbols(
+    existing: list[Any],
+    candidates: list[str],
+) -> tuple[list[str], int]:
+    """Upgrade bare v1/v2 numeric dims (e.g. '250' -> 'Ø250') and append newly recovered callouts."""
+    result = [str(item).strip() for item in existing if str(item).strip()]
+    changes = 0
+    cand_set = {c for c in candidates if str(c).strip()}
+
+    upgraded: list[str] = []
+    seen: set[str] = set()
+    for item in result:
+        replacement = item
+        if f"Ø{item}" in cand_set:
+            replacement = f"Ø{item}"
+        elif f"±{item}" in cand_set:
+            replacement = f"±{item}"
+        elif f"{item}°" in cand_set:
+            replacement = f"{item}°"
+        if replacement != item:
+            changes += 1
+        if replacement not in seen:
+            seen.add(replacement)
+            upgraded.append(replacement)
+
+    for cand in candidates:
+        c = str(cand).strip()
+        if not c or c in seen:
+            continue
+        if (
+            c.startswith(("Ø", "C", "↧", "CBORE", "CSK", "±"))
+            or "°" in c
+            or "x" in c.lower()
+            or "×" in c
+        ):
+            seen.add(c)
+            upgraded.append(c)
+            changes += 1
+    return upgraded, changes
+
+
 def prefill_ocr_dimensions_for_record(
     record: dict[str, Any],
     dataset_dir: str | Path,
@@ -596,28 +686,30 @@ def prefill_ocr_dimensions_for_record(
     words, img_size, gray_img, word_source = _collect_words_for_record(
         record, dataset_root, source_root=resolved_source
     )
-    if gray_img is not None:
-        gray_img.close()
+    try:
+        if word_source == "none":
+            ocr_status = get_offline_ocr_status()
+            if ocr_status.get("status") != "available":
+                return {
+                    "status": ocr_status.get("status", "unavailable"),
+                    "added_count": 0,
+                    "all_candidates": [],
+                    "unassigned": [],
+                    "tokens": [],
+                    "error": ocr_status.get("error", "Offline OCR and native PDF text unavailable."),
+                }
 
-    if word_source == "none":
-        ocr_status = get_offline_ocr_status()
-        if ocr_status.get("status") != "available":
-            return {
-                "status": ocr_status.get("status", "unavailable"),
-                "added_count": 0,
-                "all_candidates": [],
-                "unassigned": [],
-                "tokens": [],
-                "error": ocr_status.get("error", "Offline OCR and native PDF text unavailable."),
-            }
-
-    target = record.setdefault("target", {})
-    views = target.get("views") if task == "orthographic_sheet" else None
-    extracted = extract_dimension_candidates_from_ocr_words(
-        words,
-        views=views,
-        image_size_px=img_size,
-    )
+        target = record.setdefault("target", {})
+        views = target.get("views") if task == "orthographic_sheet" else None
+        extracted = extract_dimension_candidates_from_ocr_words(
+            words,
+            views=views,
+            image_size_px=img_size,
+            gray_image=gray_img,
+        )
+    finally:
+        if gray_img is not None:
+            gray_img.close()
 
     tokens = list(extracted.get("tokens") or [])
     for tok in tokens:
@@ -699,14 +791,21 @@ def auto_annotate_record(
     source_root: str | Path | None = None,
     overwrite_existing: bool = False,
 ) -> dict[str, Any]:
-    """Auto-populate roles, clickable OCR/PDF dimensions, and CAD geometry tags on one draft."""
+    """Auto-populate roles, clickable OCR/PDF dimensions, and evidence-backed CAD geometry tags."""
     task = str(record.get("task") or "")
     image_id = str(record.get("image_id") or "")
     if task == "isometric":
-        return {"status": "skipped", "changes": 0, "tokens": []}
+        return {"status": "skipped", "changes": 0, "tokens": [], "feature_evidence": {}}
 
     dataset_root = Path(dataset_dir).resolve()
     resolved_source = Path(source_root).resolve() if source_root else resolve_source_input_dir(dataset_root)
+    prev_cached = load_cached_token_info(image_id, dataset_root)
+    upgrading_stale_draft = (
+        (not overwrite_existing)
+        and str(record.get("review_status") or "draft") == "draft"
+        and bool(prev_cached.get("auto_annotated"))
+        and int(prev_cached.get("auto_annotate_version") or 1) < 3
+    )
 
     words, img_size, gray_img, word_source = _collect_words_for_record(
         record, dataset_root, source_root=resolved_source
@@ -714,17 +813,21 @@ def auto_annotate_record(
     changes = 0
     target = record.setdefault("target", {})
     views = target.get("views") if task == "orthographic_sheet" else None
-
-    extracted = extract_dimension_candidates_from_ocr_words(
-        words,
-        views=views,
-        image_size_px=img_size,
-    )
-    tokens = list(extracted.get("tokens") or [])
-    for tok in tokens:
-        tok["source"] = word_source
+    feature_evidence: dict[str, dict[str, str]] = {}
 
     try:
+        extracted = extract_dimension_candidates_from_ocr_words(
+            words,
+            views=views,
+            image_size_px=img_size,
+            gray_image=gray_img,
+        )
+        tokens = list(extracted.get("tokens") or [])
+        for tok in tokens:
+            tok["source"] = word_source
+        recovered_words = list(extracted.get("recovered_words") or words)
+        suppress_boxes = _build_ocr_suppress_boxes(tokens, recovered_words, img_size)
+
         # 1. Orthographic projection standard & heuristic view roles
         if task == "orthographic_sheet":
             view_list = target.get("views") or []
@@ -746,43 +849,70 @@ def auto_annotate_record(
                         view["role"] = guessed
                         changes += 1
 
-            # 2. Dimensions (assign only when view dimensions are empty unless overwrite_existing)
+            # 2. Dimensions (recover dropped Ø/±/°/chamfer/CBORE symbols cleanly)
             if len(view_list) == 1:
                 combined = list(dict.fromkeys(extracted["all_candidates"] + extracted["unassigned"]))
-                if overwrite_existing or not view_list[0].get("dimensions"):
+                existing_dims = view_list[0].get("dimensions") or []
+                if overwrite_existing or not existing_dims:
                     merged, added = _merge_list_unique(
-                        view_list[0].get("dimensions") or [],
+                        existing_dims,
                         combined,
                         overwrite_existing=overwrite_existing,
                     )
                     view_list[0]["dimensions"] = merged
                     changes += added
+                elif upgrading_stale_draft:
+                    merged, added = _upgrade_dimensions_with_recovered_symbols(existing_dims, combined)
+                    if merged != existing_dims:
+                        view_list[0]["dimensions"] = merged
+                        changes += max(1, added)
                 extracted["unassigned"] = []
             else:
                 for view in view_list:
-                    if overwrite_existing or not view.get("dimensions"):
-                        vid = str(view.get("view_id") or "")
+                    vid = str(view.get("view_id") or "")
+                    view_cands = extracted["by_view"].get(vid, [])
+                    existing_dims = view.get("dimensions") or []
+                    if overwrite_existing or not existing_dims:
                         merged, added = _merge_list_unique(
-                            view.get("dimensions") or [],
-                            extracted["by_view"].get(vid, []),
+                            existing_dims,
+                            view_cands,
                             overwrite_existing=overwrite_existing,
                         )
                         view["dimensions"] = merged
                         changes += added
+                    elif upgrading_stale_draft:
+                        merged, added = _upgrade_dimensions_with_recovered_symbols(existing_dims, view_cands)
+                        if merged != existing_dims:
+                            view["dimensions"] = merged
+                            changes += max(1, added)
 
-            # 3. Geometry feature tags per view
+            # 3. Evidence-backed geometry feature tags per view (OCR-masked contours + CAD callouts)
             if gray_img is not None:
                 import numpy as np
 
                 gray_arr = np.asarray(gray_img)
-                for view in view_list:
-                    if overwrite_existing or not view.get("sketch_entities"):
-                        tags = estimate_geometry_feature_tags(
-                            gray_arr,
-                            bbox_2d=view.get("bbox_2d"),
-                            task="orthographic_sheet",
-                        )
-                        if tags:
+                for idx, view in enumerate(view_list, start=1):
+                    vid = str(view.get("view_id") or f"view-{idx:02d}")
+                    local_words = (
+                        recovered_words
+                        if len(view_list) == 1
+                        else _words_near_bbox(recovered_words, view.get("bbox_2d"), pad=32.0)
+                    )
+                    feat_res = estimate_geometry_feature_tags(
+                        gray_arr,
+                        bbox_2d=view.get("bbox_2d"),
+                        suppress_boxes=suppress_boxes,
+                        dimensions=[str(d) for d in (view.get("dimensions") or [])],
+                        raw_words=local_words,
+                        task="orthographic_sheet",
+                        return_evidence=True,
+                    )
+                    ev = dict(feat_res.get("evidence") or {})
+                    if ev:
+                        feature_evidence[vid] = ev
+                    tags = list(feat_res.get("tags") or [])
+                    if overwrite_existing or upgrading_stale_draft or not view.get("sketch_entities"):
+                        if tags and tags != (view.get("sketch_entities") or []):
                             view["sketch_entities"] = tags
                             changes += len(tags)
 
@@ -790,23 +920,44 @@ def auto_annotate_record(
             if (overwrite_existing or not target.get("scale")) and extracted.get("scale_hint"):
                 target["scale"] = extracted["scale_hint"]
                 changes += 1
-            if overwrite_existing or not target.get("dimensions"):
+            existing_dims = target.get("dimensions") or []
+            if overwrite_existing or not existing_dims:
                 merged, added = _merge_list_unique(
-                    target.get("dimensions") or [],
+                    existing_dims,
                     extracted["all_candidates"],
                     overwrite_existing=overwrite_existing,
                 )
                 target["dimensions"] = merged
                 changes += added
+            elif upgrading_stale_draft:
+                merged, added = _upgrade_dimensions_with_recovered_symbols(
+                    existing_dims,
+                    extracted["all_candidates"],
+                )
+                if merged != existing_dims:
+                    target["dimensions"] = merged
+                    changes += max(1, added)
 
             feat_key = "internal_features" if task == "section" else "local_features"
-            if gray_img is not None and (overwrite_existing or not target.get(feat_key)):
+            if gray_img is not None:
                 import numpy as np
 
-                tags = estimate_geometry_feature_tags(np.asarray(gray_img), task=task)
-                if tags:
-                    target[feat_key] = tags
-                    changes += len(tags)
+                feat_res = estimate_geometry_feature_tags(
+                    np.asarray(gray_img),
+                    suppress_boxes=suppress_boxes,
+                    dimensions=[str(d) for d in (target.get("dimensions") or [])],
+                    raw_words=recovered_words,
+                    task=task,
+                    return_evidence=True,
+                )
+                ev = dict(feat_res.get("evidence") or {})
+                if ev:
+                    feature_evidence["_root"] = ev
+                tags = list(feat_res.get("tags") or [])
+                if overwrite_existing or upgrading_stale_draft or not target.get(feat_key):
+                    if tags and tags != (target.get(feat_key) or []):
+                        target[feat_key] = tags
+                        changes += len(tags)
     finally:
         if gray_img is not None:
             gray_img.close()
@@ -821,8 +972,9 @@ def auto_annotate_record(
             "unassigned": list(extracted.get("unassigned") or []),
             "projection_hint": extracted.get("projection_hint"),
             "scale_hint": extracted.get("scale_hint"),
+            "feature_evidence": feature_evidence,
             "auto_annotated": word_source != "none",
-            "auto_annotate_version": 2,
+            "auto_annotate_version": 3,
         },
     )
 
@@ -832,6 +984,7 @@ def auto_annotate_record(
         "changes": changes,
         "tokens": tokens,
         "unassigned": list(extracted.get("unassigned") or []),
+        "feature_evidence": feature_evidence,
     }
 
 
@@ -863,7 +1016,7 @@ def auto_annotate_dataset(
             cached = load_cached_token_info(str(rec.get("image_id") or ""), dataset_root)
             if (
                 cached.get("auto_annotated")
-                and int(cached.get("auto_annotate_version") or 1) >= 2
+                and int(cached.get("auto_annotate_version") or 1) >= 3
                 and cached.get("word_source") != "none"
             ):
                 continue

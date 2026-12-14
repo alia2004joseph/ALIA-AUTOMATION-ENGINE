@@ -535,9 +535,10 @@ def test_infer_roles_tokens_and_auto_annotate_dataset(tmp_path: Path, monkeypatc
 
     cached = qwen_annotation_service.load_cached_token_info("ORTHO_0001", dataset_root)
     assert cached["auto_annotated"] is True
-    assert cached["auto_annotate_version"] == 2
+    assert cached["auto_annotate_version"] == 3
     assert cached["tokens"][0]["text"] == "Ø18"
     assert len(cached["tokens"][0]["bbox_2d"]) == 4
+    assert isinstance(cached.get("feature_evidence"), dict)
 
     # Fallback from non-dimension pdf_native words (e.g. PDF watermark) to offline_ocr
     with monkeypatch.context() as mp:
@@ -558,12 +559,149 @@ def test_infer_roles_tokens_and_auto_annotate_dataset(tmp_path: Path, monkeypatc
         assert word_src == "offline_ocr"
         assert any(w["text"] == "Ø18" for w in words)
 
+    # Stale v2 draft upgrade: bare numeric "18" upgrades to recovered "Ø18" when upgrading v2 -> v3
+    rec1["target"]["views"][1]["dimensions"] = ["18", "CUSTOM_NOTE"]
+    qwen_annotation_service.save_cached_token_info(
+        "ORTHO_0001",
+        dataset_root,
+        {"image_id": "ORTHO_0001", "auto_annotated": True, "auto_annotate_version": 2, "word_source": "offline_ocr", "tokens": []},
+    )
+    up_res = qwen_annotation_service.auto_annotate_dataset(
+        session["records"], dataset_root, only_unprocessed=True
+    )
+    assert up_res["processed"] == 1
+    assert "Ø18" in rec1["target"]["views"][1]["dimensions"]
+    assert "18" not in rec1["target"]["views"][1]["dimensions"]
+    assert "CUSTOM_NOTE" in rec1["target"]["views"][1]["dimensions"]
+
     # Source page reference returns raster image + exact crop highlight rectangle
     src_ref = qwen_annotation_service.load_source_page_reference(
         "ORTHO_0001", dataset_root, include_image=True
     )
     assert src_ref["status"] == "ok"
     assert src_ref["crop_bbox_on_page"] == [100, 80, 900, 580]
+
+
+def test_cad_symbol_recovery_quick_toggles_and_callouts():
+    from partbuilder.core import cad_symbol_recovery
+
+    assert cad_symbol_recovery.normalize_cad_callout_text("⌀ 25") == "Ø25"
+    assert cad_symbol_recovery.normalize_cad_callout_text("%%c18 +/- 0.05") == "Ø18 ± 0.05"
+    assert cad_symbol_recovery.normalize_cad_callout_text("30 DEG") == "30°"
+    assert cad_symbol_recovery.normalize_cad_callout_text("⌴ Ø16") == "CBORE Ø16"
+    assert cad_symbol_recovery.normalize_cad_callout_text("⌵ 90°") == "CSK 90°"
+    assert cad_symbol_recovery.normalize_cad_callout_text("C 2") == "C2"
+    assert cad_symbol_recovery.normalize_cad_callout_text("↧ 15") == "↧15"
+
+    # Quick toolbar toggles
+    assert cad_symbol_recovery.toggle_symbol_on_dimension_text("250", "Ø") == "Ø250"
+    assert cad_symbol_recovery.toggle_symbol_on_dimension_text("Ø250", "Ø") == "250"
+    assert cad_symbol_recovery.toggle_symbol_on_dimension_text("Ø250", "R") == "R250"
+    assert cad_symbol_recovery.toggle_symbol_on_dimension_text("2X 12", "Ø") == "2X Ø12"
+    assert cad_symbol_recovery.toggle_symbol_on_dimension_text("30", "°") == "30°"
+    assert cad_symbol_recovery.toggle_symbol_on_dimension_text("30°", "°") == "30"
+    assert cad_symbol_recovery.toggle_symbol_on_dimension_text("Ø18", "CBORE") == "CBORE Ø18"
+    assert cad_symbol_recovery.toggle_symbol_on_dimension_text("CBORE Ø18", "CBORE") == "Ø18"
+    assert cad_symbol_recovery.toggle_symbol_on_dimension_text("0.05", "±") == "±0.05"
+
+    # Recover misread Ø glyphs ("O65") and Dia neighbors ("20.0 Dia")
+    words = [
+        {"text": "O65", "bbox_px": {"x0": 40, "top": 40, "x1": 80, "bottom": 60}},
+        {"text": "20.0", "bbox_px": {"x0": 200, "top": 40, "x1": 240, "bottom": 60}},
+        {"text": "Dia", "bbox_px": {"x0": 246, "top": 40, "x1": 276, "bottom": 60}},
+        {"text": "C2", "bbox_px": {"x0": 40, "top": 100, "x1": 65, "bottom": 120}},
+        {"text": "2", "bbox_px": {"x0": 40, "top": 140, "x1": 50, "bottom": 160}},
+        {"text": "x", "bbox_px": {"x0": 54, "top": 140, "x1": 64, "bottom": 160}},
+        {"text": "45°", "bbox_px": {"x0": 68, "top": 140, "x1": 96, "bottom": 160}},
+        {"text": "↧15", "bbox_px": {"x0": 40, "top": 180, "x1": 75, "bottom": 200}},
+        {"text": "CBORE", "bbox_px": {"x0": 40, "top": 220, "x1": 105, "bottom": 240}},
+        {"text": "Ø16", "bbox_px": {"x0": 110, "top": 220, "x1": 145, "bottom": 240}},
+    ]
+    parsed = qwen_dataset.extract_dimension_candidates_from_ocr_words(
+        words, image_size_px=(400, 300)
+    )
+    assert "Ø65" in parsed["all_candidates"]
+    assert "Ø20.0" in parsed["all_candidates"]
+    assert "C2" in parsed["all_candidates"]
+    assert "2 x 45°" in parsed["all_candidates"]
+    assert "45°" not in parsed["all_candidates"]
+    assert "↧15" in parsed["all_candidates"]
+    assert "CBORE Ø16" in parsed["all_candidates"]
+
+    # Enriched system prompt & preset tags include CAD semantics and thread
+    assert "CBORE" in qwen_dataset.QWEN_SYSTEM_PROMPT
+    assert "chamfer" in qwen_dataset.QWEN_SYSTEM_PROMPT
+    assert "thread" in qwen_dataset.COMMON_SKETCH_ENTITY_TAGS["orthographic_sheet"]
+
+
+def test_pixel_slashed_circle_recovery_and_fillet_vs_chamfer():
+    cv2 = pytest.importorskip("cv2")
+    np = pytest.importorskip("numpy")
+    from partbuilder.core import cad_symbol_recovery
+
+    # 1. Synthetic slashed-circle Ø pixel patch immediately left of bare OCR token "250"
+    img = np.full((120, 220), 255, dtype=np.uint8)
+    cv2.circle(img, (44, 60), 11, 0, 2)
+    cv2.line(img, (32, 74), (56, 46), 0, 2)
+    # Word bbox covers "250" to the right of the Ø glyph
+    words = [{"text": "250", "bbox_px": {"x0": 62, "top": 47, "x1": 112, "bottom": 73}}]
+    recovered = cad_symbol_recovery.recover_cad_symbols_in_words(words, gray_image=img)
+    assert recovered[0]["text"] == "Ø250"
+    assert recovered[0]["bbox_px"]["x0"] < 62
+
+    # 2. Rounded-corner plate with inner circular hole -> detects 'fillet', NOT 'chamfer'
+    fillet_img = np.full((320, 420), 255, dtype=np.uint8)
+    # Build smooth rounded rectangle contour (corners radius = 26)
+    r = 26
+    x1, y1, x2, y2 = 40, 40, 380, 280
+    pts = []
+    for cx, cy, a0, a1 in (
+        (x2 - r, y1 + r, -90, 0),
+        (x2 - r, y2 - r, 0, 90),
+        (x1 + r, y2 - r, 90, 180),
+        (x1 + r, y1 + r, 180, 270),
+    ):
+        for deg in range(a0, a1 + 1, 6):
+            rad = np.deg2rad(deg)
+            pts.append([int(round(cx + r * np.cos(rad))), int(round(cy + r * np.sin(rad)))])
+    cv2.polylines(fillet_img, [np.array(pts, dtype=np.int32)], True, 0, 3)
+    cv2.circle(fillet_img, (210, 160), 34, 0, 3)
+    # Draw sharp-edged bogus box inside an OCR-masked region to ensure OCR suppression ignores it
+    cv2.rectangle(fillet_img, (100, 100), (140, 130), 0, 2)
+    res_fillet = qwen_dataset.estimate_geometry_feature_tags(
+        fillet_img,
+        suppress_boxes=[[98, 98, 142, 132]],
+        dimensions=["R26", "Ø68"],
+        return_evidence=True,
+    )
+    assert "fillet" in res_fillet["tags"]
+    assert "chamfer" not in res_fillet["tags"]
+    assert "through_hole" in res_fillet["tags"]
+    assert "fillet" in res_fillet["evidence"]
+
+    # 3. Straight beveled chamfer plate -> detects 'chamfer', NOT 'fillet'
+    chamfer_img = np.full((320, 420), 255, dtype=np.uint8)
+    c = 24
+    c_pts = np.array([
+        [x1 + c, y1],
+        [x2 - c, y1],
+        [x2, y1 + c],
+        [x2, y2 - c],
+        [x2 - c, y2],
+        [x1 + c, y2],
+        [x1, y2 - c],
+        [x1, y1 + c],
+    ], dtype=np.int32)
+    cv2.polylines(chamfer_img, [c_pts], True, 0, 3)
+    res_chamfer = qwen_dataset.estimate_geometry_feature_tags(
+        chamfer_img,
+        dimensions=["C24"],
+        return_evidence=True,
+    )
+    assert "chamfer" in res_chamfer["tags"]
+    assert "fillet" not in res_chamfer["tags"]
+    assert "chamfer" in res_chamfer["evidence"]
+
 
 
 
