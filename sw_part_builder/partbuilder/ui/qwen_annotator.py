@@ -108,7 +108,7 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         self.status_filter_var = ctk.StringVar(value="All Statuses")
         self.task_filter_var = ctk.StringVar(value="All Tasks")
         self.search_var = ctk.StringVar(value="")
-        self.editor_tab_var = ctk.StringVar(value="Structured Editor")
+        self.editor_tab_var = ctk.StringVar(value="Editor")
         self.show_boxes_var = ctk.BooleanVar(value=True)
         self.show_dim_tags_var = ctk.BooleanVar(value=True)
         self.show_pdf_panel_var = ctk.BooleanVar(value=True)
@@ -124,6 +124,7 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         self._selected_view_idx: int = 0
         self._dirty: bool = False
         self._bg_busy: bool = False
+        self._wrap_labels: list[ctk.CTkLabel] = []
 
         # Clickable OCR / native-PDF dimension tokens cached for active crop
         self._active_tokens: list[dict[str, Any]] = []
@@ -354,9 +355,14 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             text="Orange box shows where the current crop came from on the full sheet.",
             text_color="#A8A8A8",
             anchor="w",
-            wraplength=420,
+            justify="left",
+            wraplength=260,
         )
         self.pdf_info_label.grid(row=2, column=0, sticky="ew", padx=10, pady=(2, 8))
+        self.pdf_panel.bind(
+            "<Configure>",
+            lambda e: self.pdf_info_label.configure(wraplength=max(180, int(e.width) - 24)),
+        )
 
         # Pane 1: Interactive Crop Canvas + Clickable OCR Dim Tags
         self.crop_panel = ctk.CTkFrame(self.body_frame, fg_color=CARD_BG)
@@ -366,15 +372,18 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
 
         left_header = ctk.CTkFrame(self.crop_panel, fg_color="transparent")
         left_header.grid(row=0, column=0, sticky="ew", padx=8, pady=(8, 4))
+
+        left_top_row = ctk.CTkFrame(left_header, fg_color="transparent")
+        left_top_row.pack(fill="x")
         self.image_title_label = ctk.CTkLabel(
-            left_header,
+            left_top_row,
             text="No image loaded",
             font=ctk.CTkFont(size=13, weight="bold"),
         )
         self.image_title_label.pack(side="left")
 
         self.status_badge = ctk.CTkLabel(
-            left_header,
+            left_top_row,
             text="EMPTY",
             corner_radius=6,
             fg_color="#444444",
@@ -385,41 +394,43 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         )
         self.status_badge.pack(side="left", padx=8)
 
-        self.canvas_mode_switch = ctk.CTkSegmentedButton(
-            left_header,
-            values=["Select / Resize", "Draw New Box"],
-            variable=self.canvas_mode_var,
-            command=lambda _v: self._update_canvas_cursor(),
-        )
-        self.canvas_mode_switch.pack(side="right", padx=(4, 0))
+        zoom_tools = ctk.CTkFrame(left_top_row, fg_color="transparent")
+        zoom_tools.pack(side="right")
+        ctk.CTkButton(
+            zoom_tools, text="-", width=28, height=26, fg_color="#3A3A3A",
+            command=lambda: self._adjust_zoom(0.8),
+        ).pack(side="right", padx=2)
+        ctk.CTkButton(
+            zoom_tools, text="+", width=28, height=26, fg_color="#3A3A3A",
+            command=lambda: self._adjust_zoom(1.25),
+        ).pack(side="right", padx=2)
+        ctk.CTkButton(
+            zoom_tools, text="Fit", width=38, height=26, fg_color="#3A3A3A", command=self._reset_zoom
+        ).pack(side="right", padx=2)
 
-        canvas_tools = ctk.CTkFrame(left_header, fg_color="transparent")
-        canvas_tools.pack(side="right", padx=6)
+        left_tool_row = ctk.CTkFrame(left_header, fg_color="transparent")
+        left_tool_row.pack(fill="x", pady=(4, 0))
         ctk.CTkCheckBox(
-            canvas_tools,
+            left_tool_row,
             text="Dim Tags",
             variable=self.show_dim_tags_var,
             width=74,
             command=self._redraw_overlays,
-        ).pack(side="left", padx=3)
+        ).pack(side="left", padx=(0, 6))
         ctk.CTkCheckBox(
-            canvas_tools,
+            left_tool_row,
             text="Boxes",
             variable=self.show_boxes_var,
             width=58,
             command=self._redraw_overlays,
-        ).pack(side="left", padx=3)
-        ctk.CTkButton(
-            canvas_tools, text="Fit", width=38, height=26, fg_color="#3A3A3A", command=self._reset_zoom
         ).pack(side="left", padx=2)
-        ctk.CTkButton(
-            canvas_tools, text="+", width=28, height=26, fg_color="#3A3A3A",
-            command=lambda: self._adjust_zoom(1.25),
-        ).pack(side="left", padx=2)
-        ctk.CTkButton(
-            canvas_tools, text="-", width=28, height=26, fg_color="#3A3A3A",
-            command=lambda: self._adjust_zoom(0.8),
-        ).pack(side="left", padx=2)
+        self.canvas_mode_switch = ctk.CTkSegmentedButton(
+            left_tool_row,
+            values=["Select / Resize", "Draw New Box"],
+            variable=self.canvas_mode_var,
+            command=lambda _v: self._update_canvas_cursor(),
+        )
+        self.canvas_mode_switch.pack(side="right")
 
         canvas_container = ctk.CTkFrame(self.crop_panel, fg_color="#141414")
         canvas_container.grid(row=1, column=0, sticky="nsew", padx=8, pady=4)
@@ -452,9 +463,14 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             text="Click green/amber dimension tags on the drawing to toggle them ON or OFF for the active view.",
             text_color="#A8A8A8",
             anchor="w",
-            wraplength=520,
+            justify="left",
+            wraplength=320,
         )
         self.image_meta_label.grid(row=2, column=0, sticky="ew", padx=10, pady=(2, 8))
+        self.crop_panel.bind(
+            "<Configure>",
+            lambda e: self.image_meta_label.configure(wraplength=max(220, int(e.width) - 24)),
+        )
 
         # Pane 2: Review & Fix Structured Form + Raw JSON
         self.right_panel = ctk.CTkFrame(self.body_frame, fg_color=CARD_BG)
@@ -467,7 +483,7 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         right_header.grid_columnconfigure(0, weight=1)
         ctk.CTkSegmentedButton(
             right_header,
-            values=["Structured Editor", "Raw JSON"],
+            values=["Editor", "Raw JSON"],
             variable=self.editor_tab_var,
             command=self._on_editor_tab_changed,
         ).grid(row=0, column=0, sticky="w")
@@ -477,11 +493,12 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             text_color="#FBBF24",
             font=ctk.CTkFont(size=12, weight="bold"),
         )
-        self.dirty_label.grid(row=0, column=1, sticky="e")
+        self.dirty_label.grid(row=0, column=1, sticky="e", padx=(8, 0))
 
         self.structured_scroll = ctk.CTkScrollableFrame(self.right_panel, fg_color="transparent")
         self.structured_scroll.grid(row=1, column=0, sticky="nsew", padx=6, pady=(0, 8))
         self.structured_scroll.grid_columnconfigure(0, weight=1)
+        self.structured_scroll.bind("<Configure>", self._on_right_scroll_configure)
 
         self.raw_json_frame = ctk.CTkFrame(self.right_panel, fg_color="transparent")
         self.raw_json_frame.grid_columnconfigure(0, weight=1)
@@ -574,13 +591,13 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
 
     def _configure_body_columns(self) -> None:
         if self.show_pdf_panel_var.get():
-            self.body_frame.grid_columnconfigure(0, weight=34, minsize=220)
-            self.body_frame.grid_columnconfigure(1, weight=38, minsize=260)
-            self.body_frame.grid_columnconfigure(2, weight=28, minsize=280)
+            self.body_frame.grid_columnconfigure(0, weight=30, minsize=220)
+            self.body_frame.grid_columnconfigure(1, weight=37, minsize=280)
+            self.body_frame.grid_columnconfigure(2, weight=33, minsize=380)
         else:
             self.body_frame.grid_columnconfigure(0, weight=0, minsize=0)
-            self.body_frame.grid_columnconfigure(1, weight=58, minsize=300)
-            self.body_frame.grid_columnconfigure(2, weight=42, minsize=300)
+            self.body_frame.grid_columnconfigure(1, weight=56, minsize=320)
+            self.body_frame.grid_columnconfigure(2, weight=44, minsize=380)
 
     def _toggle_pdf_panel(self) -> None:
         self._configure_body_columns()
@@ -1573,7 +1590,24 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         self._build_structured_form()
         self._set_footer_status("Applied raw JSON edits.", "#93C5FD")
 
+    def _on_right_scroll_configure(self, event: Any = None) -> None:
+        width = getattr(event, "width", 0) or self.structured_scroll.winfo_width()
+        if width < 140:
+            return
+        target_wrap = max(220, int(width) - 56)
+        for lbl in list(self._wrap_labels):
+            try:
+                if lbl.winfo_exists():
+                    lbl.configure(wraplength=target_wrap)
+            except Exception:
+                pass
+
+    def _register_wrap_label(self, label: ctk.CTkLabel) -> ctk.CTkLabel:
+        self._wrap_labels.append(label)
+        return label
+
     def _build_structured_form(self) -> None:
+        self._wrap_labels = []
         for child in self.structured_scroll.winfo_children():
             child.destroy()
 
@@ -1596,6 +1630,7 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
                 self.structured_scroll,
                 text=f"Unsupported task '{task}'. Edit via Raw JSON.",
             ).pack(anchor="w", padx=10, pady=10)
+        self.after_idle(self._on_right_scroll_configure)
 
     def _build_editable_dimension_list(
         self,
@@ -1624,7 +1659,7 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
                 command=lambda: on_change([]),
             ).pack(side="right")
 
-        ctk.CTkLabel(
+        tip_lbl = ctk.CTkLabel(
             box,
             text=(
                 "Tip: Click green/amber tags directly on the drawing to add or remove dimensions. "
@@ -1632,18 +1667,25 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             ),
             text_color="#A8A8A8",
             font=ctk.CTkFont(size=11),
-            wraplength=360,
+            wraplength=300,
+            anchor="w",
             justify="left",
-        ).pack(anchor="w", padx=10, pady=(0, 6))
+        )
+        tip_lbl.pack(fill="x", anchor="w", padx=10, pady=(0, 6))
+        self._register_wrap_label(tip_lbl)
 
         if not items:
-            ctk.CTkLabel(
+            empty_lbl = ctk.CTkLabel(
                 box,
                 text="No dimensions assigned yet — click amber tags on drawing or add below.",
                 text_color="#9CA3AF",
                 font=ctk.CTkFont(size=11),
-                wraplength=360,
-            ).pack(anchor="w", padx=10, pady=(0, 6))
+                wraplength=300,
+                anchor="w",
+                justify="left",
+            )
+            empty_lbl.pack(fill="x", anchor="w", padx=10, pady=(0, 6))
+            self._register_wrap_label(empty_lbl)
         else:
             for idx, val in enumerate(items):
                 row = ctk.CTkFrame(box, fg_color="transparent")
@@ -1733,22 +1775,109 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             box,
             text=title,
             font=ctk.CTkFont(size=13, weight="bold"),
-        ).pack(anchor="w", padx=10, pady=(8, 0))
+            anchor="w",
+        ).pack(fill="x", anchor="w", padx=10, pady=(8, 0))
         if subtitle:
-            ctk.CTkLabel(
+            sub_lbl = ctk.CTkLabel(
                 box,
                 text=subtitle,
                 text_color="#A8A8A8",
                 font=ctk.CTkFont(size=11),
-                wraplength=360,
+                wraplength=300,
+                anchor="w",
                 justify="left",
-            ).pack(anchor="w", padx=10, pady=(0, 4))
+            )
+            sub_lbl.pack(fill="x", anchor="w", padx=10, pady=(2, 6))
+            self._register_wrap_label(sub_lbl)
+
+        preset_set = set(preset_tags)
+        active_set = set(items)
+
+        if preset_tags:
+            preset_wrap = ctk.CTkFrame(box, fg_color="transparent")
+            preset_wrap.pack(fill="x", padx=10, pady=(0, 6))
+            preset_wrap.grid_columnconfigure(0, weight=1)
+            preset_wrap.grid_columnconfigure(1, weight=1)
+            for idx, tag in enumerate(preset_tags):
+                row_i, col_i = divmod(idx, 2)
+                is_on = tag in active_set
+
+                def toggle_tag(tag_name=tag):
+                    updated = list(items)
+                    if tag_name in updated:
+                        updated.remove(tag_name)
+                    else:
+                        updated.append(tag_name)
+                    on_change(updated)
+
+                ctk.CTkButton(
+                    preset_wrap,
+                    text=f"✓ {tag}" if is_on else f"+ {tag}",
+                    height=26,
+                    fg_color="#1E40AF" if is_on else "#333333",
+                    hover_color="#1D4ED8" if is_on else "#444444",
+                    font=ctk.CTkFont(size=11, weight="bold" if is_on else "normal"),
+                    anchor="w",
+                    command=toggle_tag,
+                ).grid(row=row_i, column=col_i, sticky="ew", padx=2, pady=2)
+
+            custom_items = [x for x in items if x not in preset_set]
+            if custom_items:
+                ctk.CTkLabel(
+                    box,
+                    text="Custom tags:",
+                    text_color="#9CA3AF",
+                    font=ctk.CTkFont(size=11),
+                    anchor="w",
+                ).pack(fill="x", anchor="w", padx=10, pady=(2, 2))
+                chips_wrap = ctk.CTkFrame(box, fg_color="transparent")
+                chips_wrap.pack(fill="x", padx=10, pady=(0, 4))
+                chips_wrap.grid_columnconfigure(0, weight=1)
+                chips_wrap.grid_columnconfigure(1, weight=1)
+                for idx, val in enumerate(custom_items):
+                    row_i, col_i = divmod(idx, 2)
+
+                    def remove_item(target_val=val):
+                        on_change([x for x in items if x != target_val])
+
+                    ctk.CTkButton(
+                        chips_wrap,
+                        text=f"{val}  ✕",
+                        height=26,
+                        fg_color="#3F3F46",
+                        hover_color="#991B1B",
+                        font=ctk.CTkFont(size=11),
+                        command=remove_item,
+                    ).grid(row=row_i, column=col_i, sticky="ew", padx=2, pady=2)
+        else:
+            chips_wrap = ctk.CTkFrame(box, fg_color="transparent")
+            chips_wrap.pack(fill="x", padx=10, pady=(2, 6))
+            if not items:
+                ctk.CTkLabel(chips_wrap, text="(none added yet)", text_color="#888888", anchor="w").pack(anchor="w")
+            else:
+                chips_wrap.grid_columnconfigure(0, weight=1)
+                chips_wrap.grid_columnconfigure(1, weight=1)
+                for idx, val in enumerate(items):
+                    row_i, col_i = divmod(idx, 2)
+
+                    def remove_item(target_val=val):
+                        on_change([x for x in items if x != target_val])
+
+                    ctk.CTkButton(
+                        chips_wrap,
+                        text=f"{val}  ✕",
+                        height=26,
+                        fg_color="#3F3F46",
+                        hover_color="#991B1B",
+                        font=ctk.CTkFont(size=11),
+                        command=remove_item,
+                    ).grid(row=row_i, column=col_i, sticky="ew", padx=2, pady=2)
 
         entry_row = ctk.CTkFrame(box, fg_color="transparent")
-        entry_row.pack(fill="x", padx=10, pady=4)
+        entry_row.pack(fill="x", padx=10, pady=(4, 8))
         entry_row.grid_columnconfigure(0, weight=1)
         entry_var = ctk.StringVar()
-        entry = ctk.CTkEntry(entry_row, textvariable=entry_var, placeholder_text=placeholder)
+        entry = ctk.CTkEntry(entry_row, textvariable=entry_var, placeholder_text=placeholder, height=28)
         entry.grid(row=0, column=0, sticky="ew", padx=(0, 6))
 
         def add_from_entry(_event=None):
@@ -1763,77 +1892,14 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             on_change(updated)
 
         entry.bind("<Return>", add_from_entry)
-        ctk.CTkButton(entry_row, text="+ Add", width=60, fg_color="#3A3A3A", command=add_from_entry).grid(
-            row=0, column=1
-        )
-
-        chips_wrap = ctk.CTkFrame(box, fg_color="transparent")
-        chips_wrap.pack(fill="x", padx=10, pady=(2, 6))
-        if not items:
-            ctk.CTkLabel(chips_wrap, text="(none added yet)", text_color="#888888").pack(anchor="w")
-        else:
-            row_frame = ctk.CTkFrame(chips_wrap, fg_color="transparent")
-            row_frame.pack(fill="x", anchor="w")
-            col_count = 0
-            for val in items:
-                if col_count >= 2:
-                    row_frame = ctk.CTkFrame(chips_wrap, fg_color="transparent")
-                    row_frame.pack(fill="x", anchor="w", pady=(3, 0))
-                    col_count = 0
-
-                def remove_item(target_val=val):
-                    on_change([x for x in items if x != target_val])
-
-                ctk.CTkButton(
-                    row_frame,
-                    text=f"{val}  ✕",
-                    height=26,
-                    width=10,
-                    fg_color="#3F3F46",
-                    hover_color="#991B1B",
-                    command=remove_item,
-                ).pack(side="left", padx=(0, 6))
-                col_count += 1
-
-        if preset_tags:
-            ctk.CTkLabel(
-                box,
-                text="Quick geometry tags (click to toggle):",
-                text_color="#9CA3AF",
-                font=ctk.CTkFont(size=11),
-            ).pack(anchor="w", padx=10, pady=(2, 2))
-            preset_wrap = ctk.CTkFrame(box, fg_color="transparent")
-            preset_wrap.pack(fill="x", padx=10, pady=(0, 8))
-            row_frame = ctk.CTkFrame(preset_wrap, fg_color="transparent")
-            row_frame.pack(fill="x", anchor="w")
-            col_count = 0
-            active_set = set(items)
-            for tag in preset_tags:
-                if col_count >= 2:
-                    row_frame = ctk.CTkFrame(preset_wrap, fg_color="transparent")
-                    row_frame.pack(fill="x", anchor="w", pady=(3, 0))
-                    col_count = 0
-                is_on = tag in active_set
-
-                def toggle_tag(tag_name=tag):
-                    updated = list(items)
-                    if tag_name in updated:
-                        updated.remove(tag_name)
-                    else:
-                        updated.append(tag_name)
-                    on_change(updated)
-
-                ctk.CTkButton(
-                    row_frame,
-                    text=f"✓ {tag}" if is_on else f"+ {tag}",
-                    height=24,
-                    width=10,
-                    fg_color="#1E40AF" if is_on else "#333333",
-                    hover_color="#1D4ED8" if is_on else "#444444",
-                    font=ctk.CTkFont(size=11),
-                    command=toggle_tag,
-                ).pack(side="left", padx=(0, 5))
-                col_count += 1
+        ctk.CTkButton(
+            entry_row,
+            text="+ Add",
+            width=60,
+            height=28,
+            fg_color="#3A3A3A",
+            command=add_from_entry,
+        ).grid(row=0, column=1)
 
     def _build_orthographic_form(self, rec: dict[str, Any], target: dict[str, Any]) -> None:
         proj_card = ctk.CTkFrame(self.structured_scroll, fg_color="#2B2B2B")
@@ -2049,13 +2115,17 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         )
 
         target["ignore_hatching"] = True
-        ctk.CTkLabel(
+        hatch_lbl = ctk.CTkLabel(
             meta_card,
             text="ignore_hatching = true (locked: hatching must not be parsed as part geometry)",
             text_color="#6EE7B7",
             font=ctk.CTkFont(size=11),
-            wraplength=360,
-        ).grid(row=2, column=0, columnspan=2, padx=10, pady=(4, 10), sticky="w")
+            wraplength=300,
+            anchor="w",
+            justify="left",
+        )
+        hatch_lbl.grid(row=2, column=0, columnspan=2, padx=10, pady=(4, 10), sticky="ew")
+        self._register_wrap_label(hatch_lbl)
 
         self._build_editable_dimension_list(
             self.structured_scroll,
@@ -2126,23 +2196,31 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
     def _build_isometric_form(self, rec: dict[str, Any], target: dict[str, Any]) -> None:
         card = ctk.CTkFrame(self.structured_scroll, fg_color="#2B2B2B")
         card.pack(fill="x", padx=6, pady=(4, 6))
-        ctk.CTkLabel(
+        iso_title = ctk.CTkLabel(
             card,
             text="Isometric Negative Guard (is_2d_sketch_source = false)",
             font=ctk.CTkFont(size=13, weight="bold"),
             text_color="#67E8F9",
-            wraplength=360,
-        ).pack(anchor="w", padx=10, pady=(10, 4))
-        ctk.CTkLabel(
+            wraplength=300,
+            anchor="w",
+            justify="left",
+        )
+        iso_title.pack(fill="x", anchor="w", padx=10, pady=(10, 4))
+        self._register_wrap_label(iso_title)
+
+        iso_desc = ctk.CTkLabel(
             card,
             text=(
                 "Already ready for training (`auto_seeded`). Qwen learns not to generate 2D "
                 "sketches from 3D isometric views."
             ),
-            wraplength=360,
+            wraplength=300,
+            anchor="w",
             justify="left",
             text_color="#CCCCCC",
-        ).pack(anchor="w", padx=10, pady=(0, 8))
+        )
+        iso_desc.pack(fill="x", anchor="w", padx=10, pady=(0, 8))
+        self._register_wrap_label(iso_desc)
 
         ctk.CTkLabel(card, text="Topology summary (optional):", font=ctk.CTkFont(weight="bold")).pack(
             anchor="w", padx=10, pady=(2, 2)
