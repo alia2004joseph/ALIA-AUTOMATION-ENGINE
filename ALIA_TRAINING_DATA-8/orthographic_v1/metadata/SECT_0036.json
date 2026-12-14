@@ -1,0 +1,67 @@
+{
+  "image_id": "SECT_0036",
+  "source_filename": "PracticeProblems_6_12_ENG.pdf",
+  "source_drawing_id": "PracticeProblems_6_12_ENG_6b04f2f4_p001",
+  "page_number": 1,
+  "source_reference": "PracticeProblems_6_12_ENG.pdf",
+  "source_view_id": "view-04",
+  "content_hash": "sha256:313e3e8d821cc72f247ed5972dce758a5fae99668bf79ddeb31f6ac017cea033",
+  "view_category": "section",
+  "classification_evidence": {
+    "heuristic_classification": "orthographic",
+    "heuristic_score": 0.815,
+    "heuristic_evidence": [
+      "axis-aligned-line-dominance",
+      "orth_score:0.66",
+      "line_count:62",
+      "explicit_written_label:SECTION A-A"
+    ],
+    "recognition_method": "hough_line_orientation_heuristic",
+    "detector_predictions": [
+      {
+        "class": "orthographic",
+        "score": 0.953544557094574,
+        "iou": 0.766
+      }
+    ],
+    "detector_status": "ok",
+    "dimension_count": 3
+  },
+  "associated_label": {
+    "category": "section",
+    "raw_text": "SECTION A-A",
+    "identifier": "A-A",
+    "bbox_px": {
+      "x0": 389.0,
+      "top": 657.0,
+      "x1": 486.0,
+      "bottom": 669.0
+    },
+    "source": "offline_tesseract_ocr",
+    "distance_px": 59.0,
+    "association_status": "confirmed"
+  },
+  "label_association_status": "confirmed",
+  "cutting_plane_indicators": [],
+  "original_image_dimensions": {
+    "width": 723,
+    "height": 676,
+    "mode": "L"
+  },
+  "crop_coordinates": {
+    "x": 296,
+    "y": 283,
+    "width": 320,
+    "height": 361
+  },
+  "crop_dimensions": {
+    "width": 320,
+    "height": 361,
+    "mode": "L"
+  },
+  "extraction_status": "preserved_other_view",
+  "quality_warnings": [],
+  "processing_errors": [],
+  "requires_manual_review": false,
+  "output_image_path": "other_views/section/SECT_0036.png"
+}

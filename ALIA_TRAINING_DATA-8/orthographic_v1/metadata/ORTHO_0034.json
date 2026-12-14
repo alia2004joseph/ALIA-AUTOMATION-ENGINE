@@ -1,0 +1,95 @@
+{
+  "image_id": "ORTHO_0034",
+  "source_filename": "PracticeProblems_18_19_ENG.pdf",
+  "source_drawing_id": "PracticeProblems_18_19_ENG_2ecf2787_p001",
+  "page_number": 1,
+  "source_reference": "PracticeProblems_18_19_ENG.pdf",
+  "source_view_id": "view-03",
+  "sheet_composition": "single_view_orthographic",
+  "included_view_ids": [
+    "view-03"
+  ],
+  "included_views": [
+    {
+      "view_id": "view-03",
+      "bbox_px": {
+        "x": 239,
+        "y": 348,
+        "width": 355,
+        "height": 119
+      },
+      "heuristic_classification": "orthographic",
+      "heuristic_score": 0.893,
+      "dimension_count": 0,
+      "cutting_plane_indicators": []
+    }
+  ],
+  "masked_non_orthographic_regions": [
+    {
+      "view_id": "view-01",
+      "view_category": "section",
+      "bbox_px": {
+        "x": 110,
+        "y": 463,
+        "width": 549,
+        "height": 327
+      }
+    },
+    {
+      "view_id": "view-02",
+      "view_category": "isometric",
+      "bbox_px": {
+        "x": 148,
+        "y": 36,
+        "width": 421,
+        "height": 309
+      }
+    }
+  ],
+  "content_hash": "sha256:9c5c1dcfa55ee31d6df324cd16ceee165fc8f5d2a7f8bd1c04587a7aa9d7fca9",
+  "view_category": "orthographic",
+  "classification_evidence": {
+    "heuristic_classification": "orthographic",
+    "heuristic_score": 0.893,
+    "heuristic_evidence": [
+      "axis-aligned-line-dominance",
+      "orth_score:0.86",
+      "line_count:42"
+    ],
+    "recognition_method": "hough_line_orientation_heuristic",
+    "detector_predictions": [
+      {
+        "class": "orthographic",
+        "score": 0.9974076151847839,
+        "iou": 0.664
+      }
+    ],
+    "detector_status": "ok",
+    "included_view_count": 1,
+    "total_dimension_count": 0
+  },
+  "associated_label": null,
+  "label_association_status": "none_detected",
+  "cutting_plane_indicators": [],
+  "original_image_dimensions": {
+    "width": 1262,
+    "height": 796,
+    "mode": "L"
+  },
+  "crop_coordinates": {
+    "x": 186,
+    "y": 346,
+    "width": 461,
+    "height": 145
+  },
+  "crop_dimensions": {
+    "width": 461,
+    "height": 145,
+    "mode": "L"
+  },
+  "extraction_status": "accepted",
+  "quality_warnings": [],
+  "processing_errors": [],
+  "requires_manual_review": false,
+  "output_image_path": "images/ORTHO_0034.png"
+}
