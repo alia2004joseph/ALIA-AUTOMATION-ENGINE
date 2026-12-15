@@ -943,8 +943,35 @@ def build_v2_envelope_from_record(
 
     # Views in canonical original-page coordinates
     v2_views: list[dict[str, Any]] = []
-    if isinstance(out.get("views"), list) and not was_legacy:
+    if isinstance(out.get("views"), list) and out["views"] and not was_legacy:
         v2_views = copy.deepcopy(out["views"])
+        if task == "orthographic_sheet":
+            tviews_by_id = {
+                str(tv.get("view_id") or f"view-{i:02d}"): tv
+                for i, tv in enumerate(target.get("views") or [], start=1)
+                if isinstance(tv, dict)
+            }
+            rec_verified = str(out.get("review_status") or "") == "verified"
+            for v2v in v2_views:
+                if not isinstance(v2v, dict):
+                    continue
+                vid = str(v2v.get("view_id") or "")
+                tv = tviews_by_id.get(vid)
+                if tv is None:
+                    continue
+                t_role = str(tv.get("role") or "unknown")
+                if t_role != "unknown" and str(v2v.get("view_role") or "unknown") in {"", "unknown"}:
+                    v2v["view_role"] = t_role
+                    v2v["role_status"] = "verified" if rec_verified else "suggested"
+                elif t_role != str(v2v.get("view_role") or "unknown") and str(v2v.get("role_status") or "") != "verified":
+                    v2v["view_role"] = t_role
+                    v2v["role_status"] = "suggested" if t_role != "unknown" else "unresolved"
+                t_box = tv.get("bbox_2d")
+                if isinstance(t_box, list) and len(t_box) == 4 and not v2v.get("bbox_crop_2d"):
+                    v2v["bbox_crop_2d"] = list(t_box)
+                    pbox = crop_to_page_bbox(t_box, coord_ctx)
+                    if pbox:
+                        v2v["bbox"] = bbox_to_dict(pbox) or {}
     elif task == "orthographic_sheet":
         for idx, v in enumerate(target.get("views") or [], start=1):
             vid = str(v.get("view_id") or f"view-{idx:02d}")
@@ -976,40 +1003,52 @@ def build_v2_envelope_from_record(
             "verification_status": "verified" if out.get("review_status") == "verified" else "unverified",
         })
 
-    # Structured dimensions (preserve existing v2 dicts or adapt v1 string dims without claiming verified link)
+    # Structured dimensions (preserve existing v2 dicts AND reconcile any new target strings)
     v2_dims: list[dict[str, Any]] = []
-    if isinstance(out.get("dimensions"), list) and all(isinstance(d, dict) for d in out["dimensions"]):
+    if isinstance(out.get("dimensions"), list) and len(out["dimensions"]) > 0 and all(isinstance(d, dict) for d in out["dimensions"]):
         v2_dims = copy.deepcopy(out["dimensions"])
-    else:
-        dim_idx = 1
-        rec_verified = str(out.get("review_status") or "") == "verified"
-        if task == "orthographic_sheet":
-            for v in target.get("views") or []:
-                vid = str(v.get("view_id") or "view-01")
-                for d_item in v.get("dimensions") or []:
-                    v2_dims.append(
-                        parse_structured_dimension(
-                            d_item.get("raw_text", "") if isinstance(d_item, dict) else str(d_item),
-                            dimension_id=f"DIM_{dim_idx:03d}",
-                            source_view_id=vid,
-                            association_status="unresolved",
-                            verification_status="verified" if rec_verified else "suggested",
-                        )
-                    )
-                    dim_idx += 1
-        elif task in {"section", "detail"}:
-            vid = v2_views[0]["view_id"] if v2_views else "view-01"
-            for d_item in target.get("dimensions") or []:
+    existing_dim_keys = {
+        (str(d.get("source_view_id") or "view-01"), str(d.get("raw_text") or "").strip())
+        for d in v2_dims
+        if isinstance(d, dict)
+    }
+    dim_idx = len(v2_dims) + 1
+    rec_verified = str(out.get("review_status") or "") == "verified"
+    if task == "orthographic_sheet":
+        for v in target.get("views") or []:
+            vid = str(v.get("view_id") or "view-01")
+            for d_item in v.get("dimensions") or []:
+                raw_txt = (d_item.get("raw_text", "") if isinstance(d_item, dict) else str(d_item)).strip()
+                if not raw_txt or (vid, raw_txt) in existing_dim_keys:
+                    continue
                 v2_dims.append(
                     parse_structured_dimension(
-                        d_item.get("raw_text", "") if isinstance(d_item, dict) else str(d_item),
+                        raw_txt,
                         dimension_id=f"DIM_{dim_idx:03d}",
                         source_view_id=vid,
                         association_status="unresolved",
                         verification_status="verified" if rec_verified else "suggested",
                     )
                 )
+                existing_dim_keys.add((vid, raw_txt))
                 dim_idx += 1
+    elif task in {"section", "detail"}:
+        vid = v2_views[0]["view_id"] if v2_views else "view-01"
+        for d_item in target.get("dimensions") or []:
+            raw_txt = (d_item.get("raw_text", "") if isinstance(d_item, dict) else str(d_item)).strip()
+            if not raw_txt or (vid, raw_txt) in existing_dim_keys:
+                continue
+            v2_dims.append(
+                parse_structured_dimension(
+                    raw_txt,
+                    dimension_id=f"DIM_{dim_idx:03d}",
+                    source_view_id=vid,
+                    association_status="unresolved",
+                    verification_status="verified" if rec_verified else "suggested",
+                )
+            )
+            existing_dim_keys.add((vid, raw_txt))
+            dim_idx += 1
 
     # Features separation: legacy draft tags stay in suggested_features until verified
     suggested_features = list(out.get("suggested_features") or [])
