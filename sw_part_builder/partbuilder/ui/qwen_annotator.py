@@ -16,6 +16,14 @@ from typing import Any, Callable
 
 import customtkinter as ctk
 
+from ..core.annotation_geometry_assist import (
+    apply_geometry_handle_move,
+    detect_view_geometry_candidates,
+    get_geometry_handles,
+    get_handle_ortho_anchor,
+    hit_test_geometry_handle,
+    resolve_snapped_crop_point,
+)
 from ..core.annotation_schema_v2 import (
     SCHEMA_VERSION_V2,
     VALID_ASSOCIATION_STATUSES,
@@ -124,7 +132,10 @@ TASK_FILTER_MAP = {
     "Isometric Guards": "isometric",
 }
 WORKSPACE_MODES = ("Views", "Geometry", "Measurements", "Relationships")
-GEOMETRY_TOOLS = ("Select / Move", "Line", "Circle", "Arc", "Polyline", "Rectangle", "Ellipse")
+GEOMETRY_TOOLS = ("Select / Edit", "Line", "Circle", "Arc", "Polyline", "Rectangle", "Ellipse")
+MEASUREMENT_TOOLS = ("Select / Toggle", "Link Geometry", "Draw Dim Box")
+VIEW_TOOLS = ("Select / Resize", "Draw New Box")
+GEOMETRY_ASSIST_ACTIONS = ("Detect View Geom", "Verify Suggested", "Clear Suggested")
 UNDO_EXCLUDED_KEYS = frozenset({"_is_legacy_v1", "_legacy_schema_version"})
 
 
@@ -148,8 +159,8 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         self.title("ALIA Annotation Studio — Engineering Drawing & Qwen Dataset Workbench")
         sw = self.winfo_screenwidth()
         sh = self.winfo_screenheight()
-        self.geometry(f"{min(1600, sw - 24)}x{min(940, sh - 46)}")
-        self.minsize(1160, 700)
+        self.geometry(f"{min(1640, sw - 24)}x{min(940, sh - 46)}")
+        self.minsize(1220, 740)
 
         default_dir = (
             str(Path(initial_dataset_dir).expanduser())
@@ -167,9 +178,15 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         self.show_geometry_var = ctk.BooleanVar(value=True)
         self.show_pdf_panel_var = ctk.BooleanVar(value=True)
         self.canvas_mode_var = ctk.StringVar(value="Select / Resize")
-        self.geo_tool_var = ctk.StringVar(value="Select / Move")
+        self.geo_tool_var = ctk.StringVar(value="Select / Edit")
         self.meas_tool_var = ctk.StringVar(value="Select / Toggle")
         self.active_line_role_var = ctk.StringVar(value="visible")
+        self.snap_enabled_var = ctk.BooleanVar(value=True)
+        self.ortho_enabled_var = ctk.BooleanVar(value=False)
+        self.geo_assist_var = ctk.StringVar(value="Assist ▾")
+        self._can_draw_view_box: bool = True
+        self._overlays_popover: ctk.CTkFrame | None = None
+        self._snap_preview: dict[str, Any] | None = None
 
         self._dataset_dir: Path | None = None
         self._annotations_dir: Path | None = None
@@ -183,7 +200,7 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         self._selected_dim_id: str | None = None
         self._dirty: bool = False
         self._bg_busy: bool = False
-        self._wrap_labels: list[ctk.CTkLabel] = []
+        self._wrap_labels: list[tuple[ctk.CTkLabel, int]] = []
 
         # Undo/Redo snapshots per active record
         self._undo_stack: list[dict[str, Any]] = []
@@ -442,17 +459,24 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         left_header = ctk.CTkFrame(self.crop_panel, fg_color="transparent")
         left_header.grid(row=0, column=0, sticky="ew", padx=8, pady=(8, 4))
 
+        # Header Row 1: Sheet Identity + Review/Schema Badges (clean separation from action buttons)
         left_top_row = ctk.CTkFrame(left_header, fg_color="transparent")
         left_top_row.pack(fill="x")
+        left_top_row.grid_columnconfigure(0, weight=1)
         self.image_title_label = ctk.CTkLabel(
             left_top_row,
             text="No image loaded",
             font=ctk.CTkFont(size=13, weight="bold"),
+            anchor="w",
+            justify="left",
+            wraplength=280,
         )
-        self.image_title_label.pack(side="left")
+        self.image_title_label.grid(row=0, column=0, sticky="ew", padx=(0, 6))
 
+        badges_box = ctk.CTkFrame(left_top_row, fg_color="transparent")
+        badges_box.grid(row=0, column=1, sticky="e")
         self.status_badge = ctk.CTkLabel(
-            left_top_row,
+            badges_box,
             text="EMPTY",
             corner_radius=6,
             fg_color="#444444",
@@ -461,10 +485,10 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             pady=2,
             font=ctk.CTkFont(size=11, weight="bold"),
         )
-        self.status_badge.pack(side="left", padx=8)
+        self.status_badge.pack(side="left", padx=(0, 4))
 
         self.schema_badge = ctk.CTkLabel(
-            left_top_row,
+            badges_box,
             text="v2.0",
             corner_radius=6,
             fg_color="#334155",
@@ -473,35 +497,50 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             pady=2,
             font=ctk.CTkFont(size=10, weight="bold"),
         )
-        self.schema_badge.pack(side="left", padx=(0, 6))
+        self.schema_badge.pack(side="left")
 
-        zoom_tools = ctk.CTkFrame(left_top_row, fg_color="transparent")
-        zoom_tools.pack(side="right")
+        # Header Row 2: Dedicated Action Row (Undo/Redo | Overlays Dropdown | Zoom Controls)
+        action_row = ctk.CTkFrame(left_header, fg_color="#1D1D1D", corner_radius=6)
+        action_row.pack(fill="x", pady=(6, 4))
+        self.btn_undo = ctk.CTkButton(
+            action_row, text="↶ Undo", width=72, height=26, fg_color="#333333",
+            command=self._undo_edit, state="disabled",
+        )
+        self.btn_undo.pack(side="left", padx=(4, 2), pady=4)
+        self.btn_redo = ctk.CTkButton(
+            action_row, text="↷ Redo", width=72, height=26, fg_color="#333333",
+            command=self._redo_edit, state="disabled",
+        )
+        self.btn_redo.pack(side="left", padx=2, pady=4)
+
+        self.btn_overlays = ctk.CTkButton(
+            action_row,
+            text=self._overlays_button_label(),
+            width=126,
+            height=26,
+            fg_color="#2D3748",
+            hover_color="#374151",
+            command=self._toggle_overlays_popover,
+        )
+        self.btn_overlays.pack(side="left", padx=(8, 4), pady=4)
+
+        zoom_tools = ctk.CTkFrame(action_row, fg_color="transparent")
+        zoom_tools.pack(side="right", padx=4, pady=4)
         ctk.CTkButton(
-            zoom_tools, text="-", width=28, height=26, fg_color="#3A3A3A",
+            zoom_tools, text="-", width=30, height=26, fg_color="#3A3A3A",
             command=lambda: self._adjust_zoom(0.8),
         ).pack(side="right", padx=2)
         ctk.CTkButton(
-            zoom_tools, text="+", width=28, height=26, fg_color="#3A3A3A",
+            zoom_tools, text="+", width=30, height=26, fg_color="#3A3A3A",
             command=lambda: self._adjust_zoom(1.25),
         ).pack(side="right", padx=2)
         ctk.CTkButton(
-            zoom_tools, text="Fit", width=38, height=26, fg_color="#3A3A3A", command=self._reset_zoom
+            zoom_tools, text="Fit", width=42, height=26, fg_color="#3A3A3A", command=self._reset_zoom
         ).pack(side="right", padx=2)
-        self.btn_redo = ctk.CTkButton(
-            zoom_tools, text="↷ Redo", width=56, height=26, fg_color="#333333",
-            command=self._redo_edit, state="disabled",
-        )
-        self.btn_redo.pack(side="right", padx=(2, 6))
-        self.btn_undo = ctk.CTkButton(
-            zoom_tools, text="↶ Undo", width=56, height=26, fg_color="#333333",
-            command=self._undo_edit, state="disabled",
-        )
-        self.btn_undo.pack(side="right", padx=2)
 
-        # Workspace Mode Tabs Row: Views | Geometry | Measurements | Relationships
+        # Header Row 3: Workspace Mode Tabs (Views | Geometry | Measurements | Relationships)
         mode_tab_row = ctk.CTkFrame(left_header, fg_color="transparent")
-        mode_tab_row.pack(fill="x", pady=(6, 2))
+        mode_tab_row.pack(fill="x", pady=(2, 2))
         self.workspace_mode_tabs = ctk.CTkSegmentedButton(
             mode_tab_row,
             values=list(WORKSPACE_MODES),
@@ -510,44 +549,14 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         )
         self.workspace_mode_tabs.pack(side="left", fill="x", expand=True)
 
-        # Contextual tool palette row (updates cleanly on mode switch)
+        # Header Row 4: Compact Contextual Tool & Role Dropdown Palette
         self.left_tool_row = ctk.CTkFrame(left_header, fg_color="transparent")
         self.left_tool_row.pack(fill="x", pady=(4, 0))
-        self.chk_dim_tags = ctk.CTkCheckBox(
-            self.left_tool_row,
-            text="Dims",
-            variable=self.show_dim_tags_var,
-            width=58,
-            command=self._redraw_overlays,
-        )
-        self.chk_dim_tags.pack(side="left", padx=(0, 4))
-        self.chk_boxes = ctk.CTkCheckBox(
-            self.left_tool_row,
-            text="Views",
-            variable=self.show_boxes_var,
-            width=60,
-            command=self._redraw_overlays,
-        )
-        self.chk_boxes.pack(side="left", padx=2)
-        self.chk_geom = ctk.CTkCheckBox(
-            self.left_tool_row,
-            text="Geom",
-            variable=self.show_geometry_var,
-            width=60,
-            command=self._redraw_overlays,
-        )
-        self.chk_geom.pack(side="left", padx=2)
-
         self.mode_palette_holder = ctk.CTkFrame(self.left_tool_row, fg_color="transparent")
-        self.mode_palette_holder.pack(side="right", fill="x")
+        self.mode_palette_holder.pack(fill="x", expand=True)
 
-        # Legacy variable widget reference kept synced inside Views palette
-        self.canvas_mode_switch = ctk.CTkSegmentedButton(
-            self.mode_palette_holder,
-            values=["Select / Resize", "Draw New Box"],
-            variable=self.canvas_mode_var,
-            command=lambda _v: self._update_canvas_cursor(),
-        )
+        # Reference updated inside _rebuild_mode_palette()
+        self.canvas_mode_switch: ctk.CTkOptionMenu | None = None
         self._rebuild_mode_palette()
 
         canvas_container = ctk.CTkFrame(self.crop_panel, fg_color="#141414")
@@ -587,7 +596,7 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         self.image_meta_label.grid(row=2, column=0, sticky="ew", padx=10, pady=(2, 8))
         self.crop_panel.bind(
             "<Configure>",
-            lambda e: self.image_meta_label.configure(wraplength=max(220, int(e.width) - 24)),
+            self._on_crop_panel_configure,
         )
 
         # Pane 2: Review & Fix Structured Form + Raw JSON
@@ -709,13 +718,13 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
 
     def _configure_body_columns(self) -> None:
         if self.show_pdf_panel_var.get():
-            self.body_frame.grid_columnconfigure(0, weight=23, minsize=210)
-            self.body_frame.grid_columnconfigure(1, weight=47, minsize=440)
-            self.body_frame.grid_columnconfigure(2, weight=30, minsize=340)
+            self.body_frame.grid_columnconfigure(0, weight=18, minsize=180)
+            self.body_frame.grid_columnconfigure(1, weight=48, minsize=460)
+            self.body_frame.grid_columnconfigure(2, weight=34, minsize=350)
         else:
             self.body_frame.grid_columnconfigure(0, weight=0, minsize=0)
-            self.body_frame.grid_columnconfigure(1, weight=62, minsize=460)
-            self.body_frame.grid_columnconfigure(2, weight=38, minsize=340)
+            self.body_frame.grid_columnconfigure(1, weight=60, minsize=480)
+            self.body_frame.grid_columnconfigure(2, weight=40, minsize=360)
 
     def _toggle_pdf_panel(self) -> None:
         self._configure_body_columns()
@@ -733,6 +742,7 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         self.bind("<Control-z>", lambda _e: self._undo_edit())
         self.bind("<Control-y>", lambda _e: self._redo_edit())
         self.bind("<Control-Shift-Z>", lambda _e: self._redo_edit())
+        self.bind("<Escape>", self._on_escape_pressed)
 
     def _on_window_close(self) -> None:
         if self._dirty:
@@ -815,11 +825,104 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         self._refresh_raw_json_box()
         self._set_footer_status("Redid annotation change.", "#93C5FD")
 
-    def _on_workspace_mode_changed(self, mode_name: str) -> None:
+    def _on_crop_panel_configure(self, event: Any = None) -> None:
+        width = getattr(event, "width", 0) or self.crop_panel.winfo_width()
+        if width < 140:
+            return
+        self.image_meta_label.configure(wraplength=max(220, int(width) - 24))
+        self.image_title_label.configure(wraplength=max(160, int(width) - 185))
+
+    def _overlays_button_label(self) -> str:
+        active = sum(
+            1
+            for var in (self.show_dim_tags_var, self.show_boxes_var, self.show_geometry_var)
+            if var.get()
+        )
+        return f"Overlays ({active}/3) ▾"
+
+    def _on_overlay_toggled(self) -> None:
+        if hasattr(self, "btn_overlays") and self.btn_overlays.winfo_exists():
+            self.btn_overlays.configure(text=self._overlays_button_label())
+        self._redraw_overlays()
+
+    def _close_overlays_popover(self) -> None:
+        if self._overlays_popover is not None:
+            try:
+                if self._overlays_popover.winfo_exists():
+                    self._overlays_popover.destroy()
+            except Exception:
+                pass
+            self._overlays_popover = None
+
+    def _toggle_overlays_popover(self) -> None:
+        if self._overlays_popover is not None and self._overlays_popover.winfo_exists():
+            self._close_overlays_popover()
+            return
+        pop = ctk.CTkFrame(
+            self,
+            fg_color="#1F2937",
+            border_width=1,
+            border_color="#475569",
+            corner_radius=8,
+        )
+        self._overlays_popover = pop
+        ctk.CTkLabel(
+            pop,
+            text="Canvas Layers",
+            font=ctk.CTkFont(size=12, weight="bold"),
+            text_color="#E2E8F0",
+        ).pack(anchor="w", padx=12, pady=(8, 4))
+        ctk.CTkCheckBox(
+            pop,
+            text="Dimension Tags",
+            variable=self.show_dim_tags_var,
+            command=self._on_overlay_toggled,
+        ).pack(anchor="w", padx=12, pady=3)
+        ctk.CTkCheckBox(
+            pop,
+            text="View Boxes",
+            variable=self.show_boxes_var,
+            command=self._on_overlay_toggled,
+        ).pack(anchor="w", padx=12, pady=3)
+        ctk.CTkCheckBox(
+            pop,
+            text="Geometry Primitives",
+            variable=self.show_geometry_var,
+            command=self._on_overlay_toggled,
+        ).pack(anchor="w", padx=12, pady=3)
+        ctk.CTkButton(
+            pop,
+            text="Close",
+            height=24,
+            width=70,
+            fg_color="#334155",
+            command=self._close_overlays_popover,
+        ).pack(anchor="e", padx=12, pady=(4, 8))
+
+        self.update_idletasks()
+        px = max(12, self.btn_overlays.winfo_rootx() - self.winfo_rootx())
+        py = max(12, self.btn_overlays.winfo_rooty() - self.winfo_rooty() + self.btn_overlays.winfo_height() + 4)
+        pop.place(x=px, y=py)
+        pop.lift()
+
+    def _on_escape_pressed(self, _event: Any = None) -> None:
+        self._close_overlays_popover()
         self._drag_state = None
         self._poly_points_crop = []
         self._arc_points_crop = []
+        self._snap_preview = None
         self.canvas.delete("draw_preview")
+        self.canvas.delete("snap_preview")
+        self._set_footer_status("Cleared active drawing step.", "#93C5FD")
+
+    def _on_workspace_mode_changed(self, mode_name: str) -> None:
+        self._close_overlays_popover()
+        self._drag_state = None
+        self._poly_points_crop = []
+        self._arc_points_crop = []
+        self._snap_preview = None
+        self.canvas.delete("draw_preview")
+        self.canvas.delete("snap_preview")
         self._rebuild_mode_palette()
         self._update_canvas_cursor()
         self._redraw_overlays()
@@ -828,70 +931,156 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
 
     def _rebuild_mode_palette(self) -> None:
         for child in self.mode_palette_holder.winfo_children():
-            if child is self.canvas_mode_switch:
-                child.pack_forget()
-            else:
-                child.destroy()
+            child.destroy()
+        self.canvas_mode_switch = None
 
         mode = self.workspace_mode_var.get()
         if mode == "Views":
-            self.canvas_mode_switch.pack(side="right")
+            row = ctk.CTkFrame(self.mode_palette_holder, fg_color="transparent")
+            row.pack(fill="x")
+            ctk.CTkLabel(
+                row, text="Tool:", font=ctk.CTkFont(size=11, weight="bold"), text_color="#CBD5E1"
+            ).pack(side="left", padx=(0, 6))
+            self.canvas_mode_switch = ctk.CTkOptionMenu(
+                row,
+                values=list(VIEW_TOOLS),
+                variable=self.canvas_mode_var,
+                width=160,
+                height=26,
+                state="normal" if self._can_draw_view_box else "disabled",
+                command=lambda _v: self._update_canvas_cursor(),
+            )
+            self.canvas_mode_switch.pack(side="left")
+            ctk.CTkLabel(
+                row,
+                text="Drag view handles or click green/amber dimension tags.",
+                text_color="#9CA3AF",
+                font=ctk.CTkFont(size=11),
+                anchor="w",
+            ).pack(side="left", padx=(10, 0), fill="x", expand=True)
         elif mode == "Geometry":
+            top_g = ctk.CTkFrame(self.mode_palette_holder, fg_color="transparent")
+            top_g.pack(fill="x")
+            ctk.CTkLabel(
+                top_g, text="Tool:", font=ctk.CTkFont(size=11, weight="bold"), text_color="#CBD5E1"
+            ).pack(side="left", padx=(0, 4))
             ctk.CTkOptionMenu(
-                self.mode_palette_holder,
-                values=sorted(VALID_LINE_ROLES),
-                variable=self.active_line_role_var,
-                width=105,
-                height=24,
-            ).pack(side="right", padx=(4, 0))
-            ctk.CTkSegmentedButton(
-                self.mode_palette_holder,
+                top_g,
                 values=list(GEOMETRY_TOOLS),
                 variable=self.geo_tool_var,
-                height=24,
-                font=ctk.CTkFont(size=11),
+                width=132,
+                height=26,
                 command=lambda _v: self._on_geo_tool_selected(),
-            ).pack(side="right")
+            ).pack(side="left", padx=(0, 8))
+
+            ctk.CTkLabel(
+                top_g, text="Role:", font=ctk.CTkFont(size=11, weight="bold"), text_color="#CBD5E1"
+            ).pack(side="left", padx=(0, 4))
+            ctk.CTkOptionMenu(
+                top_g,
+                values=sorted(VALID_LINE_ROLES),
+                variable=self.active_line_role_var,
+                width=108,
+                height=26,
+            ).pack(side="left", padx=(0, 8))
+
+            self.geo_assist_var.set("Assist ▾")
+            ctk.CTkOptionMenu(
+                top_g,
+                values=list(GEOMETRY_ASSIST_ACTIONS),
+                variable=self.geo_assist_var,
+                width=138,
+                height=26,
+                fg_color="#1E3A8A",
+                button_color="#1D4ED8",
+                command=self._on_geo_assist_action,
+            ).pack(side="left")
+
+            sub_g = ctk.CTkFrame(self.mode_palette_holder, fg_color="transparent")
+            sub_g.pack(fill="x", pady=(4, 0))
+            ctk.CTkCheckBox(
+                sub_g,
+                text="CAD Snap",
+                variable=self.snap_enabled_var,
+                width=84,
+                font=ctk.CTkFont(size=11),
+            ).pack(side="left", padx=(0, 6))
+            ctk.CTkCheckBox(
+                sub_g,
+                text="Ortho 0/45/90°",
+                variable=self.ortho_enabled_var,
+                width=116,
+                font=ctk.CTkFont(size=11),
+            ).pack(side="left", padx=(0, 8))
             if self.geo_tool_var.get() == "Polyline":
                 ctk.CTkButton(
-                    self.mode_palette_holder,
+                    sub_g,
                     text="Close Poly",
-                    width=76,
+                    width=80,
                     height=24,
                     fg_color="#1E40AF",
                     command=lambda: self._finish_polyline(closed=True),
                 ).pack(side="right", padx=2)
                 ctk.CTkButton(
-                    self.mode_palette_holder,
+                    sub_g,
                     text="Finish",
-                    width=56,
+                    width=60,
                     height=24,
                     fg_color="#1F7A3E",
                     command=lambda: self._finish_polyline(closed=False),
                 ).pack(side="right", padx=2)
         elif mode == "Measurements":
-            ctk.CTkSegmentedButton(
-                self.mode_palette_holder,
-                values=["Select / Toggle", "Link Geometry", "Draw Dim Box"],
-                variable=self.meas_tool_var,
-                height=24,
-                font=ctk.CTkFont(size=11),
-                command=lambda _v: self._update_canvas_cursor(),
-            ).pack(side="right")
-        else:
+            row = ctk.CTkFrame(self.mode_palette_holder, fg_color="transparent")
+            row.pack(fill="x")
             ctk.CTkLabel(
-                self.mode_palette_holder,
-                text="Cross-view & feature relationship inspector →",
+                row, text="Tool:", font=ctk.CTkFont(size=11, weight="bold"), text_color="#CBD5E1"
+            ).pack(side="left", padx=(0, 6))
+            ctk.CTkOptionMenu(
+                row,
+                values=list(MEASUREMENT_TOOLS),
+                variable=self.meas_tool_var,
+                width=165,
+                height=26,
+                command=lambda _v: self._update_canvas_cursor(),
+            ).pack(side="left")
+            ctk.CTkLabel(
+                row,
+                text="Link dimensions to geometry or draw missed dimension boxes.",
+                text_color="#9CA3AF",
+                font=ctk.CTkFont(size=11),
+                anchor="w",
+            ).pack(side="left", padx=(10, 0), fill="x", expand=True)
+        else:
+            row = ctk.CTkFrame(self.mode_palette_holder, fg_color="transparent")
+            row.pack(fill="x")
+            ctk.CTkLabel(
+                row,
+                text="Cross-view & feature relationship inspector on right →",
                 text_color="#93C5FD",
                 font=ctk.CTkFont(size=11),
-            ).pack(side="right", padx=4)
+                anchor="w",
+            ).pack(side="left", fill="x", expand=True)
 
     def _on_geo_tool_selected(self) -> None:
         self._poly_points_crop = []
         self._arc_points_crop = []
+        self._snap_preview = None
         self.canvas.delete("draw_preview")
+        self.canvas.delete("snap_preview")
         self._rebuild_mode_palette()
         self._update_canvas_cursor()
+
+    def _on_geo_assist_action(self, action: str) -> None:
+        self.geo_assist_var.set("Assist ▾")
+        rec = self._current_record()
+        if rec is None:
+            return
+        if action == "Detect View Geom":
+            self._run_detect_view_geometry(rec)
+        elif action == "Verify Suggested":
+            self._verify_suggested_geometry(rec)
+        elif action == "Clear Suggested":
+            self._clear_suggested_geometry(rec)
 
     # ================================================================ folder loading & auto-annotation
     def _set_footer_status(self, text: str, color: str = "#CCCCCC") -> None:
@@ -1203,6 +1392,7 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         self._focused_dim_idx = None
         self._poly_points_crop = []
         self._arc_points_crop = []
+        self._snap_preview = None
         self._undo_stack.clear()
         self._redo_stack.clear()
         self._refresh_undo_redo_buttons()
@@ -1231,11 +1421,11 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         else:
             self.schema_badge.configure(text=f"v{rec.get('schema_version', SCHEMA_VERSION_V2)}", fg_color="#1E3A8A", text_color="#DBEAFE")
 
-        if task == "orthographic_sheet":
-            self.canvas_mode_switch.configure(state="normal")
-        else:
+        self._can_draw_view_box = task == "orthographic_sheet"
+        if not self._can_draw_view_box:
             self.canvas_mode_var.set("Select / Resize")
-            self.canvas_mode_switch.configure(state="disabled")
+        if self.canvas_mode_switch is not None and self.canvas_mode_switch.winfo_exists():
+            self.canvas_mode_switch.configure(state="normal" if self._can_draw_view_box else "disabled")
 
         img_path = self._dataset_dir / str(rec.get("image_rel_path") or "")
         if img_path.is_file():
@@ -1551,7 +1741,7 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
                 self.canvas.configure(cursor="crosshair")
                 return
         elif mode == "Geometry":
-            if self.geo_tool_var.get() != "Select / Move":
+            if self.geo_tool_var.get() not in {"Select / Edit", "Select / Move"}:
                 self.canvas.configure(cursor="crosshair")
                 return
         elif mode == "Measurements":
@@ -1559,6 +1749,141 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
                 self.canvas.configure(cursor="crosshair")
                 return
         self.canvas.configure(cursor="arrow")
+
+    def _snap_crop_pt(
+        self,
+        raw_crop_pt: tuple[float, float],
+        rec: dict[str, Any],
+        coord_ctx: dict[str, Any],
+        *,
+        anchor_pt: tuple[float, float] | None = None,
+        allow_ortho: bool = True,
+        exclude_entity_id: str | None = None,
+    ) -> dict[str, Any]:
+        scale = max(0.2, float(self._canvas_transform[0] or 1.0))
+        snap_rad_crop = max(4.0, min(16.0, 10.0 / scale))
+        return resolve_snapped_crop_point(
+            raw_crop_pt[0],
+            raw_crop_pt[1],
+            geometry_entities=rec.get("geometry") or [],
+            coord_ctx=coord_ctx,
+            pil_image=self._pil_image,
+            anchor_pt=anchor_pt,
+            snap_enabled=bool(self.snap_enabled_var.get()),
+            ortho_enabled=bool(allow_ortho and self.ortho_enabled_var.get()),
+            snap_radius_crop=snap_rad_crop,
+            exclude_entity_id=exclude_entity_id,
+        )
+
+    def _draw_snap_reticle(self, snap_res: dict[str, Any] | None) -> None:
+        self.canvas.delete("snap_preview")
+        if not snap_res or snap_res.get("snap_kind") in (None, "none"):
+            return
+        pt = snap_res.get("point")
+        if not pt or len(pt) < 2:
+            return
+        cx, cy = self._crop_to_canvas_pt(pt[0], pt[1])
+        kind = str(snap_res.get("snap_kind") or "")
+        color = "#22D3EE" if kind in {"vertex", "corner", "midpoint", "quadrant", "center"} else (
+            "#4ADE80" if kind == "ink" else "#FBBF24"
+        )
+        if kind == "center":
+            self.canvas.create_oval(cx - 6, cy - 6, cx + 6, cy + 6, outline=color, width=2, tags=("snap_preview",))
+        else:
+            self.canvas.create_rectangle(cx - 5, cy - 5, cx + 5, cy + 5, outline=color, width=2, tags=("snap_preview",))
+        self.canvas.create_line(cx - 9, cy, cx + 9, cy, fill=color, width=1, tags=("snap_preview",))
+        self.canvas.create_line(cx, cy - 9, cx, cy + 9, fill=color, width=1, tags=("snap_preview",))
+        lbl = str(snap_res.get("label") or "")
+        if lbl:
+            self.canvas.create_text(
+                cx + 10, cy - 10, text=lbl, fill=color, anchor="sw",
+                font=("Segoe UI", 8, "bold"), tags=("snap_preview",),
+            )
+
+    def _run_detect_view_geometry(self, rec: dict[str, Any]) -> None:
+        if self._pil_image is None:
+            self._set_footer_status("No drawing image loaded for geometry detection.", "#FBBF24")
+            return
+        coord_ctx = extract_coordinate_context(rec)
+        view_id = self._active_source_view_id(rec)
+        if rec.get("task") == "orthographic_sheet":
+            views = (rec.get("target") or {}).get("views") or []
+            if 0 <= self._selected_view_idx < len(views):
+                v = views[self._selected_view_idx]
+                bbox_crop = v.get("bbox_2d") or [0, 0, self._canvas_img_size[0], self._canvas_img_size[1]]
+                view_id = str(v.get("view_id") or view_id)
+            else:
+                bbox_crop = [0, 0, self._canvas_img_size[0], self._canvas_img_size[1]]
+        else:
+            bbox_crop = [0, 0, self._canvas_img_size[0], self._canvas_img_size[1]]
+
+        res = detect_view_geometry_candidates(
+            self._pil_image,
+            bbox_crop,
+            view_id=view_id,
+            coord_ctx=coord_ctx,
+            ocr_tokens=self._active_tokens,
+            existing_geometry=rec.get("geometry") or [],
+        )
+        if res.get("status") != "ok":
+            self._set_footer_status(str(res.get("message") or "Geometry detection unavailable."), "#FBBF24")
+            return
+        entities = res.get("entities") or []
+        if not entities:
+            self._set_footer_status(f"No strong straight edges or circles detected in {view_id}.", "#FBBF24")
+            return
+
+        self._push_undo_state()
+        rec.setdefault("geometry", []).extend(entities)
+        self._selected_geo_id = str(entities[0].get("entity_id") or "")
+        self.geo_tool_var.set("Select / Edit")
+        self._rebuild_mode_palette()
+        self._update_canvas_cursor()
+        self._mark_dirty(True)
+        self._redraw_overlays()
+        self._build_structured_form()
+        self._refresh_raw_json_box()
+        self._set_footer_status(str(res.get("message") or ""), "#67E8F9")
+
+    def _verify_suggested_geometry(self, rec: dict[str, Any]) -> None:
+        geoms = rec.get("geometry") or []
+        targets = [g for g in geoms if str(g.get("verification_status") or "") in {"suggested", "detected"}]
+        if not targets:
+            self._set_footer_status("No suggested geometry entities waiting for confirmation.", "#93C5FD")
+            return
+        self._push_undo_state()
+        for g in targets:
+            g["verification_status"] = "reviewed"
+        self._mark_dirty(True)
+        self._redraw_overlays()
+        self._build_structured_form()
+        self._refresh_raw_json_box()
+        self._set_footer_status(f"Promoted {len(targets)} suggested primitive(s) to reviewed.", "#6EE7B7")
+
+    def _clear_suggested_geometry(self, rec: dict[str, Any]) -> None:
+        geoms = rec.get("geometry") or []
+        kept = [g for g in geoms if str(g.get("verification_status") or "") not in {"suggested", "detected"}]
+        removed_ids = {
+            str(g.get("entity_id") or "")
+            for g in geoms
+            if str(g.get("verification_status") or "") in {"suggested", "detected"}
+        }
+        if not removed_ids:
+            self._set_footer_status("No suggested geometry entities to clear.", "#93C5FD")
+            return
+        self._push_undo_state()
+        rec["geometry"] = kept
+        for d in rec.get("dimensions") or []:
+            if d.get("target_geometry_id") in removed_ids:
+                d["target_geometry_id"] = None
+                d["association_status"] = "unresolved"
+        if self._selected_geo_id in removed_ids:
+            self._selected_geo_id = None
+        self._mark_dirty(True)
+        self._redraw_overlays()
+        self._build_structured_form()
+        self._refresh_raw_json_box()
+        self._set_footer_status(f"Cleared {len(removed_ids)} unverified suggested primitive(s).", "#93C5FD")
 
     def _render_canvas_image(self) -> None:
         self.canvas.delete("all")
@@ -1660,10 +1985,12 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
                     continue
                 eid = str(ent.get("entity_id") or "")
                 is_sel_geo = eid == self._selected_geo_id
+                vstat = str(ent.get("verification_status") or "reviewed")
+                is_suggested = vstat in {"suggested", "detected"}
                 style = LINE_ROLE_STYLE.get(str(ent.get("line_role") or "unknown"), LINE_ROLE_STYLE["unknown"])
-                color = ORANGE if is_sel_geo else style["color"]
+                color = ORANGE if is_sel_geo else ("#22D3EE" if is_suggested else style["color"])
                 lwidth = 3 if is_sel_geo else style["width"]
-                dash = () if is_sel_geo else style["dash"]
+                dash = () if is_sel_geo else ((5, 3) if is_suggested else style["dash"])
 
                 crop_ent = geometry_to_crop_space(ent, coord_ctx)
                 coords = crop_ent.get("coordinates") or {}
@@ -1676,9 +2003,6 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
                         ex, ey = self._crop_to_canvas_pt(*coords["end"])
                         kw = {"dash": dash} if dash else {}
                         self.canvas.create_line(sx, sy, ex, ey, fill=color, width=lwidth, tags=("overlay",), **kw)
-                        if is_sel_geo:
-                            for px, py in ((sx, sy), (ex, ey)):
-                                self.canvas.create_oval(px - 4, py - 4, px + 4, py + 4, fill="#FFFFFF", outline=color, tags=("overlay",))
                     elif ptype == "circle":
                         cx, cy = self._crop_to_canvas_pt(*coords["center"])
                         rc = float(params.get("radius", 10.0)) * scale
@@ -1693,11 +2017,11 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
                         extent = (a1 - a0) % 360.0
                         if extent < 1.0:
                             extent = 90.0
-                        # Tkinter canvas create_arc uses counter-clockwise from +x in standard screen flip: negate screen y angles
+                        kw = {"dash": dash} if dash else {}
                         self.canvas.create_arc(
                             cx - rc, cy - rc, cx + rc, cy + rc,
                             start=-a0, extent=-extent, style="arc",
-                            outline=color, width=lwidth, tags=("overlay",),
+                            outline=color, width=lwidth, tags=("overlay",), **kw
                         )
                     elif ptype == "rectangle":
                         x1, y1 = self._crop_to_canvas_pt(*coords["p1"])
@@ -1720,11 +2044,21 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
                             self.canvas.create_line(*flat, fill=color, width=lwidth, tags=("overlay",), **kw)
                             for px, py in pts:
                                 self.canvas.create_rectangle(px - 2.5, py - 2.5, px + 2.5, py + 2.5, fill=color, outline="#111111", tags=("overlay",))
+
+                    if is_sel_geo:
+                        for h in get_geometry_handles(ent, coord_ctx):
+                            hx, hy = self._crop_to_canvas_pt(h["x"], h["y"])
+                            if h["kind"] == "center":
+                                self.canvas.create_oval(hx - 4.5, hy - 4.5, hx + 4.5, hy + 4.5, fill="#FFFFFF", outline=ORANGE, width=2, tags=("overlay",))
+                            else:
+                                self.canvas.create_rectangle(hx - 4.5, hy - 4.5, hx + 4.5, hy + 4.5, fill="#FFFFFF", outline=ORANGE, width=2, tags=("overlay",))
+
                     anchor = geometry_anchor_crop_point(ent, coord_ctx)
                     if anchor:
                         ax, ay = self._crop_to_canvas_pt(*anchor)
+                        tag_lbl = f"{eid}?" if is_suggested else eid
                         self.canvas.create_text(
-                            ax + 8, ay - 8, text=eid, fill=color, anchor="w",
+                            ax + 8, ay - 8, text=tag_lbl, fill=color, anchor="w",
                             font=("Segoe UI", 8, "bold"), tags=("overlay",),
                         )
                 except (KeyError, TypeError, ValueError):
@@ -1900,11 +2234,55 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
 
     def _on_canvas_hover(self, event: Any) -> None:
         mode = self.workspace_mode_var.get()
+        if mode != "Geometry":
+            self.canvas.delete("snap_preview")
         if mode in {"Views", "Measurements"} and self._hit_test_dim_tag(event.x, event.y) is not None:
             self.canvas.configure(cursor="hand2")
             return
-        if mode == "Geometry" and self.geo_tool_var.get() != "Select / Move":
+        if mode == "Geometry":
+            rec = self._current_record()
+            tool = self.geo_tool_var.get()
+            if rec is None:
+                self.canvas.configure(cursor="arrow")
+                return
+            coord_ctx = extract_coordinate_context(rec)
+            raw_pt = self._canvas_to_crop_pt(event.x, event.y)
+            if tool in {"Select / Edit", "Select / Move"}:
+                self.canvas.delete("snap_preview")
+                if self._selected_geo_id:
+                    sel_ent = next(
+                        (g for g in (rec.get("geometry") or []) if str(g.get("entity_id") or "") == self._selected_geo_id),
+                        None,
+                    )
+                    if sel_ent and hit_test_geometry_handle(raw_pt[0], raw_pt[1], sel_ent, coord_ctx, tol_px=10.0):
+                        self.canvas.configure(cursor="hand2")
+                        return
+                for ent in reversed(rec.get("geometry") or []):
+                    if hit_test_geometry_entity(raw_pt[0], raw_pt[1], ent, coord_ctx, tol_px=9.0):
+                        self.canvas.configure(cursor="fleur")
+                        return
+                self.canvas.configure(cursor="arrow")
+                return
+
             self.canvas.configure(cursor="crosshair")
+            anchor = tuple(self._poly_points_crop[-1]) if (tool == "Polyline" and self._poly_points_crop) else (
+                tuple(self._arc_points_crop[0]) if (tool == "Arc" and self._arc_points_crop) else None
+            )
+            snap_res = self._snap_crop_pt(
+                raw_pt, rec, coord_ctx, anchor_pt=anchor, allow_ortho=(tool in {"Line", "Polyline"})
+            )
+            self._snap_preview = snap_res
+            self._draw_snap_reticle(snap_res)
+            if tool == "Polyline" and self._poly_points_crop:
+                self.canvas.delete("draw_preview")
+                pts = [self._crop_to_canvas_pt(p[0], p[1]) for p in self._poly_points_crop]
+                for px, py in pts:
+                    self.canvas.create_oval(px - 3, py - 3, px + 3, py + 3, fill=ORANGE, outline=ORANGE, tags=("draw_preview",))
+                if len(pts) >= 2:
+                    self.canvas.create_line(*[c for p in pts for c in p], fill=ORANGE, width=2, tags=("draw_preview",))
+                sx, sy = self._crop_to_canvas_pt(*snap_res["point"])
+                lx, ly = pts[-1]
+                self.canvas.create_line(lx, ly, sx, sy, fill=ORANGE, width=2, dash=(4, 3), tags=("draw_preview",))
             return
         if mode == "Measurements" and self.meas_tool_var.get() in {"Link Geometry", "Draw Dim Box"}:
             self.canvas.configure(cursor="crosshair")
@@ -1937,6 +2315,7 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         self.canvas.configure(cursor="arrow")
 
     def _on_canvas_press(self, event: Any) -> None:
+        self._close_overlays_popover()
         rec = self._current_record()
         if rec is None:
             return
@@ -1947,8 +2326,22 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         # ---- Mode A: GEOMETRY ----
         if mode == "Geometry":
             tool = self.geo_tool_var.get()
-            if tool == "Select / Move":
+            if tool in {"Select / Edit", "Select / Move"}:
                 geoms = rec.get("geometry") or []
+                if self._selected_geo_id:
+                    sel_ent = next((g for g in geoms if str(g.get("entity_id") or "") == self._selected_geo_id), None)
+                    if sel_ent is not None:
+                        h = hit_test_geometry_handle(crop_pt[0], crop_pt[1], sel_ent, coord_ctx, tol_px=10.0)
+                        if h is not None:
+                            self._push_undo_state()
+                            self._drag_state = {
+                                "kind": "edit_geo_handle",
+                                "entity_id": self._selected_geo_id,
+                                "handle_id": h["id"],
+                                "anchor": get_handle_ortho_anchor(sel_ent, h["id"], coord_ctx),
+                                "moved": False,
+                            }
+                            return
                 for ent in reversed(geoms):
                     if hit_test_geometry_entity(crop_pt[0], crop_pt[1], ent, coord_ctx, tol_px=9.0):
                         self._push_undo_state()
@@ -1968,18 +2361,34 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
                 return
 
             if tool == "Polyline":
-                self._poly_points_crop.append([crop_pt[0], crop_pt[1]])
+                anchor = tuple(self._poly_points_crop[-1]) if self._poly_points_crop else None
+                snap_res = self._snap_crop_pt(crop_pt, rec, coord_ctx, anchor_pt=anchor, allow_ortho=True)
+                pt = snap_res["point"]
+                if (
+                    len(self._poly_points_crop) >= 3
+                    and math.hypot(pt[0] - self._poly_points_crop[0][0], pt[1] - self._poly_points_crop[0][1]) <= 9.0
+                ):
+                    self._finish_polyline(closed=True)
+                    return
+                self._poly_points_crop.append([pt[0], pt[1]])
                 self.canvas.delete("draw_preview")
                 pts = [self._crop_to_canvas_pt(p[0], p[1]) for p in self._poly_points_crop]
                 for px, py in pts:
                     self.canvas.create_oval(px - 3, py - 3, px + 3, py + 3, fill=ORANGE, outline=ORANGE, tags=("draw_preview",))
                 if len(pts) >= 2:
                     self.canvas.create_line(*[c for p in pts for c in p], fill=ORANGE, width=2, dash=(4, 3), tags=("draw_preview",))
-                self._set_footer_status(f"Polyline vertex {len(self._poly_points_crop)} placed. Click more or 'Finish'/'Close Poly'.", "#93C5FD")
+                snap_tag = f" [{snap_res['label']}]" if snap_res.get("label") else ""
+                self._set_footer_status(
+                    f"Polyline vertex {len(self._poly_points_crop)} placed{snap_tag}. Click start point or 'Close Poly'/'Finish'.",
+                    "#93C5FD",
+                )
                 return
 
             if tool == "Arc":
-                self._arc_points_crop.append([crop_pt[0], crop_pt[1]])
+                anchor = tuple(self._arc_points_crop[0]) if self._arc_points_crop else None
+                snap_res = self._snap_crop_pt(crop_pt, rec, coord_ctx, anchor_pt=anchor, allow_ortho=False)
+                pt = snap_res["point"]
+                self._arc_points_crop.append([pt[0], pt[1]])
                 if len(self._arc_points_crop) == 1:
                     self._set_footer_status("Arc (1/3): Center set. Click radius start point.", "#93C5FD")
                     return
@@ -2018,11 +2427,14 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
                         self._set_footer_status(f"Added Arc {eid} (r={radius}).", "#6EE7B7")
                     return
 
-            # Line / Circle / Rectangle / Ellipse drag-creation
+            # Line / Circle / Rectangle / Ellipse drag-creation (snap start point!)
+            snap_res = self._snap_crop_pt(crop_pt, rec, coord_ctx, anchor_pt=None, allow_ortho=False)
+            start_pt = tuple(snap_res["point"])
             self._drag_state = {
                 "kind": f"draw_geo_{tool.lower()}",
-                "start_canvas": (event.x, event.y),
-                "start_crop": crop_pt,
+                "start_canvas": self._crop_to_canvas_pt(start_pt[0], start_pt[1]),
+                "start_crop": start_pt,
+                "end_crop": start_pt,
             }
             return
 
@@ -2115,6 +2527,30 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             return
         kind = self._drag_state["kind"]
 
+        if kind == "edit_geo_handle":
+            coord_ctx = extract_coordinate_context(rec)
+            raw_pt = self._canvas_to_crop_pt(event.x, event.y)
+            snap_res = self._snap_crop_pt(
+                raw_pt,
+                rec,
+                coord_ctx,
+                anchor_pt=self._drag_state.get("anchor"),
+                allow_ortho=self._drag_state.get("anchor") is not None,
+                exclude_entity_id=self._drag_state.get("entity_id"),
+            )
+            pt = snap_res["point"]
+            self._drag_state["moved"] = True
+            for ent in rec.get("geometry") or []:
+                if str(ent.get("entity_id") or "") == self._drag_state["entity_id"]:
+                    apply_geometry_handle_move(ent, self._drag_state["handle_id"], pt[0], pt[1], coord_ctx)
+                    if str(ent.get("verification_status") or "") in {"suggested", "detected"}:
+                        ent["verification_status"] = "reviewed"
+                    break
+            self._mark_dirty(True)
+            self._redraw_overlays()
+            self._draw_snap_reticle(snap_res)
+            return
+
         if kind == "move_geo":
             cur_crop = self._canvas_to_crop_pt(event.x, event.y)
             lx, ly = self._drag_state["last_crop"]
@@ -2132,20 +2568,34 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             return
 
         if kind.startswith("draw_geo_"):
-            sx, sy = self._drag_state["start_canvas"]
+            coord_ctx = extract_coordinate_context(rec)
+            sx_crop, sy_crop = self._drag_state["start_crop"]
+            raw_pt = self._canvas_to_crop_pt(event.x, event.y)
+            snap_res = self._snap_crop_pt(
+                raw_pt,
+                rec,
+                coord_ctx,
+                anchor_pt=(sx_crop, sy_crop),
+                allow_ortho=(kind == "draw_geo_line"),
+            )
+            ex_crop, ey_crop = snap_res["point"]
+            self._drag_state["end_crop"] = (ex_crop, ey_crop)
+            sx, sy = self._crop_to_canvas_pt(sx_crop, sy_crop)
+            ex, ey = self._crop_to_canvas_pt(ex_crop, ey_crop)
             self.canvas.delete("draw_preview")
             if kind == "draw_geo_line":
-                self.canvas.create_line(sx, sy, event.x, event.y, fill=ORANGE, width=2, dash=(4, 3), tags=("draw_preview",))
+                self.canvas.create_line(sx, sy, ex, ey, fill=ORANGE, width=2, dash=(4, 3), tags=("draw_preview",))
             elif kind in {"draw_geo_circle", "draw_geo_ellipse"}:
-                r = max(4.0, math.hypot(event.x - sx, event.y - sy))
+                r = max(4.0, math.hypot(ex - sx, ey - sy))
                 if kind == "draw_geo_circle":
                     self.canvas.create_oval(sx - r, sy - r, sx + r, sy + r, outline=ORANGE, width=2, dash=(4, 3), tags=("draw_preview",))
                 else:
-                    rx = max(4.0, abs(event.x - sx))
-                    ry = max(4.0, abs(event.y - sy))
+                    rx = max(4.0, abs(ex - sx))
+                    ry = max(4.0, abs(ey - sy))
                     self.canvas.create_oval(sx - rx, sy - ry, sx + rx, sy + ry, outline=ORANGE, width=2, dash=(4, 3), tags=("draw_preview",))
             else:
-                self.canvas.create_rectangle(sx, sy, event.x, event.y, outline=ORANGE, width=2, dash=(4, 3), tags=("draw_preview",))
+                self.canvas.create_rectangle(sx, sy, ex, ey, outline=ORANGE, width=2, dash=(4, 3), tags=("draw_preview",))
+            self._draw_snap_reticle(snap_res)
             return
 
         if kind in {"draw", "draw_dim_box"}:
@@ -2215,21 +2665,24 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         state = self._drag_state
         self._drag_state = None
         self.canvas.delete("draw_preview")
+        self.canvas.delete("snap_preview")
         rec = self._current_record()
         if rec is None:
             return
         coord_ctx = extract_coordinate_context(rec)
         kind = state["kind"]
 
-        if kind == "move_geo":
+        if kind in {"move_geo", "edit_geo_handle"}:
             if state.get("moved"):
                 self._build_structured_form()
                 self._refresh_raw_json_box()
+                if kind == "edit_geo_handle":
+                    self._set_footer_status(f"Updated {state['entity_id']} handle '{state['handle_id']}'.", "#6EE7B7")
             return
 
         if kind.startswith("draw_geo_"):
             sx, sy = state["start_crop"]
-            ex, ey = self._canvas_to_crop_pt(event.x, event.y)
+            ex, ey = state.get("end_crop") or self._canvas_to_crop_pt(event.x, event.y)
             if math.hypot(ex - sx, ey - sy) < 3.0:
                 return
             ptype = kind.replace("draw_geo_", "")
@@ -2265,7 +2718,7 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             self._redraw_overlays()
             self._build_structured_form()
             self._refresh_raw_json_box()
-            self._set_footer_status(f"Added {ptype} {eid} (stored in canonical page coords).", "#6EE7B7")
+            self._set_footer_status(f"Added {ptype} {eid} (canonical page coords).", "#6EE7B7")
             return
 
         if kind == "draw_dim_box":
@@ -2400,16 +2853,17 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         width = getattr(event, "width", 0) or self.structured_scroll.winfo_width()
         if width < 140:
             return
-        target_wrap = max(220, int(width) - 56)
-        for lbl in list(self._wrap_labels):
+        for entry in list(self._wrap_labels):
+            lbl, pad = entry if isinstance(entry, tuple) else (entry, 48)
+            target_wrap = max(140, int(width) - int(pad))
             try:
                 if lbl.winfo_exists():
                     lbl.configure(wraplength=target_wrap)
             except Exception:
                 pass
 
-    def _register_wrap_label(self, label: ctk.CTkLabel) -> ctk.CTkLabel:
-        self._wrap_labels.append(label)
+    def _register_wrap_label(self, label: ctk.CTkLabel, pad: int = 48) -> ctk.CTkLabel:
+        self._wrap_labels.append((label, pad))
         return label
 
     def _build_structured_form(self) -> None:
@@ -2459,7 +2913,16 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
 
         hdr = ctk.CTkFrame(box, fg_color="transparent")
         hdr.pack(fill="x", padx=10, pady=(8, 2))
-        ctk.CTkLabel(hdr, text=title, font=ctk.CTkFont(size=13, weight="bold")).pack(side="left")
+        title_lbl = ctk.CTkLabel(
+            hdr,
+            text=title,
+            font=ctk.CTkFont(size=13, weight="bold"),
+            anchor="w",
+            justify="left",
+            wraplength=220,
+        )
+        title_lbl.pack(side="left", fill="x", expand=True)
+        self._register_wrap_label(title_lbl, pad=125 if items else 48)
         if items:
             ctk.CTkButton(
                 hdr,
@@ -2633,12 +3096,16 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         box = ctk.CTkFrame(parent, fg_color="#2B2B2B")
         box.pack(fill="x", padx=6, pady=6)
 
-        ctk.CTkLabel(
+        chip_title = ctk.CTkLabel(
             box,
             text=title,
             font=ctk.CTkFont(size=13, weight="bold"),
             anchor="w",
-        ).pack(fill="x", anchor="w", padx=10, pady=(8, 0))
+            justify="left",
+            wraplength=280,
+        )
+        chip_title.pack(fill="x", anchor="w", padx=10, pady=(8, 0))
+        self._register_wrap_label(chip_title, pad=48)
         if subtitle:
             sub_lbl = ctk.CTkLabel(
                 box,
@@ -2786,31 +3253,78 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         """Mode A Inspector: inspect/edit primitive geometry coordinates, line_role, class, and status."""
         geoms: list[dict[str, Any]] = rec.setdefault("geometry", [])
         coord_ctx = extract_coordinate_context(rec)
+        sugg_cnt = sum(1 for g in geoms if str(g.get("verification_status") or "") in {"suggested", "detected"})
+        ver_cnt = sum(1 for g in geoms if str(g.get("verification_status") or "") in {"reviewed", "verified"})
         hdr_card = ctk.CTkFrame(self.structured_scroll, fg_color="#2B2B2B")
         hdr_card.pack(fill="x", padx=6, pady=(4, 6))
-        ctk.CTkLabel(
+        geo_title = ctk.CTkLabel(
             hdr_card,
             text=f"Geometric Primitives ({len(geoms)}) · Canonical Page Coords",
             font=ctk.CTkFont(size=13, weight="bold"),
-        ).pack(anchor="w", padx=10, pady=(8, 2))
+            anchor="w",
+            justify="left",
+            wraplength=280,
+        )
+        geo_title.pack(fill="x", anchor="w", padx=10, pady=(8, 2))
+        self._register_wrap_label(geo_title, pad=48)
         hint = ctk.CTkLabel(
             hdr_card,
-            text="Select a tool above the canvas (Line, Circle, Arc, Polyline, Rectangle, Ellipse) or click an entity to move/edit.",
+            text=(
+                f"Suggested: {sugg_cnt} · Reviewed/Verified: {ver_cnt}. "
+                "Use Tool & Assist dropdowns above canvas, or drag endpoint/radius handles in Select / Edit."
+            ),
             text_color="#A8A8A8",
             font=ctk.CTkFont(size=11),
-            wraplength=290,
+            wraplength=280,
             anchor="w",
             justify="left",
         )
-        hint.pack(fill="x", anchor="w", padx=10, pady=(0, 8))
-        self._register_wrap_label(hint)
+        hint.pack(fill="x", anchor="w", padx=10, pady=(0, 6))
+        self._register_wrap_label(hint, pad=48)
+
+        assist_bar = ctk.CTkFrame(hdr_card, fg_color="transparent")
+        assist_bar.pack(fill="x", padx=10, pady=(0, 8))
+        ctk.CTkButton(
+            assist_bar,
+            text="Detect View Geom",
+            height=24,
+            width=126,
+            fg_color="#1E3A8A",
+            hover_color="#1D4ED8",
+            font=ctk.CTkFont(size=11, weight="bold"),
+            command=lambda: self._run_detect_view_geometry(rec),
+        ).pack(side="left", padx=(0, 4))
+        if sugg_cnt > 0:
+            ctk.CTkButton(
+                assist_bar,
+                text=f"Verify ({sugg_cnt})",
+                height=24,
+                width=82,
+                fg_color="#1F7A3E",
+                font=ctk.CTkFont(size=11, weight="bold"),
+                command=lambda: self._verify_suggested_geometry(rec),
+            ).pack(side="left", padx=(0, 4))
+            ctk.CTkButton(
+                assist_bar,
+                text="Clear Sug",
+                height=24,
+                width=74,
+                fg_color="#7F1D1D",
+                font=ctk.CTkFont(size=11),
+                command=lambda: self._clear_suggested_geometry(rec),
+            ).pack(side="left")
 
         if not geoms:
-            ctk.CTkLabel(
+            empty_geo = ctk.CTkLabel(
                 self.structured_scroll,
-                text="No geometric primitives created yet.",
+                text="No geometric primitives yet — click 'Detect View Geom' above or pick a CAD Tool.",
                 text_color="#9CA3AF",
-            ).pack(anchor="w", padx=14, pady=10)
+                anchor="w",
+                justify="left",
+                wraplength=280,
+            )
+            empty_geo.pack(fill="x", anchor="w", padx=14, pady=10)
+            self._register_wrap_label(empty_geo, pad=48)
             return
 
         if not self._selected_geo_id or not any(str(g.get("entity_id") or "") == self._selected_geo_id for g in geoms):
@@ -2840,11 +3354,16 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         edit_card.pack(fill="x", padx=6, pady=6)
         top_r = ctk.CTkFrame(edit_card, fg_color="transparent")
         top_r.pack(fill="x", padx=10, pady=(8, 4))
-        ctk.CTkLabel(
+        edit_hdr = ctk.CTkLabel(
             top_r,
             text=f"Editing {active.get('entity_id')} ({active.get('primitive_type')})",
             font=ctk.CTkFont(size=13, weight="bold"),
-        ).pack(side="left")
+            anchor="w",
+            justify="left",
+            wraplength=200,
+        )
+        edit_hdr.pack(side="left", fill="x", expand=True)
+        self._register_wrap_label(edit_hdr, pad=125)
 
         def delete_geo():
             eid = str(active.get("entity_id") or "")
@@ -2952,25 +3471,39 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
 
         box = ctk.CTkFrame(self.structured_scroll, fg_color="#2B2B2B")
         box.pack(fill="x", padx=6, pady=(4, 6))
-        ctk.CTkLabel(
+        dims_title = ctk.CTkLabel(
             box,
             text=f"Structured Dimensions ({len(dims)})",
             font=ctk.CTkFont(size=13, weight="bold"),
-        ).pack(anchor="w", padx=10, pady=(8, 2))
+            anchor="w",
+            justify="left",
+            wraplength=280,
+        )
+        dims_title.pack(fill="x", anchor="w", padx=10, pady=(8, 2))
+        self._register_wrap_label(dims_title, pad=48)
         hint = ctk.CTkLabel(
             box,
             text="Dimensions are spatially grounded in canonical page coordinates. Link a dimension to drawn geometry or mark unresolved.",
             text_color="#A8A8A8",
             font=ctk.CTkFont(size=11),
-            wraplength=290,
+            wraplength=280,
             anchor="w",
             justify="left",
         )
         hint.pack(fill="x", anchor="w", padx=10, pady=(0, 6))
-        self._register_wrap_label(hint)
+        self._register_wrap_label(hint, pad=48)
 
         if not dims:
-            ctk.CTkLabel(box, text="No structured dimensions yet. Click green/amber tags or draw a dim box.", text_color="#9CA3AF").pack(anchor="w", padx=10, pady=(0, 8))
+            empty_dim = ctk.CTkLabel(
+                box,
+                text="No structured dimensions yet. Click green/amber tags or draw a dim box.",
+                text_color="#9CA3AF",
+                anchor="w",
+                justify="left",
+                wraplength=280,
+            )
+            empty_dim.pack(fill="x", anchor="w", padx=10, pady=(0, 8))
+            self._register_wrap_label(empty_dim, pad=48)
         else:
             if not self._selected_dim_id or not any(str(d.get("dimension_id") or "") == self._selected_dim_id for d in dims):
                 self._selected_dim_id = str(dims[0].get("dimension_id") or "")
@@ -3136,11 +3669,16 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
 
         card = ctk.CTkFrame(self.structured_scroll, fg_color="#2B2B2B")
         card.pack(fill="x", padx=6, pady=6)
-        ctk.CTkLabel(
+        fv_title = ctk.CTkLabel(
             card,
             text="Suggested vs Verified Features",
             font=ctk.CTkFont(size=13, weight="bold"),
-        ).pack(anchor="w", padx=10, pady=(8, 2))
+            anchor="w",
+            justify="left",
+            wraplength=280,
+        )
+        fv_title.pack(fill="x", anchor="w", padx=10, pady=(8, 2))
+        self._register_wrap_label(fv_title, pad=48)
         sub = ctk.CTkLabel(
             card,
             text="Automated suggestions stay separate from verified features until explicitly accepted.",
@@ -3215,11 +3753,16 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
 
         card = ctk.CTkFrame(self.structured_scroll, fg_color="#2B2B2B")
         card.pack(fill="x", padx=6, pady=(4, 6))
-        ctk.CTkLabel(
+        rel_title = ctk.CTkLabel(
             card,
             text=f"Cross-View Relationships ({len(rels)})",
             font=ctk.CTkFont(size=13, weight="bold"),
-        ).pack(anchor="w", padx=10, pady=(8, 4))
+            anchor="w",
+            justify="left",
+            wraplength=280,
+        )
+        rel_title.pack(fill="x", anchor="w", padx=10, pady=(8, 4))
+        self._register_wrap_label(rel_title, pad=48)
 
         for rel in rels:
             rid = str(rel.get("relationship_id") or "")
@@ -3295,11 +3838,14 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         proj_card.pack(fill="x", padx=6, pady=(4, 6))
         proj_top = ctk.CTkFrame(proj_card, fg_color="transparent")
         proj_top.pack(fill="x", padx=10, pady=(8, 4))
-        ctk.CTkLabel(
+        proj_lbl = ctk.CTkLabel(
             proj_top,
             text="Projection Standard",
             font=ctk.CTkFont(size=13, weight="bold"),
-        ).pack(side="left")
+            anchor="w",
+            justify="left",
+        )
+        proj_lbl.pack(side="left")
         ctk.CTkLabel(
             proj_top,
             text=proj_status.upper(),
@@ -3324,11 +3870,12 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             self._refresh_raw_json_box()
 
         ctk.CTkOptionMenu(
-            proj_top,
+            proj_card,
             values=proj_opts,
             variable=proj_var,
+            height=26,
             command=on_proj_change,
-        ).pack(side="right")
+        ).pack(fill="x", padx=10, pady=(0, 6))
 
         ev_text = (
             "Evidence: " + ", ".join(str(e.get("raw_text") or e.get("source") or "") for e in proj_ev)
@@ -3460,18 +4007,27 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             text=f"bbox_2d: {active.get('bbox_2d')}",
             text_color="#A8A8A8",
             font=ctk.CTkFont(family="Consolas", size=11),
+            anchor="w",
+            justify="left",
+            wraplength=280,
         )
-        self._active_bbox_label.pack(anchor="w", padx=10, pady=(0, 4))
+        self._active_bbox_label.pack(fill="x", anchor="w", padx=10, pady=(0, 4))
+        self._register_wrap_label(self._active_bbox_label, pad=48)
 
         sugg_role = str(active.get("suggested_role") or (active_v2 or {}).get("suggested_role") or "unknown")
         role_stat = str((active_v2 or {}).get("role_status") or "suggested")
         role_hdr = ctk.CTkFrame(active_card, fg_color="transparent")
         role_hdr.pack(fill="x", padx=10, pady=(2, 4))
-        ctk.CTkLabel(
+        role_lbl = ctk.CTkLabel(
             role_hdr,
             text=f"View Role (suggested: {sugg_role})",
             font=ctk.CTkFont(size=12, weight="bold"),
-        ).pack(side="left")
+            anchor="w",
+            justify="left",
+            wraplength=200,
+        )
+        role_lbl.pack(side="left", fill="x", expand=True)
+        self._register_wrap_label(role_lbl, pad=140 if (sugg_role != "unknown" and role_stat != "verified") else 48)
         if sugg_role != "unknown" and role_stat != "verified":
             def accept_suggested():
                 self._push_undo_state()
