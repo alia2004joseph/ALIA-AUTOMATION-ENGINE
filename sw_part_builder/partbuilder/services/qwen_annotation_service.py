@@ -800,13 +800,32 @@ def prefill_ocr_dimensions_for_record(
                 )
                 view["dimensions"] = merged
                 added_total += added
+        coord_ctx = extract_coordinate_context(record)
+        record.setdefault("coordinate_context", coord_ctx)
+        default_vid = (
+            str(view_list[0].get("view_id") or "view-01")
+            if (task == "orthographic_sheet" and len(view_list) == 1)
+            else ("view-01" if task in {"section", "detail"} else None)
+        )
+        struct_dims, _ = _merge_structured_dimensions(
+            list(record.get("dimensions") or []),
+            tokens,
+            extracted["all_candidates"],
+            coord_ctx=coord_ctx,
+            default_view_id=default_vid,
+            word_source=word_source,
+            overwrite_existing=overwrite_existing,
+        )
+        record["dimensions"] = struct_dims
         if (
             target.get("projection_standard") in {None, "", "unknown"}
             and extracted.get("projection_hint") in {"first", "third"}
         ):
-            target["projection_standard"] = (
-                "first_angle" if extracted["projection_hint"] == "first" else "third_angle"
-            )
+            proj_std = "first_angle" if extracted["projection_hint"] == "first" else "third_angle"
+            target["projection_standard"] = proj_std
+            drawing_blk = record.setdefault("drawing", {})
+            drawing_blk["projection_standard"] = proj_std
+            drawing_blk["projection_status"] = "explicit"
     elif task in {"section", "detail"}:
         merged, added = _merge_list_unique(
             target.get("dimensions") or [],
@@ -817,6 +836,18 @@ def prefill_ocr_dimensions_for_record(
         added_total += added
         if not target.get("scale") and extracted.get("scale_hint"):
             target["scale"] = extracted["scale_hint"]
+        coord_ctx = extract_coordinate_context(record)
+        record.setdefault("coordinate_context", coord_ctx)
+        struct_dims, _ = _merge_structured_dimensions(
+            list(record.get("dimensions") or []),
+            tokens,
+            extracted["all_candidates"],
+            coord_ctx=coord_ctx,
+            default_view_id="view-01",
+            word_source=word_source,
+            overwrite_existing=overwrite_existing,
+        )
+        record["dimensions"] = struct_dims
 
     return {
         "status": "ok",

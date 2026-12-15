@@ -543,3 +543,57 @@ def test_headless_undo_redo_and_mode_preservation():
 
     QwenAnnotationWindow._redo_edit(fake)
     assert len(rec["geometry"]) == 1
+
+
+def test_target_sync_on_save_preserves_role_and_dimension_edits(tmp_path: Path):
+    """Ensure direct edits to target['views'] roles and dimensions persist on v2 save."""
+    dataset_root = tmp_path / "orthographic_v1"
+    (dataset_root / "images").mkdir(parents=True, exist_ok=True)
+    (dataset_root / "images" / "ORTHO_0001.png").write_bytes(b"png-stub")
+    _write_json(
+        dataset_root / "qwen_annotations" / "drafts" / "ORTHO_0001.json",
+        {
+            "schema_version": "2.0",
+            "image_id": "ORTHO_0001",
+            "task": "orthographic_sheet",
+            "source_drawing_id": "PartSync_p001",
+            "source_filename": "PartSync.pdf",
+            "image_rel_path": "images/ORTHO_0001.png",
+            "image_size_px": {"width": 800, "height": 600},
+            "review_status": "draft",
+            "drawing": {"projection_standard": "unknown", "projection_status": "unresolved"},
+            "views": [
+                {"view_id": "view-01", "view_type": "orthographic", "view_role": "unknown", "role_status": "unresolved", "bbox": {"x1": 20, "y1": 20, "x2": 320, "y2": 220}, "bbox_crop_2d": [20, 20, 320, 220], "verification_status": "unverified"},
+                {"view_id": "view-02", "view_type": "orthographic", "view_role": "unknown", "role_status": "unresolved", "bbox": {"x1": 380, "y1": 20, "x2": 680, "y2": 220}, "bbox_crop_2d": [380, 20, 680, 220], "verification_status": "unverified"},
+            ],
+            "geometry": [],
+            "dimensions": [],
+            "relationships": [],
+            "target": {
+                "view_type": "orthographic_sheet",
+                "is_2d_sketch_source": True,
+                "projection_standard": "unknown",
+                "views": [
+                    {"view_id": "view-01", "role": "unknown", "bbox_2d": [20, 20, 320, 220], "dimensions": [], "sketch_entities": []},
+                    {"view_id": "view-02", "role": "unknown", "bbox_2d": [380, 20, 680, 220], "dimensions": [], "sketch_entities": []},
+                ],
+            },
+        },
+    )
+
+    session = qwen_annotation_service.open_qwen_dataset_folder(dataset_root, auto_seed=False)
+    rec = session["records"][0]
+    rec["target"]["views"][0]["role"] = "front"
+    rec["target"]["views"][1]["role"] = "right"
+    rec["target"]["views"][0]["dimensions"] = ["CUSTOM_99"]
+
+    ok, errs, saved_path = qwen_annotation_service.save_annotation_record(
+        rec, dataset_root, mark_verified=True
+    )
+    assert ok is True and errs == []
+    assert saved_path is not None and saved_path.is_file()
+    assert rec["target"]["views"][0]["role"] == "front"
+    assert rec["target"]["views"][1]["role"] == "right"
+    assert rec["target"]["views"][0]["dimensions"] == ["CUSTOM_99"]
+    assert [d["raw_text"] for d in rec["dimensions"]] == ["CUSTOM_99"]
+
