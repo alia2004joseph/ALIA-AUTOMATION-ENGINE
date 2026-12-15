@@ -597,3 +597,197 @@ def test_target_sync_on_save_preserves_role_and_dimension_edits(tmp_path: Path):
     assert rec["target"]["views"][0]["dimensions"] == ["CUSTOM_99"]
     assert [d["raw_text"] for d in rec["dimensions"]] == ["CUSTOM_99"]
 
+
+# ================================================================ 8. Precision CAD Snap, Handle Editing & Decluttered UI
+def test_cad_snap_ortho_handles_and_assist_workflow():
+    from partbuilder.core import annotation_geometry_assist as geo_assist
+
+    ctx = {
+        "canonical_space": "original_page_px",
+        "page_width_px": 1000,
+        "page_height_px": 800,
+        "crop_x": 50.0,
+        "crop_y": 25.0,
+        "crop_width": 600,
+        "crop_height": 400,
+    }
+    line = schema_v2.make_geometry_entity(
+        "GEO_001", "line", {"start": [40.0, 60.0], "end": [180.0, 60.0]},
+        in_page_coords=False, coord_ctx=ctx,
+    )
+    circle = schema_v2.make_geometry_entity(
+        "GEO_002", "circle", {"center": [260.0, 140.0]}, parameters={"radius": 30.0},
+        in_page_coords=False, coord_ctx=ctx,
+    )
+
+    # 1. Endpoint / Center snap overrides jittered pointer coords
+    v_snap = geo_assist.resolve_snapped_crop_point(
+        177.2, 63.4, geometry_entities=[line, circle], coord_ctx=ctx, snap_enabled=True, ortho_enabled=False
+    )
+    assert v_snap["snap_kind"] == "vertex"
+    assert v_snap["point"] == [180.0, 60.0]
+
+    c_snap = geo_assist.resolve_snapped_crop_point(
+        263.0, 137.0, geometry_entities=[line, circle], coord_ctx=ctx, snap_enabled=True, ortho_enabled=False
+    )
+    assert c_snap["snap_kind"] == "center"
+    assert c_snap["point"] == [260.0, 140.0]
+
+    # 2. Orthogonal lock forces exact horizontal/vertical axis alignment relative to anchor
+    ortho_h = geo_assist.resolve_snapped_crop_point(
+        220.0, 65.5, geometry_entities=[], coord_ctx=ctx, anchor_pt=(40.0, 60.0),
+        snap_enabled=True, ortho_enabled=True,
+    )
+    assert ortho_h["snap_kind"] == "ortho"
+    assert ortho_h["point"] == [220.0, 60.0]
+
+    # 3. Draggable handle extraction & mutation keep canonical page coordinates synchronized
+    handles = geo_assist.get_geometry_handles(line, ctx)
+    assert {h["id"] for h in handles} == {"start", "end"}
+    hit = geo_assist.hit_test_geometry_handle(179.0, 61.0, line, ctx, tol_px=8.0)
+    assert hit is not None and hit["id"] == "end"
+    assert geo_assist.apply_geometry_handle_move(line, "end", 210.0, 60.0, ctx) is True
+    assert line["coordinates"]["end"] == [260.0, 85.0]  # 210 + 50, 60 + 25
+
+    c_hit = geo_assist.hit_test_geometry_handle(290.0, 140.0, circle, ctx, tol_px=8.0)
+    assert c_hit is not None and c_hit["id"] == "radius"
+    assert geo_assist.apply_geometry_handle_move(circle, "radius", 305.0, 140.0, ctx) is True
+    assert circle["parameters"]["radius"] == 45.0
+
+
+def test_ink_snap_and_optional_opencv_view_detection():
+    Image = pytest.importorskip("PIL.Image")
+    ImageDraw = pytest.importorskip("PIL.ImageDraw")
+    from partbuilder.core import annotation_geometry_assist as geo_assist
+
+    img = Image.new("L", (240, 180), 255)
+    draw = ImageDraw.Draw(img)
+    # Draw crisp dark CAD rectangle & bore circle
+    draw.rectangle([40, 40, 180, 140], outline=0, width=2)
+    draw.ellipse([90, 70, 130, 110], outline=0, width=2)
+
+    ctx = {
+        "canonical_space": "original_page_px",
+        "page_width_px": 240,
+        "page_height_px": 180,
+        "crop_x": 0.0,
+        "crop_y": 0.0,
+        "crop_width": 240,
+        "crop_height": 180,
+    }
+    # Pointer slightly off ink (43, 42) nudges onto the drawn edge (y=40 or x=40)
+    ink = geo_assist.resolve_snapped_crop_point(
+        42.5, 42.0, geometry_entities=[], coord_ctx=ctx, pil_image=img, snap_enabled=True, ortho_enabled=False
+    )
+    assert ink["snap_kind"] == "ink"
+    assert ink["point"][0] <= 41.0 or ink["point"][1] <= 41.0
+
+    # When OpenCV is installed, detect_view_geometry_candidates returns 'suggested' entities only
+    res = geo_assist.detect_view_geometry_candidates(
+        img, [20, 20, 200, 160], view_id="view-01", coord_ctx=ctx, ocr_tokens=[]
+    )
+    assert res["status"] in {"ok", "unavailable"}
+    if res["status"] == "ok":
+        assert len(res["entities"]) >= 1
+        assert all(e["verification_status"] == "suggested" for e in res["entities"])
+
+
+def test_headless_decluttered_overlays_columns_wraps_and_suggest_actions():
+    from partbuilder.ui.qwen_annotator import QwenAnnotationWindow
+
+    class _DummyVar:
+        def __init__(self, val):
+            self.val = val
+        def get(self):
+            return self.val
+        def set(self, v):
+            self.val = v
+
+    class _MockWidget:
+        def __init__(self):
+            self.configs = {}
+            self.columns = {}
+        def configure(self, **kwargs):
+            self.configs.update(kwargs)
+        def winfo_exists(self):
+            return True
+        def grid_columnconfigure(self, idx, **kwargs):
+            self.columns[idx] = kwargs
+
+    rec = schema_v2.build_v2_envelope_from_record({
+        "image_id": "ORTHO_UI_DECLUTTER",
+        "task": "orthographic_sheet",
+        "source_drawing_id": "UI_Declutter",
+        "image_rel_path": "images/ORTHO_UI_DECLUTTER.png",
+        "image_size_px": {"width": 600, "height": 400},
+        "target": {
+            "view_type": "orthographic_sheet",
+            "is_2d_sketch_source": True,
+            "projection_standard": "unknown",
+            "views": [{"view_id": "view-01", "role": "front", "bbox_2d": [20, 20, 560, 360], "dimensions": [], "sketch_entities": []}],
+        },
+    })
+    rec["geometry"].append(
+        schema_v2.make_geometry_entity(
+            "GEO_SUG_1", "line", {"start": [20, 20], "end": [120, 20]},
+            verification_status="suggested",
+        )
+    )
+
+    lbl_full = _MockWidget()
+    lbl_btn = _MockWidget()
+    fake = types.SimpleNamespace(
+        _filtered_records=[rec],
+        _current_index=0,
+        _undo_stack=[],
+        _redo_stack=[],
+        _dirty=False,
+        _selected_geo_id="GEO_SUG_1",
+        show_dim_tags_var=_DummyVar(True),
+        show_boxes_var=_DummyVar(True),
+        show_geometry_var=_DummyVar(True),
+        show_pdf_panel_var=_DummyVar(True),
+        btn_overlays=_MockWidget(),
+        btn_undo=_MockWidget(),
+        btn_redo=_MockWidget(),
+        body_frame=_MockWidget(),
+        structured_scroll=_MockWidget(),
+        _wrap_labels=[(lbl_full, 48), (lbl_btn, 125)],
+    )
+    fake._current_record = lambda: QwenAnnotationWindow._current_record(fake)
+    fake._record_snapshot = lambda r: QwenAnnotationWindow._record_snapshot(fake, r)
+    fake._push_undo_state = lambda: QwenAnnotationWindow._push_undo_state(fake)
+    fake._refresh_undo_redo_buttons = lambda: QwenAnnotationWindow._refresh_undo_redo_buttons(fake)
+    fake._mark_dirty = lambda d=True: setattr(fake, "_dirty", d)
+    fake._redraw_overlays = lambda: None
+    fake._build_structured_form = lambda: None
+    fake._refresh_raw_json_box = lambda: None
+    fake._set_footer_status = lambda *_a, **_kw: None
+    fake._overlays_button_label = lambda: QwenAnnotationWindow._overlays_button_label(fake)
+
+    # 1. Overlays button label tracks checked layers accurately
+    assert fake._overlays_button_label() == "Overlays (3/3) ▾"
+    fake.show_dim_tags_var.set(False)
+    QwenAnnotationWindow._on_overlay_toggled(fake)
+    assert fake.btn_overlays.configs["text"] == "Overlays (2/3) ▾"
+
+    # 2. Body columns rebalance weights cleanly (18 / 48 / 34 when PDF shown)
+    QwenAnnotationWindow._configure_body_columns(fake)
+    assert fake.body_frame.columns[0]["weight"] == 18
+    assert fake.body_frame.columns[1]["weight"] == 48
+    assert fake.body_frame.columns[2]["weight"] == 34
+
+    # 3. Right scroll wrap helper accounts for label-specific button padding
+    QwenAnnotationWindow._on_right_scroll_configure(fake, types.SimpleNamespace(width=360))
+    assert lbl_full.configs["wraplength"] == 312
+    assert lbl_btn.configs["wraplength"] == 235
+
+    # 4. Suggested geometry Verify / Clear + Undo workflow
+    QwenAnnotationWindow._verify_suggested_geometry(fake, rec)
+    assert rec["geometry"][0]["verification_status"] == "reviewed"
+    QwenAnnotationWindow._undo_edit(fake)
+    assert rec["geometry"][0]["verification_status"] == "suggested"
+    QwenAnnotationWindow._clear_suggested_geometry(fake, rec)
+    assert rec["geometry"] == []
+
+
