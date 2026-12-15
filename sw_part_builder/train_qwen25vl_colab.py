@@ -48,6 +48,17 @@ def evaluate_prediction_metrics(
     dim_fp = 0
     dim_fn = 0
 
+    def _dim_set(items: Any) -> set[str]:
+        out: set[str] = set()
+        for item in items or []:
+            if isinstance(item, dict):
+                txt = str(item.get("raw_text") or "").strip()
+            else:
+                txt = str(item).strip()
+            if txt:
+                out.add(txt)
+        return out
+
     for gold, raw_pred in predictions:
         cleaned = raw_pred.strip()
         if cleaned.startswith("```"):
@@ -61,7 +72,10 @@ def evaluate_prediction_metrics(
             continue
         valid_json += 1
 
-        if pred.get("view_type") == gold.get("view_type"):
+        if "view_type" in gold:
+            if pred.get("view_type") == gold.get("view_type"):
+                view_type_hits += 1
+        elif "task" in gold and pred.get("task") == gold.get("task"):
             view_type_hits += 1
 
         if gold.get("view_type") == "orthographic_sheet":
@@ -72,16 +86,16 @@ def evaluate_prediction_metrics(
                 if idx < len(p_views) and isinstance(p_views[idx], dict):
                     if p_views[idx].get("role") == gv.get("role"):
                         role_hits += 1
-            g_dims = {str(d).strip() for v in g_views for d in (v.get("dimensions") or [])}
-            p_dims = {
-                str(d).strip()
-                for v in p_views
-                if isinstance(v, dict)
-                for d in (v.get("dimensions") or [])
-            }
+            g_dims = set()
+            for v in g_views:
+                g_dims |= _dim_set(v.get("dimensions"))
+            p_dims = set()
+            for v in p_views:
+                if isinstance(v, dict):
+                    p_dims |= _dim_set(v.get("dimensions"))
         else:
-            g_dims = {str(d).strip() for d in (gold.get("dimensions") or [])}
-            p_dims = {str(d).strip() for d in (pred.get("dimensions") or [])}
+            g_dims = _dim_set(gold.get("dimensions"))
+            p_dims = _dim_set(pred.get("dimensions"))
 
         dim_tp += len(g_dims & p_dims)
         dim_fp += len(p_dims - g_dims)

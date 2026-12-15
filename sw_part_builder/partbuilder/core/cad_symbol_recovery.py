@@ -352,7 +352,13 @@ def extract_callout_feature_evidence(
     dimensions: list[str],
     raw_words: list[dict[str, Any]] | None = None,
 ) -> dict[str, str]:
-    """Infer evidence-backed feature tags from ASME Y14.5 / ISO 129-1 / SolidWorks callouts."""
+    """Infer conservative evidence-backed feature tags from ASME Y14.5 / ISO 129-1 callouts.
+
+    Safety rules:
+    - Bare 'Ø<n>' emits 'circular_feature' (never assumes 'through_hole' without 'THRU'/cut evidence).
+    - Bare 'R<n>' emits 'radius_dimension' (never assumes 'fillet' without corner arc or 'FILLET' text).
+    - Thread callouts emit 'thread' without blindly claiming 'through_hole'.
+    """
     evidence: dict[str, str] = {}
     all_texts = [normalize_cad_callout_text(d) for d in dimensions if str(d).strip()]
     for w in raw_words or []:
@@ -370,11 +376,12 @@ def extract_callout_feature_evidence(
             evidence.setdefault("countersink", f"callout '{txt}'")
         if _CHAMFER_C_RE.search(txt) or _CHAMFER_ANGLE_RE.search(txt) or "CHAMFER" in up:
             evidence.setdefault("chamfer", f"callout '{txt}'")
-        if re.search(r"(?<![A-Z])R\s*\d+(?:[.,]\d+)?\b", up) or "FILLET" in up or "ROUND" in up:
-            evidence.setdefault("fillet", f"callout '{txt}'")
-        if re.search(r"\bM\s*\d+(?:[.,]\d+)?\b", up) or "UNC" in up or "UNF" in up or "THREAD" in up:
+        if "FILLET" in up or "ROUND" in up:
+            evidence.setdefault("fillet", f"explicit callout '{txt}'")
+        elif re.search(r"(?<![A-Z])R\s*\d+(?:[.,]\d+)?\b", up):
+            evidence.setdefault("radius_dimension", f"radius callout '{txt}' (verify fillet vs corner)")
+        if re.search(r"\bM\s*\d+(?:[.,]\d+)?(?:\s*[xX×]\s*\d+(?:[.,]\d+)?)?\b", up) or "UNC" in up or "UNF" in up or "THREAD" in up:
             evidence.setdefault("thread", f"thread callout '{txt}'")
-            evidence.setdefault("through_hole", f"threaded hole '{txt}'")
         if "KEYWAY" in up or "KEYSEAT" in up:
             evidence.setdefault("keyway", f"callout '{txt}'")
         if "SLOT" in up or ("WIDE" in up and "LONG" in up):
@@ -387,13 +394,17 @@ def extract_callout_feature_evidence(
                 evidence.setdefault("through_hole", f"diameter '{txt}' THRU")
             elif "↧" in txt or "DEPTH" in up:
                 evidence.setdefault("blind_hole", f"diameter '{txt}' with depth")
-            elif "through_hole" not in evidence and "blind_hole" not in evidence:
-                evidence.setdefault("through_hole", f"diameter '{txt}'")
+            else:
+                evidence.setdefault(
+                    "circular_feature",
+                    f"diameter '{txt}' (hole vs boss unverified)",
+                )
 
     # Explicit multi-token THRU pairing if 'THRU' appeared in raw words near Ø
     if ("THRU" in joined.upper() or "THROUGH" in joined.upper()) and "blind_hole" not in evidence:
-        if any("Ø" in t for t in all_texts):
+        if any("Ø" in t or "DIA" in t.upper() for t in all_texts):
             evidence.setdefault("through_hole", "diameter + THRU")
+            evidence.pop("circular_feature", None)
 
     return evidence
 
@@ -520,10 +531,18 @@ def analyze_view_geometry_features(
     suppress_boxes: list[list[Any]] | tuple[list[Any], ...] = (),
     dimensions: list[str] = (),
     raw_words: list[dict[str, Any]] | None = None,
+    geometry_entities: list[dict[str, Any]] | None = None,
     task: str = "orthographic_sheet",
 ) -> dict[str, Any]:
     """Evidence-backed 2D sketch feature analyzer combining callouts and OCR-masked geometry."""
     callout_evidence = extract_callout_feature_evidence(list(dimensions), raw_words=raw_words)
+    verified_geoms = [
+        g for g in (geometry_entities or [])
+        if str(g.get("verification_status") or "") == "verified"
+    ]
+    has_verified_arc = any(str(g.get("primitive_type") or "") == "arc" for g in verified_geoms)
+    if "radius_dimension" in callout_evidence and has_verified_arc:
+        callout_evidence["fillet"] = f"{callout_evidence.pop('radius_dimension')} + verified corner arc"
 
     try:
         import cv2
@@ -673,10 +692,12 @@ def analyze_view_geometry_features(
 
     if has_outer:
         geom_evidence["outer_profile"] = "closed outer boundary"
-    if circles and "blind_hole" not in callout_evidence:
-        geom_evidence["through_hole"] = f"{len(circles)} circular bore(s)"
-    elif circles and "blind_hole" in callout_evidence:
+    if circles and "blind_hole" in callout_evidence:
         geom_evidence["blind_hole"] = f"{len(circles)} circle(s) + depth"
+    elif circles and "through_hole" in callout_evidence:
+        geom_evidence["through_hole"] = f"{len(circles)} circular contour(s) + THRU"
+    elif circles:
+        geom_evidence["circular_feature"] = f"{len(circles)} circular contour(s) (hole vs boss unverified)"
     if concentric_pairs >= 1:
         if "countersink" not in callout_evidence:
             geom_evidence["counterbore"] = f"{concentric_pairs} concentric circle pair(s)"
@@ -691,16 +712,27 @@ def analyze_view_geometry_features(
     if has_pocket and not has_slot and not has_keyway:
         geom_evidence["pocket"] = "closed inner pocket loop"
 
-    # Combine callout and geometric evidence (preserving clean task-appropriate tag order)
+    # Combine callout and geometric evidence safely without overclaiming bare Ø / R
     combined_evidence: dict[str, str] = {}
     for key in set(callout_evidence.keys()) | set(geom_evidence.keys()):
         parts = [p for p in (callout_evidence.get(key), geom_evidence.get(key)) if p]
         combined_evidence[key] = " + ".join(parts)
 
+    # Promote 'radius_dimension' into 'fillet' only when curved corner arcs corroborate it
+    if "radius_dimension" in combined_evidence and "fillet" in geom_evidence:
+        combined_evidence["fillet"] = (
+            f"{callout_evidence['radius_dimension']} + {geom_evidence['fillet']}"
+        )
+        combined_evidence.pop("radius_dimension", None)
+    # Suppress redundant 'circular_feature' once explicit 'through_hole' or 'blind_hole' is evidenced
+    if "through_hole" in combined_evidence or "blind_hole" in combined_evidence:
+        combined_evidence.pop("circular_feature", None)
+
     ordered_tags: list[str] = []
     if task == "orthographic_sheet":
         priority = (
             "outer_profile",
+            "circular_feature",
             "through_hole",
             "blind_hole",
             "counterbore",
@@ -708,6 +740,7 @@ def analyze_view_geometry_features(
             "thread",
             "slot",
             "fillet",
+            "radius_dimension",
             "chamfer",
             "rib",
             "boss",
@@ -728,6 +761,8 @@ def analyze_view_geometry_features(
         if circles or "through_hole" in combined_evidence or "blind_hole" in combined_evidence:
             sec_tags.append("through_bore")
             combined_evidence.setdefault("through_bore", "section bore cavity")
+        elif "circular_feature" in combined_evidence:
+            sec_tags.append("circular_feature")
         if "thread" in combined_evidence:
             sec_tags.append("thread")
         if "keyway" in combined_evidence:
@@ -736,12 +771,14 @@ def analyze_view_geometry_features(
             sec_tags.append("chamfer")
         if "fillet" in combined_evidence:
             sec_tags.append("fillet")
+        elif "radius_dimension" in combined_evidence:
+            sec_tags.append("radius_dimension")
         sec_tags.append("wall_thickness")
         combined_evidence.setdefault("wall_thickness", "sectioned solid wall")
         ordered_tags = list(dict.fromkeys(sec_tags))
     elif task == "detail":
         det_tags: list[str] = []
-        for tag in ("fillet", "chamfer"):
+        for tag in ("fillet", "radius_dimension", "chamfer"):
             if tag in combined_evidence:
                 det_tags.append(tag)
         if not det_tags:
@@ -755,3 +792,29 @@ def analyze_view_geometry_features(
         "tags": ordered_tags,
         "evidence": {k: combined_evidence[k] for k in ordered_tags if k in combined_evidence},
     }
+
+
+def estimate_geometry_feature_tags(
+    gray_pixels: Any,
+    *,
+    bbox_2d: list[Any] | None = None,
+    task: str = "orthographic_sheet",
+    suppress_boxes: list[list[Any]] | tuple[list[Any], ...] = (),
+    dimensions: list[str] = (),
+    raw_words: list[dict[str, Any]] | None = None,
+    geometry_entities: list[dict[str, Any]] | None = None,
+    return_evidence: bool = False,
+) -> Any:
+    """Evidence-backed 2D CAD feature tags from callouts and OCR-masked contour geometry."""
+    result = analyze_view_geometry_features(
+        gray_pixels,
+        bbox_2d=bbox_2d,
+        suppress_boxes=suppress_boxes,
+        dimensions=dimensions,
+        raw_words=raw_words,
+        geometry_entities=geometry_entities,
+        task=task,
+    )
+    if return_evidence:
+        return result
+    return list(result.get("tags") or [])

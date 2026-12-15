@@ -172,7 +172,9 @@ def test_prepare_validate_and_export_qwen_dataset(tmp_path: Path):
     assert not (drafts_dir / "REJECTED_0001.json").exists()
 
     o1_draft = json.loads((drafts_dir / "ORTHO_0001.json").read_text(encoding="utf-8"))
-    assert o1_draft["target"]["projection_standard"] == "third_angle"
+    assert o1_draft["schema_version"] == "2.0"
+    assert o1_draft["target"]["projection_standard"] == "unknown"
+    assert o1_draft["drawing"]["projection_standard"] == "unknown"
     # Crop origin (50, 100) subtracted from view-01 (100, 140, w=220, h=180)
     assert o1_draft["target"]["views"][0]["bbox_2d"] == [50, 40, 270, 220]
     assert o1_draft["target"]["views"][0]["role"] == "unknown"
@@ -202,6 +204,24 @@ def test_prepare_validate_and_export_qwen_dataset(tmp_path: Path):
     rescan = qwen_dataset.prepare_qwen_draft_annotations(dataset_root, overwrite=False)
     assert rescan["skipped_existing"] == 6
 
+    # View-only JSONL export preserves exact per-image count (6)
+    jsonl_view_dir = tmp_path / "qwen_jsonl_views"
+    view_export_summary = qwen_dataset.export_qwen_jsonl_dataset(
+        drafts_dir,
+        dataset_root,
+        jsonl_view_dir,
+        seed=42,
+        val_ratio=0.30,
+        test_ratio=0.30,
+        require_verified=True,
+        resize_images=True,
+        include_full_sheet=False,
+        include_qa_tasks=False,
+    )
+    assert view_export_summary["total_samples"] == 6
+    assert view_export_summary["unique_source_drawings"] == 3
+
+    # Full unified Schema v2.0 export (views + grounded QA + manifests)
     jsonl_dir = tmp_path / "qwen_jsonl"
     export_summary = qwen_dataset.export_qwen_jsonl_dataset(
         drafts_dir,
@@ -212,9 +232,13 @@ def test_prepare_validate_and_export_qwen_dataset(tmp_path: Path):
         test_ratio=0.30,
         require_verified=True,
         resize_images=True,
+        include_full_sheet=True,
+        include_qa_tasks=True,
     )
-    assert export_summary["total_samples"] == 6
+    assert export_summary["total_samples"] > 6
     assert export_summary["unique_source_drawings"] == 3
+    assert (jsonl_dir / "dataset_manifest.json").is_file()
+    assert (jsonl_dir / "split_manifest.json").is_file()
 
     # Verify zero source_drawing_id leakage across splits
     seen_by_split: dict[str, set[str]] = {}
@@ -228,7 +252,7 @@ def test_prepare_validate_and_export_qwen_dataset(tmp_path: Path):
         for row in lines:
             assert (jsonl_dir / row["images"][0]).is_file()
             asst = json.loads(row["messages"][2]["content"])
-            assert "view_type" in asst
+            assert "view_type" in asst or "task" in asst
     assert not (seen_by_split["train"] & seen_by_split["val"])
     assert not (seen_by_split["train"] & seen_by_split["test"])
     assert not (seen_by_split["val"] & seen_by_split["test"])
@@ -418,6 +442,11 @@ def test_infer_roles_tokens_and_auto_annotate_dataset(tmp_path: Path, monkeypatc
         "front",
         "left",
     ]
+    assert qwen_dataset.infer_orthographic_view_roles(views_layout, "unknown") == [
+        "unknown",
+        "unknown",
+        "unknown",
+    ]
 
     # 2. PDF word mapping to crop-relative px & token bbox extraction
     mapped = qwen_annotation_service._map_pdf_words_to_crop_px(
@@ -454,6 +483,7 @@ def test_infer_roles_tokens_and_auto_annotate_dataset(tmp_path: Path, monkeypatc
             "page_number": 1,
             "view_category": "orthographic",
             "extraction_status": "accepted",
+            "projection_note": "THIRD ANGLE PROJECTION",
             "output_image_path": "images/ORTHO_0001.png",
             "original_image_dimensions": {"width": 1200, "height": 900},
             "crop_coordinates": {"x": 100, "y": 80, "width": 800, "height": 500},
@@ -676,8 +706,19 @@ def test_pixel_slashed_circle_recovery_and_fillet_vs_chamfer():
     )
     assert "fillet" in res_fillet["tags"]
     assert "chamfer" not in res_fillet["tags"]
-    assert "through_hole" in res_fillet["tags"]
+    # Bare Ø68 without THRU/depth/cut geometry MUST stay neutral circular_feature, never through_hole
+    assert "circular_feature" in res_fillet["tags"]
+    assert "through_hole" not in res_fillet["tags"]
     assert "fillet" in res_fillet["evidence"]
+
+    # Explicit THRU callout + circular hole establishes through_hole
+    res_thru = qwen_dataset.estimate_geometry_feature_tags(
+        fillet_img,
+        suppress_boxes=[[98, 98, 142, 132]],
+        dimensions=["R26", "Ø68 THRU"],
+        return_evidence=True,
+    )
+    assert "through_hole" in res_thru["tags"]
 
     # 3. Straight beveled chamfer plate -> detects 'chamfer', NOT 'fillet'
     chamfer_img = np.full((320, 420), 255, dtype=np.uint8)

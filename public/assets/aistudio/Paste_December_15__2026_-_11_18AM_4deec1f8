@@ -1,0 +1,800 @@
+# ALIA ANNOTATION STUDIO — ENGINEERING-GRADE IMPROVEMENT AND UPGRADE
+
+First, I want to appreciate the work you have done on the ALIA Annotation Studio. The three-pane workspace, drawing and crop handling, annotation workflow, OCR-assisted dimension detection, feature classification, CAD symbol recovery, draft management, verification process, dataset splitting and Qwen JSONL export are important achievements.
+
+You have established a good foundation. I particularly appreciate that the studio is not simply an image-labeling interface: it already connects engineering drawing interpretation with the preparation of data for an eventual drawing-to-CAD system.
+
+**I do not want you to replace this studio, redesign it from scratch, or discard working functionality.** I want you to take the existing implementation to the next engineering level.
+
+The objective is to transform the current semantic annotation environment into a reliable, spatially grounded engineering drawing annotation and dataset preparation system that can eventually support ALIA's interpretation of engineering drawings and reconstruction of CAD geometry.
+
+Implement the following changes carefully, preserving existing functionality wherever possible.
+
+---
+
+# 1. CORRECT THE PROJECTION STANDARD AND VIEW-ROLE INFERENCE
+
+## Current problem
+
+The current implementation can default to third-angle projection when handling multi-view drawings. It can then use that assumption to infer front, top and side view roles.
+
+This is dangerous because engineering drawings can use either first-angle or third-angle projection. The arrangement of views alone must not automatically become a verified projection convention.
+
+## Required changes
+
+1. Inspect `build_draft_annotation_from_metadata()` and `infer_orthographic_view_roles()` and all related projection-handling code.
+2. Remove any automatic assumption that a drawing uses third-angle projection.
+3. Introduce explicit projection states:
+   - `first_angle`
+   - `third_angle`
+   - `unknown`
+4. Detect projection information from explicit evidence where possible:
+   - Projection symbols.
+   - Drawing notes.
+   - Title block information.
+   - Other reliable drawing annotations.
+5. If the projection convention cannot be established confidently, preserve it as `unknown`.
+6. Allow the annotator to manually select the projection convention.
+7. Make automatically inferred front, top and side roles suggestions rather than verified annotations.
+8. Allow the annotator to accept, reject or change each suggested view role.
+9. Never force the annotator to select a projection convention just to save or verify an otherwise valid annotation.
+
+## Why this matters
+
+A wrong projection assumption can reverse the relationship between views. That can corrupt the interpretation of the entire component and eventually produce an incorrect 3D model.
+
+ALIA must distinguish between what the drawing explicitly establishes, what the system suggests and what a human has verified.
+
+---
+
+# 2. INTRODUCE REAL GEOMETRIC ANNOTATION TOOLS
+
+This is one of the most important upgrades.
+
+## Current problem
+
+The existing `sketch_entities` representation primarily stores semantic tags such as:
+
+- `outer_profile`
+- `through_hole`
+- `fillet`
+
+These labels are useful, but they do not describe the actual spatial geometry in the drawing.
+
+For example, identifying an outer profile does not tell ALIA where the profile is, its endpoints, its shape or its relationship with other geometric entities.
+
+## Required changes
+
+Introduce a dedicated geometry annotation mode with actual drawing primitives.
+
+The annotator should be able to create:
+
+### A. Line
+- Select a start point.
+- Select an end point.
+- Store both coordinates.
+
+### B. Circle
+- Select the centre.
+- Define the radius using a second point or an appropriate radius input.
+- Store the centre and radius.
+
+### C. Arc
+- Define the centre.
+- Define the radius.
+- Define the start and end angles, or equivalent start/end points.
+- Preserve the arc direction and angular extent.
+
+### D. Polyline
+- Click successive vertices.
+- Finish the polyline explicitly.
+- Support closed and open polylines.
+
+### E. Rectangle
+- Define two opposite corners.
+- Store its coordinates as a geometric primitive or as a four-vertex closed polyline.
+
+### F. Ellipse
+- Define its centre and principal dimensions or equivalent geometric points.
+- Store the relevant geometric parameters.
+
+## Geometry editing
+
+The user must be able to:
+
+- Select an existing annotation.
+- Move it.
+- Edit its coordinates.
+- Change its classification.
+- Delete it.
+- Undo and redo annotation operations.
+- Zoom and pan without losing coordinate accuracy.
+
+## Geometric annotation properties
+
+Every geometric entity should support:
+
+- Unique entity ID.
+- Primitive type.
+- Coordinates.
+- Geometric parameters.
+- Source view ID.
+- Line role.
+- Semantic classification.
+- Annotation status.
+- Optional notes.
+
+Use appropriate line-role classifications:
+
+- `visible`
+- `hidden`
+- `centre`
+- `construction`
+- `unknown`
+
+Keep the geometric primitive type separate from its drafting line role. For example, a line can be a geometric boundary, a hidden line or a centre line.
+
+## Why this matters
+
+ALIA ultimately needs to recover actual 2D geometry before it can reliably construct sketches and features in SolidWorks.
+
+A semantic label alone cannot provide enough information to reconstruct a sketch. Spatially defined geometry provides a foundation for later profile reconstruction, feature recognition, dimension application and CAD generation.
+
+---
+
+# 3. SEPARATE GEOMETRY ANNOTATION FROM MEASUREMENT ANNOTATION
+
+I want two distinct annotation workflows.
+
+Do not mix geometry drawing and dimension annotation into one confusing process.
+
+## Mode A: Geometry Annotation
+
+This mode focuses on the physical and drafting geometry represented in the drawing.
+
+It should contain:
+- Lines.
+- Circles.
+- Arcs.
+- Polylines.
+- Rectangles.
+- Ellipses.
+- Holes and other semantic feature classifications.
+- Visible, hidden and centre-line classifications.
+
+## Mode B: Measurement Annotation
+
+This mode focuses on dimensions and engineering measurement information.
+
+It should contain:
+- Linear dimensions.
+- Horizontal dimensions.
+- Vertical dimensions.
+- Diameter dimensions.
+- Radius dimensions.
+- Angular dimensions.
+- Chamfer dimensions.
+- Tolerances.
+- GD&T annotations.
+- Thread callouts.
+- Datum references.
+- Other engineering measurement symbols.
+
+The two modes should share the same drawing coordinate system and reference geometry, but maintain their own annotation records.
+
+The user should be able to switch between them without losing previously created annotations.
+
+## Why this matters
+
+Geometry and dimensions answer different questions.
+
+Geometry describes what is drawn and where it is located. Dimensions describe the intended physical size and relationships of that geometry.
+
+Keeping these separate will make annotation more organized, easier to validate and more useful for training specialized models.
+
+---
+
+# 4. MAKE DIMENSION ANNOTATIONS SPATIALLY GROUNDED
+
+## Current problem
+
+The existing export can represent dimensions as simple strings, for example:
+
+`["Ø20", "82"]`
+
+This preserves text but loses important spatial information.
+
+OCR bounding boxes may exist in a separate cache, but the exported training records do not adequately preserve dimension locations and their relationships to geometry.
+
+## Required changes
+
+Replace the simple dimension-string-only representation with structured dimension objects.
+
+Each dimension should contain:
+
+- `dimension_id`
+- `raw_text`
+- `dimension_type`
+- `parsed_value`
+- `unit`
+- `tolerance`
+- `bbox`
+- `source_view_id`
+- `target_geometry_id`
+- `association_status`
+- `evidence`
+- `verification_status`
+
+Suggested dimension types:
+
+- `linear`
+- `horizontal`
+- `vertical`
+- `diameter`
+- `radius`
+- `angular`
+- `chamfer`
+- `tolerance`
+- `gdt`
+- `thread`
+- `unknown`
+
+For example, a diameter annotation should retain its original text, such as `Ø20`, rather than storing only the numerical value.
+
+## Dimension-to-geometry association
+
+Allow an annotator to associate a dimension with the geometric entity or entities it describes.
+
+For example:
+
+- A diameter dimension can be associated with a circle.
+- A radius dimension can be associated with an arc.
+- A linear dimension can be associated with two geometric references.
+- An angular dimension can be associated with two lines.
+
+Support these association states:
+
+- `verified`
+- `ambiguous`
+- `unresolved`
+
+Do not automatically mark a dimension-to-geometry association as verified merely because OCR detected a nearby text string.
+
+Allow the user to manually establish or correct the association.
+
+## Coordinate requirements
+
+All bounding boxes and geometric references must use a consistent, documented coordinate system.
+
+Store the original-page pixel coordinates as the canonical reference coordinates.
+
+If an annotation is created on a cropped image, convert its coordinates back to the original page coordinate system before saving.
+
+Do not let zoom, pan, display scaling or crop resizing corrupt stored coordinates.
+
+## Why this matters
+
+For CAD reconstruction, knowing that a drawing contains `Ø20` is insufficient.
+
+ALIA must eventually know which circular feature the diameter describes. Without that association, it could apply the right dimension to the wrong geometry.
+
+---
+
+# 5. PREVENT UNSAFE FEATURE CLASSIFICATION
+
+## Current problem
+
+The existing CAD symbol recovery system can infer features from callouts and image contours.
+
+However, certain symbols do not uniquely establish the physical feature.
+
+For example:
+
+- `Ø20` does not automatically mean a through-hole.
+- A diameter can describe a bore, external cylindrical feature, boss or another circular feature.
+- `R10` does not automatically establish a fillet.
+- A circular contour alone does not prove that a feature is a hole.
+
+## Required changes
+
+Review `extract_callout_feature_evidence()` and the related feature-classification logic.
+
+Introduce neutral classifications where evidence is insufficient.
+
+Examples:
+
+| Evidence | Safe initial classification |
+|---|---|
+| `Ø20` alone | `circular_feature` |
+| `Ø20 THRU` | `through_hole` candidate |
+| `Ø20` with verified internal circular geometry | Circular feature with internal-geometry evidence |
+| `R10` alone | `radius_dimension` |
+| Radius dimension with verified corner geometry | Fillet or rounded-profile candidate |
+
+These examples are not intended to replace proper engineering interpretation. They establish that the system must not claim more than the available evidence supports.
+
+## Separate suggestions from verified labels
+
+Maintain distinct fields for:
+
+- `suggested_features`
+- `feature_evidence`
+- `verified_features`
+
+The workflow should allow the annotator to:
+
+- Accept a suggestion.
+- Reject a suggestion.
+- Correct a suggestion.
+- Leave it unresolved.
+
+Never silently convert an automated suggestion into a verified human annotation.
+
+## Why this matters
+
+Incorrect feature labels will teach the future model incorrect engineering relationships.
+
+A smaller dataset with accurate labels is more useful than a large dataset containing confident but unsupported assumptions.
+
+---
+
+# 6. PRESERVE FULL-DRAWING CONTEXT IN QWEN DATASET EXPORTS
+
+## Current problem
+
+The interface can display the original full drawing as reference while the Qwen JSONL exporter primarily uses the cropped view image as the training input.
+
+This creates a major information gap.
+
+An engineering drawing is a coordinated representation. A front view may not fully explain a feature without the top view, side view, section view or isometric view.
+
+## Required changes
+
+Upgrade the export system to support both:
+
+### A. View-level training samples
+
+These contain:
+- The individual view crop.
+- Its verified view classification.
+- Its geometry annotations.
+- Its dimensions.
+- Its feature annotations.
+- Relevant uncertainty and evidence information.
+
+### B. Full-sheet training samples
+
+These contain:
+- The original full drawing page.
+- All relevant view identifiers.
+- View bounding boxes.
+- Verified view roles.
+- Projection convention, where established.
+- Relationships between views.
+- Section and detail references.
+- Cross-view feature relationships, where verified.
+- Drawing-level engineering information.
+
+Where the model-training format supports multiple images in one example, preserve the original full sheet and the relevant high-resolution view crops together.
+
+Do not reduce the full drawing to a low-resolution image that makes dimensions unreadable.
+
+Keep references to the original source image and source drawing ID in the dataset manifest.
+
+## Cross-view relationships
+
+Provide a way to annotate relationships such as:
+
+- Front view corresponds to top view.
+- Front view corresponds to side view.
+- Section A-A belongs to a particular parent view.
+- Detail B enlarges a specific region.
+- A feature appearing in multiple orthographic views represents the same physical feature.
+
+Only store relationships as verified when they have been reviewed.
+
+## Why this matters
+
+ALIA must eventually reason across multiple drawing views, not interpret each crop as an independent picture.
+
+Full-sheet context is essential for understanding projection, feature correspondence and 3D reconstruction.
+
+---
+
+# 7. IMPROVE THE ANNOTATION WORKFLOW AND USER INTERFACE
+
+Preserve the existing three-pane architecture unless a specific improvement genuinely requires a change.
+
+I appreciate the existing layout and do not want an unnecessary redesign.
+
+Improve it to support the new annotation modes.
+
+## Suggested workspace organization
+
+### Drawing workspace
+- Original full-sheet reference.
+- Current view crop.
+- Zoom and pan.
+- View selection.
+- View bounding-box editing.
+- Geometry overlays.
+- Dimension overlays.
+
+### Annotation tools
+Provide clearly separated controls for:
+- View classification.
+- Geometry annotation.
+- Measurement annotation.
+- Feature classification.
+- Cross-view relationships.
+
+### Properties and verification panel
+When an annotation is selected, display its editable properties.
+
+Clearly distinguish:
+- Automatically detected.
+- Automatically suggested.
+- Human reviewed.
+- Human verified.
+- Unresolved.
+
+Use clear visual distinctions for these states without making the interface visually cluttered.
+
+## Additional usability requirements
+
+1. Make the drawing canvas responsive to different window sizes.
+2. Ensure annotation controls remain usable at practical screen resolutions.
+3. Provide visible feedback when an annotation is selected or edited.
+4. Prevent accidental deletion of annotations.
+5. Add undo and redo support.
+6. Preserve drafts when switching between annotation modes.
+7. Warn before closing or replacing a drawing with unsaved changes.
+8. Provide useful validation messages rather than generic errors.
+
+## Why this matters
+
+The annotation studio will be used to create and review substantial engineering datasets. Accuracy and annotation speed matter, but the interface must also prevent accidental data loss.
+
+---
+
+# 8. UPGRADE THE ANNOTATION DATA SCHEMA
+
+The current schema should evolve without unnecessarily breaking existing datasets.
+
+Introduce a documented, versioned schema for the new annotation records.
+
+A possible logical structure is:
+
+```json
+{
+  "schema_version": "2.0",
+  "source": {
+    "source_drawing_id": "DRAWING_001",
+    "source_file": "example.pdf",
+    "page_number": 1
+  },
+  "drawing": {
+    "projection_standard": "unknown",
+    "units": "mm"
+  },
+  "views": [
+    {
+      "view_id": "VIEW_001",
+      "view_type": "orthographic",
+      "view_role": "unknown",
+      "bbox": {},
+      "verification_status": "unverified"
+    }
+  ],
+  "geometry": [
+    {
+      "entity_id": "GEO_001",
+      "source_view_id": "VIEW_001",
+      "primitive_type": "circle",
+      "coordinates": {},
+      "line_role": "visible",
+      "semantic_class": "circular_feature",
+      "verification_status": "verified"
+    }
+  ],
+  "dimensions": [
+    {
+      "dimension_id": "DIM_001",
+      "source_view_id": "VIEW_001",
+      "raw_text": "Ø20",
+      "dimension_type": "diameter",
+      "parsed_value": 20,
+      "unit": "mm",
+      "bbox": {},
+      "target_geometry_id": null,
+      "association_status": "unresolved"
+    }
+  ],
+  "relationships": [],
+  "suggested_features": [],
+  "verified_features": []
+}
+```
+
+This is an illustrative structure, not a requirement to copy it literally.
+
+You may refine the schema based on the existing architecture, provided all the required information is represented consistently.
+
+## Backward compatibility
+
+1. Preserve the ability to load existing annotations.
+2. Introduce migrations or compatibility adapters where necessary.
+3. Do not silently discard fields from existing datasets.
+4. Preserve original extraction metadata and provenance.
+5. Save new annotations in a clearly versioned format.
+6. Ensure older records can be identified as legacy records rather than falsely appearing to contain new verified information.
+
+## Why this matters
+
+The annotation system will evolve as ALIA's requirements become more sophisticated. Versioning prevents future training pipelines from confusing old semantic-only labels with new spatially grounded annotations.
+
+---
+
+# 9. IMPROVE DATASET QUALITY CONTROL AND SPLITTING
+
+The current source-drawing-based split is a good foundation. Preserve that principle and strengthen it.
+
+## Required changes
+
+1. Split by original source drawing or original part identity, not by crop filename.
+2. Maintain a global dataset manifest when combining different dataset collections.
+3. Detect duplicate drawings across collections.
+4. Detect repeated crops from the same original drawing.
+5. Prevent related or duplicate drawings from appearing across training, validation and test splits.
+6. Preserve the identity and provenance of each source dataset.
+7. Make the split reproducible through a stored seed and split manifest.
+8. Report the number of drawings, views, annotations and samples in each split separately.
+
+Do not confuse the number of extracted views with the number of unique source drawings.
+
+## Annotation quality checks
+
+Before export, validate:
+
+- Missing IDs.
+- Invalid coordinates.
+- Bounding boxes outside the source image.
+- Missing source-view references.
+- Invalid geometry parameters.
+- Invalid dimension types.
+- Broken dimension-to-geometry references.
+- Unsupported verification states.
+- Duplicate annotation IDs.
+- Missing source drawing IDs.
+- Invalid relationships.
+- Missing image files.
+
+Allow unresolved annotations to remain in the dataset, but mark them explicitly.
+
+Do not silently remove uncertain examples simply to make the dataset appear cleaner.
+
+## Why this matters
+
+A model can appear to perform well when the same source drawing is represented in both training and testing data.
+
+Global splitting and validation will give ALIA a more credible measure of actual generalization.
+
+---
+
+# 10. IMPROVE QWEN TRAINING DATA PREPARATION
+
+The Qwen dataset exporter should take advantage of the richer annotation structure.
+
+Do not assume that exporting one structured assistant response per image is sufficient for every training objective.
+
+Support the preparation of distinct training examples for:
+
+1. View classification.
+2. View-role interpretation.
+3. Geometry identification.
+4. Dimension reading.
+5. Dimension-to-geometry association.
+6. Engineering feature interpretation.
+7. Cross-view correspondence.
+8. Drawing-level interpretation.
+9. Uncertainty recognition.
+10. Evidence-based engineering reasoning.
+
+Where appropriate, create instruction/question-answer examples with the image or images needed to answer them.
+
+Examples of the kind of questions the dataset should eventually support:
+
+- Which views are present in this drawing?
+- What is the projection convention, if explicitly established?
+- Which dimension describes this circular feature?
+- Is this dimension associated with a verified hole or only a circular feature?
+- Which view contains section A-A?
+- What information can be established from the visible drawing evidence?
+- Which geometric details remain uncertain?
+
+These are examples of training objectives, not a request to generate fabricated annotations.
+
+Every generated answer must be grounded in the actual annotations and evidence.
+
+Do not create a verified answer from an unresolved annotation.
+
+Keep training, validation and test examples separate.
+
+## Why this matters
+
+The goal is not simply to teach Qwen to describe engineering drawings. The goal is to train it to extract structured engineering information that can later be consumed by ALIA's deterministic CAD reconstruction pipeline.
+
+---
+
+# 11. ADD AUTOMATED TESTS FOR THE NEW FUNCTIONALITY
+
+Do not consider the implementation complete merely because the GUI opens.
+
+Add appropriate tests for the following:
+
+### Coordinate handling
+- Image-to-canvas coordinate conversion.
+- Canvas-to-original-page coordinate conversion.
+- Crop offsets.
+- Zoom and pan.
+- Resizing.
+- Saving and reloading coordinates.
+
+### Geometry
+- Line creation and editing.
+- Circle creation and editing.
+- Arc parameters.
+- Polyline creation.
+- Closed-profile handling.
+- Invalid geometry rejection.
+- Geometry persistence.
+
+### Dimensions
+- Structured dimension serialization.
+- Raw OCR text preservation.
+- Bounding-box persistence.
+- Geometry association.
+- Ambiguous and unresolved associations.
+
+### Projection and views
+- Unknown projection handling.
+- First-angle and third-angle handling.
+- Suggested versus verified view roles.
+- No forced projection assumption.
+
+### Feature classification
+- Diameter without THRU does not automatically become a through-hole.
+- Radius without sufficient evidence does not automatically become a fillet.
+- Suggestions and verified features remain separate.
+
+### Dataset export
+- Full-sheet and view-level export.
+- Image references.
+- Schema version.
+- Global source-drawing split integrity.
+- Duplicate detection.
+- JSONL validity.
+
+### GUI persistence
+- Save draft.
+- Reload draft.
+- Switch annotation modes.
+- Preserve existing annotations.
+- Undo and redo.
+
+## Why this matters
+
+ALIA is an engineering automation project. Its annotation pipeline must be testable and predictable because mistakes in the dataset can propagate into model training and eventually into CAD output.
+
+---
+
+# 12. IMPLEMENTATION STRATEGY — DO NOT ATTEMPT A CARELESS MASS REWRITE
+
+Implement this incrementally.
+
+Recommended order:
+
+**Phase 1 — Correctness and data foundations**
+- Projection convention correction.
+- Safe feature classification.
+- Suggested versus verified annotation separation.
+- Versioned annotation schema.
+- Backward compatibility.
+
+**Phase 2 — Spatial annotation**
+- Coordinate transformation architecture.
+- Geometry annotation tools.
+- Geometry persistence.
+- Separate geometry and measurement modes.
+
+**Phase 3 — Engineering measurements**
+- Structured dimension records.
+- Dimension bounding boxes.
+- Dimension-to-geometry associations.
+- Verification workflow.
+
+**Phase 4 — Drawing-level context**
+- Full-sheet dataset export.
+- Cross-view relationships.
+- View-level and drawing-level samples.
+
+**Phase 5 — Dataset quality and training preparation**
+- Global source-drawing manifest.
+- Duplicate detection.
+- Improved Qwen instruction dataset.
+- Validation and testing.
+
+You may adjust the order if the existing architecture makes a different sequence safer, but do not compromise the requirements.
+
+---
+
+# 13. IMPORTANT ENGINEERING RULES
+
+These principles must guide the entire implementation:
+
+1. Do not rebuild the Annotation Studio from scratch.
+2. Do not remove working OCR, PDF processing, crop handling, CAD symbol recovery, draft saving, verification or export features.
+3. Do not change unrelated SolidWorks automation or CAD generation functionality.
+4. Do not assume a projection standard without evidence.
+5. Do not treat OCR detection as verified engineering interpretation.
+6. Do not infer a through-hole from a diameter symbol alone.
+7. Do not infer a fillet from a radius dimension alone.
+8. Do not treat semantic feature labels as actual geometric coordinates.
+9. Do not lose original drawing coordinates when zooming, panning or cropping.
+10. Do not discard the original drawing context when exporting training data.
+11. Do not confuse suggested annotations with verified annotations.
+12. Do not silently overwrite existing datasets or annotation records.
+13. Do not introduce cloud dependencies into ALIA's offline annotation workflow.
+14. Keep the implementation compatible with the existing Python environment and GUI architecture.
+15. Prefer modular changes over introducing a large new dependency.
+16. Do not claim that a feature is implemented unless it is actually functional and tested.
+
+The system should remain usable on the available Windows development environment. Be mindful of memory consumption and avoid unnecessarily loading multiple full-resolution copies of large engineering drawings.
+
+---
+
+# 14. FINAL ACCEPTANCE CRITERIA
+
+Before declaring the upgrade complete, demonstrate that:
+
+- An existing drawing can still be opened and annotated.
+- Existing annotations can still be loaded.
+- Projection convention can remain unknown.
+- Front, top and side suggestions can be reviewed rather than forced.
+- Actual geometric primitives can be drawn and edited.
+- Geometry annotations are saved in original-page coordinates.
+- Geometry and measurement annotations are separate but share a common reference frame.
+- Dimensions are stored with their spatial locations.
+- Dimensions can be associated with geometry or marked unresolved.
+- Automated feature suggestions are separate from verified labels.
+- Full-sheet context is preserved in appropriate Qwen training examples.
+- Existing dataset exports remain compatible or have a documented migration path.
+- Duplicate-source leakage is prevented across global dataset splits.
+- Automated tests cover the critical new functionality.
+- The existing annotation workflow has not been broken.
+
+---
+
+# 15. HOW I WANT YOU TO REPORT YOUR WORK
+
+After implementation, give me a technical report with these sections:
+
+1. **What you improved:** A clear list of implemented features.
+2. **What you preserved:** Existing functionality that remains intact.
+3. **Files modified:** Exact paths and the purpose of each modification.
+4. **New files:** Any new modules, schemas, migrations or tests.
+5. **Data compatibility:** How old annotations and datasets are handled.
+6. **Tests performed:** Exact tests executed and their results.
+7. **Known limitations:** Features that are not yet complete or require further development.
+8. **How to use the upgrades:** Practical instructions for operating the improved studio.
+9. **Next recommended step:** The most important remaining task for ALIA.
+
+If a feature is too large to implement safely in one pass, complete the current phase properly, document what remains and continue in a controlled manner. Do not pretend that unfinished functionality is complete.
+
+**The larger vision**
+
+ALIA is intended to interpret engineering drawings and eventually reconstruct their geometry and dimensions into editable CAD models. The Annotation Studio is therefore not just a dataset-labeling utility. It is becoming the foundation for how ALIA learns and validates engineering drawing information.
+
+I appreciate the foundation you have already built. Now let us make it more rigorous, more spatially accurate, more useful for engineering data and suitable for the long-term objectives of ALIA.
+
+Preserve what works. Improve what is incomplete. Be especially careful with engineering correctness and data integrity.
