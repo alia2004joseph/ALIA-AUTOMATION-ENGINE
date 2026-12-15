@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 from collections import OrderedDict
+import copy
 import json
+import math
 import os
 from pathlib import Path
 import subprocess
@@ -14,11 +16,36 @@ from typing import Any, Callable
 
 import customtkinter as ctk
 
+from ..core.annotation_schema_v2 import (
+    SCHEMA_VERSION_V2,
+    VALID_ASSOCIATION_STATUSES,
+    VALID_DIMENSION_TYPES,
+    VALID_LINE_ROLES,
+    VALID_PRIMITIVE_TYPES,
+    VALID_RELATIONSHIP_TYPES,
+    VALID_VERIFICATION_STATUSES,
+    build_v2_envelope_from_record,
+    crop_to_page_bbox,
+    crop_to_page_point,
+    extract_coordinate_context,
+    geometry_anchor_crop_point,
+    geometry_to_crop_space,
+    geometry_to_page_space,
+    hit_test_geometry_entity,
+    make_geometry_entity,
+    make_relationship,
+    move_geometry_entity,
+    page_to_crop_bbox,
+    page_to_crop_point,
+    parse_structured_dimension,
+    sync_legacy_target_from_v2,
+)
 from ..core.cad_symbol_recovery import (
     CAD_QUICK_SYMBOLS,
     toggle_symbol_on_dimension_text,
 )
 from ..core.qwen_dataset import (
+    ACTIVE_PROJECTION_STANDARDS,
     COMMON_SKETCH_ENTITY_TAGS,
     DEFAULT_MAX_PIXELS,
     DEFAULT_MIN_PIXELS,
@@ -59,10 +86,28 @@ VIEW_COLORS = (
     "#38BDF8",
     "#FACC15",
 )
+LINE_ROLE_STYLE = {
+    "visible": {"color": "#38BDF8", "dash": (), "width": 2},
+    "hidden": {"color": "#FBBF24", "dash": (6, 4), "width": 2},
+    "centre": {"color": "#E879F9", "dash": (10, 3, 2, 3), "width": 2},
+    "construction": {"color": "#94A3B8", "dash": (3, 3), "width": 1},
+    "unknown": {"color": "#D4D4D8", "dash": (), "width": 2},
+}
 STATUS_COLORS = {
     "verified": "#1F7A3E",
     "draft": "#B45309",
     "auto_seeded": "#0E7490",
+}
+BADGE_STATUS_COLORS = {
+    "verified": "#166534",
+    "explicit": "#1D4ED8",
+    "reviewed": "#0369A1",
+    "suggested": "#B45309",
+    "detected": "#92400E",
+    "unresolved": "#52525B",
+    "rejected": "#7F1D1D",
+    "unverified": "#52525B",
+    "ambiguous": "#A16207",
 }
 STATUS_FILTER_MAP = {
     "All Statuses": "all",
@@ -78,10 +123,13 @@ TASK_FILTER_MAP = {
     "Detail Views": "detail",
     "Isometric Guards": "isometric",
 }
+WORKSPACE_MODES = ("Views", "Geometry", "Measurements", "Relationships")
+GEOMETRY_TOOLS = ("Select / Move", "Line", "Circle", "Arc", "Polyline", "Rectangle", "Ellipse")
+UNDO_EXCLUDED_KEYS = frozenset({"_is_legacy_v1", "_legacy_schema_version"})
 
 
 class QwenAnnotationWindow(ctk.CTkToplevel):
-    """3-pane Qwen2.5-VL-3B review studio: Original PDF | Annotated Crop + Clickable Dim Tags | Form."""
+    """3-pane Qwen2.5-VL-3B review & spatial engineering studio."""
 
     def __init__(
         self,
@@ -97,11 +145,11 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         self._open_folder_cb = on_open_folder
         self._dataset_changed_cb = on_dataset_changed
 
-        self.title("Qwen2.5-VL-3B Assisted Review & Annotation Studio")
+        self.title("ALIA Annotation Studio — Engineering Drawing & Qwen Dataset Workbench")
         sw = self.winfo_screenwidth()
         sh = self.winfo_screenheight()
-        self.geometry(f"{min(1560, sw - 30)}x{min(920, sh - 50)}")
-        self.minsize(1120, 680)
+        self.geometry(f"{min(1600, sw - 24)}x{min(940, sh - 46)}")
+        self.minsize(1160, 700)
 
         default_dir = (
             str(Path(initial_dataset_dir).expanduser())
@@ -113,10 +161,15 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         self.task_filter_var = ctk.StringVar(value="All Tasks")
         self.search_var = ctk.StringVar(value="")
         self.editor_tab_var = ctk.StringVar(value="Editor")
+        self.workspace_mode_var = ctk.StringVar(value="Views")
         self.show_boxes_var = ctk.BooleanVar(value=True)
         self.show_dim_tags_var = ctk.BooleanVar(value=True)
+        self.show_geometry_var = ctk.BooleanVar(value=True)
         self.show_pdf_panel_var = ctk.BooleanVar(value=True)
         self.canvas_mode_var = ctk.StringVar(value="Select / Resize")
+        self.geo_tool_var = ctk.StringVar(value="Select / Move")
+        self.meas_tool_var = ctk.StringVar(value="Select / Toggle")
+        self.active_line_role_var = ctk.StringVar(value="visible")
 
         self._dataset_dir: Path | None = None
         self._annotations_dir: Path | None = None
@@ -126,9 +179,15 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         self._filtered_records: list[dict[str, Any]] = []
         self._current_index: int = -1
         self._selected_view_idx: int = 0
+        self._selected_geo_id: str | None = None
+        self._selected_dim_id: str | None = None
         self._dirty: bool = False
         self._bg_busy: bool = False
         self._wrap_labels: list[ctk.CTkLabel] = []
+
+        # Undo/Redo snapshots per active record
+        self._undo_stack: list[dict[str, Any]] = []
+        self._redo_stack: list[dict[str, Any]] = []
 
         # Clickable OCR / native-PDF dimension tokens and feature evidence cached for active crop
         self._active_tokens: list[dict[str, Any]] = []
@@ -146,6 +205,9 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         self._pan_y: float = 0.0
         self._drag_state: dict[str, Any] | None = None
         self._pan_state: dict[str, Any] | None = None
+        # Multi-click CAD builder state (arc: center -> start -> end; polyline: vertices)
+        self._poly_points_crop: list[list[float]] = []
+        self._arc_points_crop: list[list[float]] = []
 
         # Side-by-side Original PDF / source page state & LRU cache
         self._source_page_cache: OrderedDict[tuple[str, int], dict[str, Any]] = OrderedDict()
@@ -163,6 +225,7 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
 
         self._build_ui()
         self._bind_shortcuts()
+        self.protocol("WM_DELETE_WINDOW", self._on_window_close)
 
         initial_path = Path(default_dir).expanduser()
         if (initial_path / "metadata").is_dir() or (
@@ -400,6 +463,18 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         )
         self.status_badge.pack(side="left", padx=8)
 
+        self.schema_badge = ctk.CTkLabel(
+            left_top_row,
+            text="v2.0",
+            corner_radius=6,
+            fg_color="#334155",
+            text_color="#E2E8F0",
+            padx=6,
+            pady=2,
+            font=ctk.CTkFont(size=10, weight="bold"),
+        )
+        self.schema_badge.pack(side="left", padx=(0, 6))
+
         zoom_tools = ctk.CTkFrame(left_top_row, fg_color="transparent")
         zoom_tools.pack(side="right")
         ctk.CTkButton(
@@ -413,30 +488,67 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         ctk.CTkButton(
             zoom_tools, text="Fit", width=38, height=26, fg_color="#3A3A3A", command=self._reset_zoom
         ).pack(side="right", padx=2)
+        self.btn_redo = ctk.CTkButton(
+            zoom_tools, text="↷ Redo", width=56, height=26, fg_color="#333333",
+            command=self._redo_edit, state="disabled",
+        )
+        self.btn_redo.pack(side="right", padx=(2, 6))
+        self.btn_undo = ctk.CTkButton(
+            zoom_tools, text="↶ Undo", width=56, height=26, fg_color="#333333",
+            command=self._undo_edit, state="disabled",
+        )
+        self.btn_undo.pack(side="right", padx=2)
 
-        left_tool_row = ctk.CTkFrame(left_header, fg_color="transparent")
-        left_tool_row.pack(fill="x", pady=(4, 0))
-        ctk.CTkCheckBox(
-            left_tool_row,
-            text="Dim Tags",
+        # Workspace Mode Tabs Row: Views | Geometry | Measurements | Relationships
+        mode_tab_row = ctk.CTkFrame(left_header, fg_color="transparent")
+        mode_tab_row.pack(fill="x", pady=(6, 2))
+        self.workspace_mode_tabs = ctk.CTkSegmentedButton(
+            mode_tab_row,
+            values=list(WORKSPACE_MODES),
+            variable=self.workspace_mode_var,
+            command=self._on_workspace_mode_changed,
+        )
+        self.workspace_mode_tabs.pack(side="left", fill="x", expand=True)
+
+        # Contextual tool palette row (updates cleanly on mode switch)
+        self.left_tool_row = ctk.CTkFrame(left_header, fg_color="transparent")
+        self.left_tool_row.pack(fill="x", pady=(4, 0))
+        self.chk_dim_tags = ctk.CTkCheckBox(
+            self.left_tool_row,
+            text="Dims",
             variable=self.show_dim_tags_var,
-            width=74,
-            command=self._redraw_overlays,
-        ).pack(side="left", padx=(0, 6))
-        ctk.CTkCheckBox(
-            left_tool_row,
-            text="Boxes",
-            variable=self.show_boxes_var,
             width=58,
             command=self._redraw_overlays,
-        ).pack(side="left", padx=2)
+        )
+        self.chk_dim_tags.pack(side="left", padx=(0, 4))
+        self.chk_boxes = ctk.CTkCheckBox(
+            self.left_tool_row,
+            text="Views",
+            variable=self.show_boxes_var,
+            width=60,
+            command=self._redraw_overlays,
+        )
+        self.chk_boxes.pack(side="left", padx=2)
+        self.chk_geom = ctk.CTkCheckBox(
+            self.left_tool_row,
+            text="Geom",
+            variable=self.show_geometry_var,
+            width=60,
+            command=self._redraw_overlays,
+        )
+        self.chk_geom.pack(side="left", padx=2)
+
+        self.mode_palette_holder = ctk.CTkFrame(self.left_tool_row, fg_color="transparent")
+        self.mode_palette_holder.pack(side="right", fill="x")
+
+        # Legacy variable widget reference kept synced inside Views palette
         self.canvas_mode_switch = ctk.CTkSegmentedButton(
-            left_tool_row,
+            self.mode_palette_holder,
             values=["Select / Resize", "Draw New Box"],
             variable=self.canvas_mode_var,
             command=lambda _v: self._update_canvas_cursor(),
         )
-        self.canvas_mode_switch.pack(side="right")
+        self._rebuild_mode_palette()
 
         canvas_container = ctk.CTkFrame(self.crop_panel, fg_color="#141414")
         canvas_container.grid(row=1, column=0, sticky="nsew", padx=8, pady=4)
@@ -462,7 +574,7 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         self.canvas.bind("<MouseWheel>", self._on_canvas_wheel)
         self.canvas.bind("<Button-4>", lambda _e: self._adjust_zoom(1.12))
         self.canvas.bind("<Button-5>", lambda _e: self._adjust_zoom(0.9))
-        self.canvas.bind("<Double-Button-1>", lambda _e: self._reset_zoom())
+        self.canvas.bind("<Double-Button-1>", self._on_canvas_double_click)
 
         self.image_meta_label = ctk.CTkLabel(
             self.crop_panel,
@@ -618,6 +730,168 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         self.bind("<Control-Return>", lambda _e: self._save_current(mark_verified=True, advance=True))
         self.bind("<Control-Left>", lambda _e: self._go_prev())
         self.bind("<Control-Right>", lambda _e: self._go_next())
+        self.bind("<Control-z>", lambda _e: self._undo_edit())
+        self.bind("<Control-y>", lambda _e: self._redo_edit())
+        self.bind("<Control-Shift-Z>", lambda _e: self._redo_edit())
+
+    def _on_window_close(self) -> None:
+        if self._dirty:
+            ans = messagebox.askyesnocancel(
+                "Unsaved Changes",
+                "You have unsaved annotation edits. Save draft before closing?",
+                parent=self,
+            )
+            if ans is None:
+                return
+            if ans is True:
+                self._save_current(mark_verified=False, advance=False)
+                if self._dirty:
+                    return
+        self.destroy()
+
+    # ================================================================ undo/redo & mode switching
+    def _record_snapshot(self, rec: dict[str, Any]) -> dict[str, Any]:
+        return {
+            k: copy.deepcopy(v)
+            for k, v in rec.items()
+            if k not in UNDO_EXCLUDED_KEYS
+        }
+
+    def _push_undo_state(self) -> None:
+        rec = self._current_record()
+        if rec is None:
+            return
+        self._undo_stack.append(self._record_snapshot(rec))
+        if len(self._undo_stack) > 40:
+            self._undo_stack.pop(0)
+        self._redo_stack.clear()
+        self._refresh_undo_redo_buttons()
+
+    def _refresh_undo_redo_buttons(self) -> None:
+        if hasattr(self, "btn_undo"):
+            self.btn_undo.configure(state="normal" if self._undo_stack else "disabled")
+        if hasattr(self, "btn_redo"):
+            self.btn_redo.configure(state="normal" if self._redo_stack else "disabled")
+
+    def _undo_edit(self) -> None:
+        rec = self._current_record()
+        if rec is None or not self._undo_stack:
+            return
+        self._redo_stack.append(self._record_snapshot(rec))
+        snap = self._undo_stack.pop()
+        legacy_flag = rec.get("_is_legacy_v1")
+        legacy_ver = rec.get("_legacy_schema_version")
+        rec.clear()
+        rec.update(snap)
+        if legacy_flag is not None:
+            rec["_is_legacy_v1"] = legacy_flag
+        if legacy_ver is not None:
+            rec["_legacy_schema_version"] = legacy_ver
+        self._mark_dirty(True)
+        self._refresh_undo_redo_buttons()
+        self._redraw_overlays()
+        self._build_structured_form()
+        self._refresh_raw_json_box()
+        self._set_footer_status("Undid last annotation change.", "#93C5FD")
+
+    def _redo_edit(self) -> None:
+        rec = self._current_record()
+        if rec is None or not self._redo_stack:
+            return
+        self._undo_stack.append(self._record_snapshot(rec))
+        snap = self._redo_stack.pop()
+        legacy_flag = rec.get("_is_legacy_v1")
+        legacy_ver = rec.get("_legacy_schema_version")
+        rec.clear()
+        rec.update(snap)
+        if legacy_flag is not None:
+            rec["_is_legacy_v1"] = legacy_flag
+        if legacy_ver is not None:
+            rec["_legacy_schema_version"] = legacy_ver
+        self._mark_dirty(True)
+        self._refresh_undo_redo_buttons()
+        self._redraw_overlays()
+        self._build_structured_form()
+        self._refresh_raw_json_box()
+        self._set_footer_status("Redid annotation change.", "#93C5FD")
+
+    def _on_workspace_mode_changed(self, mode_name: str) -> None:
+        self._drag_state = None
+        self._poly_points_crop = []
+        self._arc_points_crop = []
+        self.canvas.delete("draw_preview")
+        self._rebuild_mode_palette()
+        self._update_canvas_cursor()
+        self._redraw_overlays()
+        self._build_structured_form()
+        self._set_footer_status(f"Switched to {mode_name} mode (all edits preserved).", "#93C5FD")
+
+    def _rebuild_mode_palette(self) -> None:
+        for child in self.mode_palette_holder.winfo_children():
+            if child is self.canvas_mode_switch:
+                child.pack_forget()
+            else:
+                child.destroy()
+
+        mode = self.workspace_mode_var.get()
+        if mode == "Views":
+            self.canvas_mode_switch.pack(side="right")
+        elif mode == "Geometry":
+            ctk.CTkOptionMenu(
+                self.mode_palette_holder,
+                values=sorted(VALID_LINE_ROLES),
+                variable=self.active_line_role_var,
+                width=105,
+                height=24,
+            ).pack(side="right", padx=(4, 0))
+            ctk.CTkSegmentedButton(
+                self.mode_palette_holder,
+                values=list(GEOMETRY_TOOLS),
+                variable=self.geo_tool_var,
+                height=24,
+                font=ctk.CTkFont(size=11),
+                command=lambda _v: self._on_geo_tool_selected(),
+            ).pack(side="right")
+            if self.geo_tool_var.get() == "Polyline":
+                ctk.CTkButton(
+                    self.mode_palette_holder,
+                    text="Close Poly",
+                    width=76,
+                    height=24,
+                    fg_color="#1E40AF",
+                    command=lambda: self._finish_polyline(closed=True),
+                ).pack(side="right", padx=2)
+                ctk.CTkButton(
+                    self.mode_palette_holder,
+                    text="Finish",
+                    width=56,
+                    height=24,
+                    fg_color="#1F7A3E",
+                    command=lambda: self._finish_polyline(closed=False),
+                ).pack(side="right", padx=2)
+        elif mode == "Measurements":
+            ctk.CTkSegmentedButton(
+                self.mode_palette_holder,
+                values=["Select / Toggle", "Link Geometry", "Draw Dim Box"],
+                variable=self.meas_tool_var,
+                height=24,
+                font=ctk.CTkFont(size=11),
+                command=lambda _v: self._update_canvas_cursor(),
+            ).pack(side="right")
+        else:
+            ctk.CTkLabel(
+                self.mode_palette_holder,
+                text="Cross-view & feature relationship inspector →",
+                text_color="#93C5FD",
+                font=ctk.CTkFont(size=11),
+            ).pack(side="right", padx=4)
+
+    def _on_geo_tool_selected(self) -> None:
+        self._poly_points_crop = []
+        self._arc_points_crop = []
+        self.canvas.delete("draw_preview")
+        self._rebuild_mode_palette()
+        self._update_canvas_cursor()
 
     # ================================================================ folder loading & auto-annotation
     def _set_footer_status(self, text: str, color: str = "#CCCCCC") -> None:
@@ -627,7 +901,25 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         self._dirty = dirty
         self.dirty_label.configure(text="● Unsaved edits" if dirty else "")
 
+    def _confirm_save_or_discard_dirty(self) -> bool:
+        if not self._dirty:
+            return True
+        ans = messagebox.askyesnocancel(
+            "Unsaved Changes",
+            "You have unsaved annotation edits. Save current draft before continuing?",
+            parent=self,
+        )
+        if ans is None:
+            return False
+        if ans is True:
+            self._save_current(mark_verified=False, advance=False)
+            if self._dirty:
+                return False
+        return True
+
     def _on_browse_folder(self) -> None:
+        if not self._confirm_save_or_discard_dirty():
+            return
         initial = self.dataset_dir_var.get().strip()
         kwargs: dict[str, Any] = {
             "parent": self,
@@ -667,6 +959,8 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             self._load_source_pdf_preview()
 
     def _on_load_clicked(self) -> None:
+        if not self._confirm_save_or_discard_dirty():
+            return
         raw = self.dataset_dir_var.get().strip()
         if not raw:
             messagebox.showerror(
@@ -904,7 +1198,14 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             return
 
         self._selected_view_idx = 0
+        self._selected_geo_id = None
+        self._selected_dim_id = None
         self._focused_dim_idx = None
+        self._poly_points_crop = []
+        self._arc_points_crop = []
+        self._undo_stack.clear()
+        self._redo_stack.clear()
+        self._refresh_undo_redo_buttons()
         self._zoom = 1.0
         self._pan_x = 0.0
         self._pan_y = 0.0
@@ -918,13 +1219,17 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
 
         cached = load_cached_token_info(image_id, self._dataset_dir)
         self._active_tokens = list(cached.get("tokens") or [])
-        self._active_feature_evidence = dict(cached.get("feature_evidence") or {})
+        self._active_feature_evidence = dict(rec.get("feature_evidence") or cached.get("feature_evidence") or {})
 
         self.image_title_label.configure(text=f"{image_id} ({task})")
         self.status_badge.configure(
             text=review_status.upper(),
             fg_color=STATUS_COLORS.get(review_status, "#444444"),
         )
+        if rec.get("_is_legacy_v1"):
+            self.schema_badge.configure(text="LEGACY v1", fg_color="#7C2D12", text_color="#FED7AA")
+        else:
+            self.schema_badge.configure(text=f"v{rec.get('schema_version', SCHEMA_VERSION_V2)}", fg_color="#1E3A8A", text_color="#DBEAFE")
 
         if task == "orthographic_sheet":
             self.canvas_mode_switch.configure(state="normal")
@@ -1211,11 +1516,49 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         self._pan_y = self._pan_state["pan_y"] + (event.y - self._pan_state["y"])
         self._render_canvas_image()
 
+    def _canvas_to_crop_pt(self, cx: float, cy: float) -> tuple[float, float]:
+        scale, off_x, off_y = self._canvas_transform
+        if scale <= 0:
+            return 0.0, 0.0
+        img_w, img_h = self._canvas_img_size
+        x = max(0.0, min(float(img_w), (float(cx) - off_x) / scale))
+        y = max(0.0, min(float(img_h), (float(cy) - off_y) / scale))
+        return round(x, 2), round(y, 2)
+
+    def _crop_to_canvas_pt(self, x: float, y: float) -> tuple[float, float]:
+        scale, off_x, off_y = self._canvas_transform
+        return float(x) * scale + off_x, float(y) * scale + off_y
+
+    def _active_source_view_id(self, rec: dict[str, Any]) -> str | None:
+        if rec.get("task") == "orthographic_sheet":
+            views = (rec.get("target") or {}).get("views") or []
+            if 0 <= self._selected_view_idx < len(views):
+                return str(views[self._selected_view_idx].get("view_id") or "")
+        views_v2 = rec.get("views") or []
+        return str(views_v2[0].get("view_id") or "view-01") if views_v2 else "view-01"
+
+    def _next_geometry_id(self, rec: dict[str, Any]) -> str:
+        existing = {str(g.get("entity_id") or "") for g in (rec.get("geometry") or []) if isinstance(g, dict)}
+        idx = len(existing) + 1
+        while f"GEO_{idx:03d}" in existing:
+            idx += 1
+        return f"GEO_{idx:03d}"
+
     def _update_canvas_cursor(self) -> None:
-        if self.canvas_mode_var.get() == "Draw New Box":
-            self.canvas.configure(cursor="crosshair")
-        else:
-            self.canvas.configure(cursor="arrow")
+        mode = self.workspace_mode_var.get()
+        if mode == "Views":
+            if self.canvas_mode_var.get() == "Draw New Box":
+                self.canvas.configure(cursor="crosshair")
+                return
+        elif mode == "Geometry":
+            if self.geo_tool_var.get() != "Select / Move":
+                self.canvas.configure(cursor="crosshair")
+                return
+        elif mode == "Measurements":
+            if self.meas_tool_var.get() in {"Link Geometry", "Draw Dim Box"}:
+                self.canvas.configure(cursor="crosshair")
+                return
+        self.canvas.configure(cursor="arrow")
 
     def _render_canvas_image(self) -> None:
         self.canvas.delete("all")
@@ -1261,6 +1604,8 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         rec = self._current_record()
         if rec is None:
             return
+        coord_ctx = extract_coordinate_context(rec)
+        scale, _, _ = self._canvas_transform
 
         # 1. Orthographic view bounding boxes
         if rec.get("task") == "orthographic_sheet" and self.show_boxes_var.get():
@@ -1271,7 +1616,7 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
                     continue
                 cx1, cy1, cx2, cy2 = image_bbox_to_canvas(bbox, self._canvas_transform)
                 color = VIEW_COLORS[idx % len(VIEW_COLORS)]
-                is_selected = idx == self._selected_view_idx
+                is_selected = idx == self._selected_view_idx and self.workspace_mode_var.get() == "Views"
                 width = 3 if is_selected else 2
 
                 self.canvas.create_rectangle(
@@ -1308,7 +1653,106 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
                             fill="#FFFFFF", outline=color, width=2, tags=("overlay",),
                         )
 
-        # 2. Clickable OCR / PDF dimension callout tags on the crop image
+        # 2. Geometric primitive annotations (Schema v2.0 canonical page coords -> crop -> canvas)
+        if self.show_geometry_var.get():
+            for ent in rec.get("geometry") or []:
+                if not isinstance(ent, dict):
+                    continue
+                eid = str(ent.get("entity_id") or "")
+                is_sel_geo = eid == self._selected_geo_id
+                style = LINE_ROLE_STYLE.get(str(ent.get("line_role") or "unknown"), LINE_ROLE_STYLE["unknown"])
+                color = ORANGE if is_sel_geo else style["color"]
+                lwidth = 3 if is_sel_geo else style["width"]
+                dash = () if is_sel_geo else style["dash"]
+
+                crop_ent = geometry_to_crop_space(ent, coord_ctx)
+                coords = crop_ent.get("coordinates") or {}
+                params = crop_ent.get("parameters") or {}
+                ptype = str(crop_ent.get("primitive_type") or "")
+
+                try:
+                    if ptype == "line":
+                        sx, sy = self._crop_to_canvas_pt(*coords["start"])
+                        ex, ey = self._crop_to_canvas_pt(*coords["end"])
+                        kw = {"dash": dash} if dash else {}
+                        self.canvas.create_line(sx, sy, ex, ey, fill=color, width=lwidth, tags=("overlay",), **kw)
+                        if is_sel_geo:
+                            for px, py in ((sx, sy), (ex, ey)):
+                                self.canvas.create_oval(px - 4, py - 4, px + 4, py + 4, fill="#FFFFFF", outline=color, tags=("overlay",))
+                    elif ptype == "circle":
+                        cx, cy = self._crop_to_canvas_pt(*coords["center"])
+                        rc = float(params.get("radius", 10.0)) * scale
+                        kw = {"dash": dash} if dash else {}
+                        self.canvas.create_oval(cx - rc, cy - rc, cx + rc, cy + rc, outline=color, width=lwidth, tags=("overlay",), **kw)
+                        self.canvas.create_oval(cx - 2.5, cy - 2.5, cx + 2.5, cy + 2.5, fill=color, outline=color, tags=("overlay",))
+                    elif ptype == "arc":
+                        cx, cy = self._crop_to_canvas_pt(*coords["center"])
+                        rc = float(params.get("radius", 10.0)) * scale
+                        a0 = float(params.get("start_angle_deg", 0.0))
+                        a1 = float(params.get("end_angle_deg", 90.0))
+                        extent = (a1 - a0) % 360.0
+                        if extent < 1.0:
+                            extent = 90.0
+                        # Tkinter canvas create_arc uses counter-clockwise from +x in standard screen flip: negate screen y angles
+                        self.canvas.create_arc(
+                            cx - rc, cy - rc, cx + rc, cy + rc,
+                            start=-a0, extent=-extent, style="arc",
+                            outline=color, width=lwidth, tags=("overlay",),
+                        )
+                    elif ptype == "rectangle":
+                        x1, y1 = self._crop_to_canvas_pt(*coords["p1"])
+                        x2, y2 = self._crop_to_canvas_pt(*coords["p2"])
+                        kw = {"dash": dash} if dash else {}
+                        self.canvas.create_rectangle(x1, y1, x2, y2, outline=color, width=lwidth, tags=("overlay",), **kw)
+                    elif ptype == "ellipse":
+                        cx, cy = self._crop_to_canvas_pt(*coords["center"])
+                        rx = float(params.get("rx", 10.0)) * scale
+                        ry = float(params.get("ry", 10.0)) * scale
+                        kw = {"dash": dash} if dash else {}
+                        self.canvas.create_oval(cx - rx, cy - ry, cx + rx, cy + ry, outline=color, width=lwidth, tags=("overlay",), **kw)
+                    elif ptype == "polyline":
+                        pts = [self._crop_to_canvas_pt(p[0], p[1]) for p in (coords.get("points") or []) if len(p) >= 2]
+                        if params.get("closed") and len(pts) >= 3:
+                            pts.append(pts[0])
+                        if len(pts) >= 2:
+                            flat = [c for pt in pts for c in pt]
+                            kw = {"dash": dash} if dash else {}
+                            self.canvas.create_line(*flat, fill=color, width=lwidth, tags=("overlay",), **kw)
+                            for px, py in pts:
+                                self.canvas.create_rectangle(px - 2.5, py - 2.5, px + 2.5, py + 2.5, fill=color, outline="#111111", tags=("overlay",))
+                    anchor = geometry_anchor_crop_point(ent, coord_ctx)
+                    if anchor:
+                        ax, ay = self._crop_to_canvas_pt(*anchor)
+                        self.canvas.create_text(
+                            ax + 8, ay - 8, text=eid, fill=color, anchor="w",
+                            font=("Segoe UI", 8, "bold"), tags=("overlay",),
+                        )
+                except (KeyError, TypeError, ValueError):
+                    continue
+
+        # 2b. Leader lines for verified / selected dimension-to-geometry associations
+        geo_by_id = {str(g.get("entity_id") or ""): g for g in (rec.get("geometry") or []) if isinstance(g, dict)}
+        for dim in rec.get("dimensions") or []:
+            if not isinstance(dim, dict):
+                continue
+            tgid = dim.get("target_geometry_id")
+            bbox_page = dim.get("bbox")
+            if not tgid or not bbox_page:
+                continue
+            tid = tgid[0] if isinstance(tgid, list) else str(tgid)
+            target_geo = geo_by_id.get(tid)
+            crop_dbox = page_to_crop_bbox(bbox_page, coord_ctx)
+            anchor = geometry_anchor_crop_point(target_geo, coord_ctx) if target_geo else None
+            if crop_dbox and anchor:
+                dx = (crop_dbox[0] + crop_dbox[2]) / 2.0
+                dy = (crop_dbox[1] + crop_dbox[3]) / 2.0
+                cdx, cdy = self._crop_to_canvas_pt(dx, dy)
+                cax, cay = self._crop_to_canvas_pt(*anchor)
+                assoc = str(dim.get("association_status") or "unresolved")
+                lcol = "#22C55E" if assoc == "verified" else "#FBBF24"
+                self.canvas.create_line(cdx, cdy, cax, cay, fill=lcol, width=1.5, dash=(4, 3), tags=("overlay",))
+
+        # 3. Clickable OCR / PDF dimension callout tags on the crop image
         if self.show_dim_tags_var.get() and self._active_tokens:
             active_target = self._active_dimension_target(rec)
             active_dims = (
@@ -1358,7 +1802,6 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
                     font=("Segoe UI", 8, "bold"),
                     tags=("overlay",),
                 )
-                # Both the badge pill and token outline box are clickable
                 self._dim_tag_hit_boxes.append(((px1, py1, px2, py2), tok))
                 self._dim_tag_hit_boxes.append(((tx1, ty1, tx2, ty2), tok))
 
@@ -1377,17 +1820,38 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         dim_text = str(tok.get("text") or "").strip()
         if not dim_text:
             return
-
-        # If token clearly belongs to another orthographic view & user wants to toggle active view:
         active_target = self._active_dimension_target(rec)
         if active_target is None:
             return
+
+        self._push_undo_state()
         dims = [str(d) for d in (active_target.get("dimensions") or [])]
+        coord_ctx = extract_coordinate_context(rec)
+        view_id = active_target.get("view_id") if rec.get("task") == "orthographic_sheet" else "view-01"
+        struct_dims = rec.setdefault("dimensions", [])
+
         if dim_text in dims:
             dims = [d for d in dims if d != dim_text]
+            rec["dimensions"] = [d for d in struct_dims if str(d.get("raw_text") or "") != dim_text]
             action = f"Removed '{dim_text}'"
         else:
             dims.append(dim_text)
+            if not any(str(d.get("raw_text") or "") == dim_text for d in struct_dims):
+                did = f"DIM_{len(struct_dims) + 1:03d}"
+                new_d = parse_structured_dimension(
+                    dim_text,
+                    dimension_id=did,
+                    dimension_type=tok.get("kind"),
+                    bbox=tok.get("bbox_2d"),
+                    bbox_is_page_coords=False,
+                    coord_ctx=coord_ctx,
+                    source_view_id=view_id,
+                    association_status="unresolved",
+                    evidence="canvas_tag_click",
+                    verification_status="reviewed",
+                )
+                struct_dims.append(new_d)
+                self._selected_dim_id = did
             action = f"Added '{dim_text}'"
         active_target["dimensions"] = dims
         self._mark_dirty(True)
@@ -1396,15 +1860,60 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         self._refresh_raw_json_box()
         self._set_footer_status(action, "#6EE7B7")
 
+    def _finish_polyline(self, *, closed: bool) -> None:
+        rec = self._current_record()
+        min_pts = 3 if closed else 2
+        if rec is None or len(self._poly_points_crop) < min_pts:
+            self._set_footer_status(f"Polyline needs at least {min_pts} vertices.", "#FBBF24")
+            return
+        self._push_undo_state()
+        coord_ctx = extract_coordinate_context(rec)
+        eid = self._next_geometry_id(rec)
+        ent = make_geometry_entity(
+            eid,
+            "polyline",
+            {"points": list(self._poly_points_crop)},
+            parameters={"closed": closed},
+            source_view_id=self._active_source_view_id(rec),
+            line_role=self.active_line_role_var.get(),
+            semantic_class="outer_profile" if closed else "unspecified",
+            verification_status="reviewed",
+            in_page_coords=False,
+            coord_ctx=coord_ctx,
+        )
+        rec.setdefault("geometry", []).append(ent)
+        self._selected_geo_id = eid
+        self._poly_points_crop = []
+        self.canvas.delete("draw_preview")
+        self._mark_dirty(True)
+        self._redraw_overlays()
+        self._build_structured_form()
+        self._refresh_raw_json_box()
+        self._set_footer_status(f"Added {'closed ' if closed else ''}polyline {eid}.", "#6EE7B7")
+
+    def _on_canvas_double_click(self, _event: Any) -> None:
+        if self.workspace_mode_var.get() == "Geometry" and self.geo_tool_var.get() == "Polyline":
+            if len(self._poly_points_crop) >= 2:
+                self._finish_polyline(closed=False)
+                return
+        self._reset_zoom()
+
     def _on_canvas_hover(self, event: Any) -> None:
-        if self._hit_test_dim_tag(event.x, event.y) is not None:
+        mode = self.workspace_mode_var.get()
+        if mode in {"Views", "Measurements"} and self._hit_test_dim_tag(event.x, event.y) is not None:
             self.canvas.configure(cursor="hand2")
             return
-        if self.canvas_mode_var.get() == "Draw New Box":
+        if mode == "Geometry" and self.geo_tool_var.get() != "Select / Move":
+            self.canvas.configure(cursor="crosshair")
+            return
+        if mode == "Measurements" and self.meas_tool_var.get() in {"Link Geometry", "Draw Dim Box"}:
+            self.canvas.configure(cursor="crosshair")
+            return
+        if mode == "Views" and self.canvas_mode_var.get() == "Draw New Box":
             self.canvas.configure(cursor="crosshair")
             return
         rec = self._current_record()
-        if rec is None or rec.get("task") != "orthographic_sheet" or not self.show_boxes_var.get():
+        if rec is None or mode != "Views" or rec.get("task") != "orthographic_sheet" or not self.show_boxes_var.get():
             self.canvas.configure(cursor="arrow")
             return
         views = rec.get("target", {}).get("views") or []
@@ -1428,19 +1937,142 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         self.canvas.configure(cursor="arrow")
 
     def _on_canvas_press(self, event: Any) -> None:
-        # Priority 1: Clickable dimension badge on drawing
-        if self.canvas_mode_var.get() != "Draw New Box":
+        rec = self._current_record()
+        if rec is None:
+            return
+        mode = self.workspace_mode_var.get()
+        coord_ctx = extract_coordinate_context(rec)
+        crop_pt = self._canvas_to_crop_pt(event.x, event.y)
+
+        # ---- Mode A: GEOMETRY ----
+        if mode == "Geometry":
+            tool = self.geo_tool_var.get()
+            if tool == "Select / Move":
+                geoms = rec.get("geometry") or []
+                for ent in reversed(geoms):
+                    if hit_test_geometry_entity(crop_pt[0], crop_pt[1], ent, coord_ctx, tol_px=9.0):
+                        self._push_undo_state()
+                        self._selected_geo_id = str(ent.get("entity_id") or "")
+                        self._drag_state = {
+                            "kind": "move_geo",
+                            "entity_id": self._selected_geo_id,
+                            "last_crop": crop_pt,
+                            "moved": False,
+                        }
+                        self._redraw_overlays()
+                        self._build_structured_form()
+                        return
+                self._selected_geo_id = None
+                self._redraw_overlays()
+                self._build_structured_form()
+                return
+
+            if tool == "Polyline":
+                self._poly_points_crop.append([crop_pt[0], crop_pt[1]])
+                self.canvas.delete("draw_preview")
+                pts = [self._crop_to_canvas_pt(p[0], p[1]) for p in self._poly_points_crop]
+                for px, py in pts:
+                    self.canvas.create_oval(px - 3, py - 3, px + 3, py + 3, fill=ORANGE, outline=ORANGE, tags=("draw_preview",))
+                if len(pts) >= 2:
+                    self.canvas.create_line(*[c for p in pts for c in p], fill=ORANGE, width=2, dash=(4, 3), tags=("draw_preview",))
+                self._set_footer_status(f"Polyline vertex {len(self._poly_points_crop)} placed. Click more or 'Finish'/'Close Poly'.", "#93C5FD")
+                return
+
+            if tool == "Arc":
+                self._arc_points_crop.append([crop_pt[0], crop_pt[1]])
+                if len(self._arc_points_crop) == 1:
+                    self._set_footer_status("Arc (1/3): Center set. Click radius start point.", "#93C5FD")
+                    return
+                if len(self._arc_points_crop) == 2:
+                    self._set_footer_status("Arc (2/3): Radius/start angle set. Click arc end direction.", "#93C5FD")
+                    return
+                if len(self._arc_points_crop) >= 3:
+                    c_pt, s_pt, e_pt = self._arc_points_crop[:3]
+                    self._arc_points_crop = []
+                    radius = round(math.hypot(s_pt[0] - c_pt[0], s_pt[1] - c_pt[1]), 2)
+                    if radius >= 2.0:
+                        a0 = round(math.degrees(math.atan2(s_pt[1] - c_pt[1], s_pt[0] - c_pt[0])) % 360.0, 1)
+                        a1 = round(math.degrees(math.atan2(e_pt[1] - c_pt[1], e_pt[0] - c_pt[0])) % 360.0, 1)
+                        if abs(a1 - a0) < 1.0:
+                            a1 = (a0 + 90.0) % 360.0
+                        self._push_undo_state()
+                        eid = self._next_geometry_id(rec)
+                        ent = make_geometry_entity(
+                            eid,
+                            "arc",
+                            {"center": c_pt},
+                            parameters={"radius": radius, "start_angle_deg": a0, "end_angle_deg": a1},
+                            source_view_id=self._active_source_view_id(rec),
+                            line_role=self.active_line_role_var.get(),
+                            semantic_class="fillet",
+                            verification_status="reviewed",
+                            in_page_coords=False,
+                            coord_ctx=coord_ctx,
+                        )
+                        rec.setdefault("geometry", []).append(ent)
+                        self._selected_geo_id = eid
+                        self._mark_dirty(True)
+                        self._redraw_overlays()
+                        self._build_structured_form()
+                        self._refresh_raw_json_box()
+                        self._set_footer_status(f"Added Arc {eid} (r={radius}).", "#6EE7B7")
+                    return
+
+            # Line / Circle / Rectangle / Ellipse drag-creation
+            self._drag_state = {
+                "kind": f"draw_geo_{tool.lower()}",
+                "start_canvas": (event.x, event.y),
+                "start_crop": crop_pt,
+            }
+            return
+
+        # ---- Mode B: MEASUREMENTS ----
+        if mode == "Measurements":
+            mtool = self.meas_tool_var.get()
+            if mtool == "Link Geometry":
+                if not self._selected_dim_id:
+                    self._set_footer_status("Select a dimension on the right first, then click a geometry entity.", "#FBBF24")
+                    return
+                for ent in reversed(rec.get("geometry") or []):
+                    if hit_test_geometry_entity(crop_pt[0], crop_pt[1], ent, coord_ctx, tol_px=10.0):
+                        gid = str(ent.get("entity_id") or "")
+                        for dim in rec.get("dimensions") or []:
+                            if str(dim.get("dimension_id") or "") == self._selected_dim_id:
+                                self._push_undo_state()
+                                dim["target_geometry_id"] = gid
+                                dim["association_status"] = "verified"
+                                dim["verification_status"] = "reviewed"
+                                self.meas_tool_var.set("Select / Toggle")
+                                self._update_canvas_cursor()
+                                self._mark_dirty(True)
+                                self._redraw_overlays()
+                                self._build_structured_form()
+                                self._refresh_raw_json_box()
+                                self._set_footer_status(f"Linked {self._selected_dim_id} -> {gid}.", "#6EE7B7")
+                                return
+                self._set_footer_status("No geometry entity hit near click. Switch to Geometry mode to draw it first.", "#FBBF24")
+                return
+            if mtool == "Draw Dim Box":
+                self._drag_state = {"kind": "draw_dim_box", "start_x": event.x, "start_y": event.y}
+                return
+            clicked_tok = self._hit_test_dim_tag(event.x, event.y)
+            if clicked_tok is not None:
+                self._toggle_dimension_token(clicked_tok)
+                return
+            return
+
+        # ---- VIEWS / RELATIONSHIPS ----
+        if mode == "Views" and self.canvas_mode_var.get() != "Draw New Box":
             clicked_tok = self._hit_test_dim_tag(event.x, event.y)
             if clicked_tok is not None:
                 self._toggle_dimension_token(clicked_tok)
                 return
 
-        rec = self._current_record()
-        if rec is None or rec.get("task") != "orthographic_sheet":
+        if rec.get("task") != "orthographic_sheet":
             return
         views = rec.get("target", {}).get("views") or []
 
-        if self.canvas_mode_var.get() == "Draw New Box":
+        if mode == "Views" and self.canvas_mode_var.get() == "Draw New Box":
             self._drag_state = {
                 "kind": "draw",
                 "start_x": event.x,
@@ -1463,6 +2095,7 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
                     self._selected_view_idx = idx
                     self._build_structured_form()
                     self._redraw_overlays()
+                self._push_undo_state()
                 self._drag_state = {
                     "kind": "edit",
                     "view_idx": idx,
@@ -1480,8 +2113,42 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         rec = self._current_record()
         if rec is None:
             return
+        kind = self._drag_state["kind"]
 
-        if self._drag_state["kind"] == "draw":
+        if kind == "move_geo":
+            cur_crop = self._canvas_to_crop_pt(event.x, event.y)
+            lx, ly = self._drag_state["last_crop"]
+            dx, dy = cur_crop[0] - lx, cur_crop[1] - ly
+            if not self._drag_state["moved"] and abs(dx) < 1.5 and abs(dy) < 1.5:
+                return
+            self._drag_state["moved"] = True
+            self._drag_state["last_crop"] = cur_crop
+            for ent in rec.get("geometry") or []:
+                if str(ent.get("entity_id") or "") == self._drag_state["entity_id"]:
+                    move_geometry_entity(ent, dx, dy)
+                    break
+            self._mark_dirty(True)
+            self._redraw_overlays()
+            return
+
+        if kind.startswith("draw_geo_"):
+            sx, sy = self._drag_state["start_canvas"]
+            self.canvas.delete("draw_preview")
+            if kind == "draw_geo_line":
+                self.canvas.create_line(sx, sy, event.x, event.y, fill=ORANGE, width=2, dash=(4, 3), tags=("draw_preview",))
+            elif kind in {"draw_geo_circle", "draw_geo_ellipse"}:
+                r = max(4.0, math.hypot(event.x - sx, event.y - sy))
+                if kind == "draw_geo_circle":
+                    self.canvas.create_oval(sx - r, sy - r, sx + r, sy + r, outline=ORANGE, width=2, dash=(4, 3), tags=("draw_preview",))
+                else:
+                    rx = max(4.0, abs(event.x - sx))
+                    ry = max(4.0, abs(event.y - sy))
+                    self.canvas.create_oval(sx - rx, sy - ry, sx + rx, sy + ry, outline=ORANGE, width=2, dash=(4, 3), tags=("draw_preview",))
+            else:
+                self.canvas.create_rectangle(sx, sy, event.x, event.y, outline=ORANGE, width=2, dash=(4, 3), tags=("draw_preview",))
+            return
+
+        if kind in {"draw", "draw_dim_box"}:
             self._drag_state["curr_x"] = event.x
             self._drag_state["curr_y"] = event.y
             self.canvas.delete("draw_preview")
@@ -1526,6 +2193,17 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         v_idx = self._drag_state["view_idx"]
         if 0 <= v_idx < len(views):
             views[v_idx]["bbox_2d"] = new_bbox
+            coord_ctx = extract_coordinate_context(rec)
+            for v2 in rec.get("views") or []:
+                if v2.get("view_id") == views[v_idx].get("view_id"):
+                    v2["bbox_crop_2d"] = list(new_bbox)
+                    v2["bbox"] = {
+                        "x1": int(round(new_bbox[0] + coord_ctx["crop_x"])),
+                        "y1": int(round(new_bbox[1] + coord_ctx["crop_y"])),
+                        "x2": int(round(new_bbox[2] + coord_ctx["crop_x"])),
+                        "y2": int(round(new_bbox[3] + coord_ctx["crop_y"])),
+                    }
+                    break
             self._mark_dirty(True)
             self._redraw_overlays()
             if hasattr(self, "_active_bbox_label") and self._active_bbox_label.winfo_exists():
@@ -1540,14 +2218,102 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         rec = self._current_record()
         if rec is None:
             return
+        coord_ctx = extract_coordinate_context(rec)
+        kind = state["kind"]
 
-        if state["kind"] == "draw":
+        if kind == "move_geo":
+            if state.get("moved"):
+                self._build_structured_form()
+                self._refresh_raw_json_box()
+            return
+
+        if kind.startswith("draw_geo_"):
+            sx, sy = state["start_crop"]
+            ex, ey = self._canvas_to_crop_pt(event.x, event.y)
+            if math.hypot(ex - sx, ey - sy) < 3.0:
+                return
+            ptype = kind.replace("draw_geo_", "")
+            self._push_undo_state()
+            eid = self._next_geometry_id(rec)
+            coords: dict[str, Any] = {}
+            params: dict[str, Any] = {}
+            if ptype == "line":
+                coords = {"start": [sx, sy], "end": [ex, ey]}
+            elif ptype == "circle":
+                coords = {"center": [sx, sy]}
+                params = {"radius": round(math.hypot(ex - sx, ey - sy), 2)}
+            elif ptype == "rectangle":
+                coords = {"p1": [min(sx, ex), min(sy, ey)], "p2": [max(sx, ex), max(sy, ey)]}
+            elif ptype == "ellipse":
+                coords = {"center": [sx, sy]}
+                params = {"rx": round(max(2.0, abs(ex - sx)), 2), "ry": round(max(2.0, abs(ey - sy)), 2), "rotation_deg": 0.0}
+            ent = make_geometry_entity(
+                eid,
+                ptype,
+                coords,
+                parameters=params,
+                source_view_id=self._active_source_view_id(rec),
+                line_role=self.active_line_role_var.get(),
+                semantic_class="unspecified",
+                verification_status="reviewed",
+                in_page_coords=False,
+                coord_ctx=coord_ctx,
+            )
+            rec.setdefault("geometry", []).append(ent)
+            self._selected_geo_id = eid
+            self._mark_dirty(True)
+            self._redraw_overlays()
+            self._build_structured_form()
+            self._refresh_raw_json_box()
+            self._set_footer_status(f"Added {ptype} {eid} (stored in canonical page coords).", "#6EE7B7")
+            return
+
+        if kind == "draw_dim_box":
+            sx, sy = state["start_x"], state["start_y"]
+            ex, ey = event.x, event.y
+            if abs(ex - sx) < 8 or abs(ey - sy) < 8:
+                return
+            img_w, img_h = self._canvas_img_size
+            bbox = canvas_bbox_to_image((sx, sy, ex, ey), self._canvas_transform, img_w, img_h)
+            dlg_text = ctk.CTkInputDialog(text="Enter written dimension / callout text (e.g. Ø20 THRU):", title="Add Spatially Grounded Dimension")
+            raw_val = (dlg_text.get_input() or "").strip()
+            if not raw_val:
+                return
+            self._push_undo_state()
+            did = f"DIM_{len(rec.get('dimensions') or []) + 1:03d}"
+            dim_obj = parse_structured_dimension(
+                raw_val,
+                dimension_id=did,
+                bbox=bbox,
+                bbox_is_page_coords=False,
+                coord_ctx=coord_ctx,
+                source_view_id=self._active_source_view_id(rec),
+                association_status="unresolved",
+                evidence="manual_dim_box",
+                verification_status="reviewed",
+            )
+            rec.setdefault("dimensions", []).append(dim_obj)
+            active_t = self._active_dimension_target(rec)
+            if active_t is not None and raw_val not in (active_t.get("dimensions") or []):
+                active_t.setdefault("dimensions", []).append(raw_val)
+            self._selected_dim_id = did
+            self.meas_tool_var.set("Select / Toggle")
+            self._update_canvas_cursor()
+            self._mark_dirty(True)
+            self._redraw_overlays()
+            self._build_structured_form()
+            self._refresh_raw_json_box()
+            self._set_footer_status(f"Added dimension {did} ('{raw_val}').", "#6EE7B7")
+            return
+
+        if kind == "draw":
             sx, sy = state["start_x"], state["start_y"]
             ex, ey = event.x, event.y
             if abs(ex - sx) < 12 or abs(ey - sy) < 12:
                 self.canvas_mode_var.set("Select / Resize")
                 self._update_canvas_cursor()
                 return
+            self._push_undo_state()
             img_w, img_h = self._canvas_img_size
             bbox = canvas_bbox_to_image((sx, sy, ex, ey), self._canvas_transform, img_w, img_h)
             views = rec.setdefault("target", {}).setdefault("views", [])
@@ -1555,12 +2321,25 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             existing_ids = {str(v.get("view_id") or "") for v in views}
             while f"view-{next_num:02d}" in existing_ids:
                 next_num += 1
+            new_vid = f"view-{next_num:02d}"
             views.append({
-                "view_id": f"view-{next_num:02d}",
+                "view_id": new_vid,
                 "role": "unknown",
+                "suggested_role": "unknown",
                 "bbox_2d": bbox,
                 "dimensions": [],
                 "sketch_entities": [],
+            })
+            pbox = crop_to_page_bbox(bbox, coord_ctx)
+            rec.setdefault("views", []).append({
+                "view_id": new_vid,
+                "view_type": "orthographic",
+                "view_role": "unknown",
+                "suggested_role": "unknown",
+                "role_status": "unresolved",
+                "bbox": {"x1": pbox[0], "y1": pbox[1], "x2": pbox[2], "y2": pbox[3]} if pbox else {},
+                "bbox_crop_2d": list(bbox),
+                "verification_status": "unverified",
             })
             self._selected_view_idx = len(views) - 1
             self.canvas_mode_var.set("Select / Resize")
@@ -1569,7 +2348,7 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             self._redraw_overlays()
             self._build_structured_form()
             self._refresh_raw_json_box()
-        elif state["kind"] == "edit" and state.get("moved"):
+        elif kind == "edit" and state.get("moved"):
             self._build_structured_form()
             self._refresh_raw_json_box()
 
@@ -1641,10 +2420,17 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         rec = self._current_record()
         if rec is None:
             return
+        mode = self.workspace_mode_var.get()
         task = str(rec.get("task") or "")
         target = rec.setdefault("target", {})
 
-        if task == "orthographic_sheet":
+        if mode == "Geometry":
+            self._build_geometry_inspector(rec)
+        elif mode == "Measurements":
+            self._build_measurements_inspector(rec, target)
+        elif mode == "Relationships":
+            self._build_relationships_inspector(rec)
+        elif task == "orthographic_sheet":
             self._build_orthographic_form(rec, target)
         elif task == "section":
             self._build_section_form(rec, target)
@@ -1996,27 +2782,570 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             command=add_from_entry,
         ).grid(row=0, column=1)
 
+    def _build_geometry_inspector(self, rec: dict[str, Any]) -> None:
+        """Mode A Inspector: inspect/edit primitive geometry coordinates, line_role, class, and status."""
+        geoms: list[dict[str, Any]] = rec.setdefault("geometry", [])
+        coord_ctx = extract_coordinate_context(rec)
+        hdr_card = ctk.CTkFrame(self.structured_scroll, fg_color="#2B2B2B")
+        hdr_card.pack(fill="x", padx=6, pady=(4, 6))
+        ctk.CTkLabel(
+            hdr_card,
+            text=f"Geometric Primitives ({len(geoms)}) · Canonical Page Coords",
+            font=ctk.CTkFont(size=13, weight="bold"),
+        ).pack(anchor="w", padx=10, pady=(8, 2))
+        hint = ctk.CTkLabel(
+            hdr_card,
+            text="Select a tool above the canvas (Line, Circle, Arc, Polyline, Rectangle, Ellipse) or click an entity to move/edit.",
+            text_color="#A8A8A8",
+            font=ctk.CTkFont(size=11),
+            wraplength=290,
+            anchor="w",
+            justify="left",
+        )
+        hint.pack(fill="x", anchor="w", padx=10, pady=(0, 8))
+        self._register_wrap_label(hint)
+
+        if not geoms:
+            ctk.CTkLabel(
+                self.structured_scroll,
+                text="No geometric primitives created yet.",
+                text_color="#9CA3AF",
+            ).pack(anchor="w", padx=14, pady=10)
+            return
+
+        if not self._selected_geo_id or not any(str(g.get("entity_id") or "") == self._selected_geo_id for g in geoms):
+            self._selected_geo_id = str(geoms[0].get("entity_id") or "")
+
+        for ent in geoms:
+            eid = str(ent.get("entity_id") or "")
+            is_sel = eid == self._selected_geo_id
+            ptype = str(ent.get("primitive_type") or "")
+            lrole = str(ent.get("line_role") or "unknown")
+            vstat = str(ent.get("verification_status") or "reviewed")
+            ctk.CTkButton(
+                self.structured_scroll,
+                text=f"{eid} · {ptype} ({lrole}) [{vstat}]",
+                anchor="w",
+                fg_color="#1E3A5F" if is_sel else "#343434",
+                border_color=ORANGE if is_sel else "#444444",
+                border_width=2 if is_sel else 1,
+                command=lambda gid=eid: self._select_geometry_entity(gid),
+            ).pack(fill="x", padx=6, pady=2)
+
+        active = next((g for g in geoms if str(g.get("entity_id") or "") == self._selected_geo_id), None)
+        if active is None:
+            return
+
+        edit_card = ctk.CTkFrame(self.structured_scroll, fg_color="#2B2B2B")
+        edit_card.pack(fill="x", padx=6, pady=6)
+        top_r = ctk.CTkFrame(edit_card, fg_color="transparent")
+        top_r.pack(fill="x", padx=10, pady=(8, 4))
+        ctk.CTkLabel(
+            top_r,
+            text=f"Editing {active.get('entity_id')} ({active.get('primitive_type')})",
+            font=ctk.CTkFont(size=13, weight="bold"),
+        ).pack(side="left")
+
+        def delete_geo():
+            eid = str(active.get("entity_id") or "")
+            if not messagebox.askyesno("Delete Geometry", f"Delete geometry entity '{eid}'?", parent=self):
+                return
+            self._push_undo_state()
+            rec["geometry"] = [g for g in geoms if str(g.get("entity_id") or "") != eid]
+            for d in rec.get("dimensions") or []:
+                if d.get("target_geometry_id") == eid:
+                    d["target_geometry_id"] = None
+                    d["association_status"] = "unresolved"
+            self._selected_geo_id = None
+            self._mark_dirty(True)
+            self._redraw_overlays()
+            self._build_structured_form()
+            self._refresh_raw_json_box()
+
+        ctk.CTkButton(
+            top_r, text="Delete", width=66, height=24, fg_color="#7F1D1D", hover_color="#991B1B", command=delete_geo
+        ).pack(side="right")
+
+        form_grid = ctk.CTkFrame(edit_card, fg_color="transparent")
+        form_grid.pack(fill="x", padx=10, pady=4)
+        form_grid.grid_columnconfigure(1, weight=1)
+
+        view_ids = [str(v.get("view_id") or "") for v in (rec.get("views") or []) if v.get("view_id")] or ["view-01"]
+        sv_var = ctk.StringVar(value=str(active.get("source_view_id") or view_ids[0]))
+        ctk.CTkLabel(form_grid, text="View ID:").grid(row=0, column=0, sticky="w", pady=3)
+        ctk.CTkOptionMenu(
+            form_grid,
+            values=view_ids,
+            variable=sv_var,
+            command=lambda val: self._mutate_geo_field(active, "source_view_id", val),
+        ).grid(row=0, column=1, sticky="ew", padx=(6, 0), pady=3)
+
+        lr_var = ctk.StringVar(value=str(active.get("line_role") or "visible"))
+        ctk.CTkLabel(form_grid, text="Line Role:").grid(row=1, column=0, sticky="w", pady=3)
+        ctk.CTkOptionMenu(
+            form_grid,
+            values=sorted(VALID_LINE_ROLES),
+            variable=lr_var,
+            command=lambda val: self._mutate_geo_field(active, "line_role", val),
+        ).grid(row=1, column=1, sticky="ew", padx=(6, 0), pady=3)
+
+        sc_var = ctk.StringVar(value=str(active.get("semantic_class") or "unspecified"))
+        ctk.CTkLabel(form_grid, text="Class:").grid(row=2, column=0, sticky="w", pady=3)
+        ctk.CTkEntry(form_grid, textvariable=sc_var, height=26).grid(row=2, column=1, sticky="ew", padx=(6, 0), pady=3)
+
+        vs_var = ctk.StringVar(value=str(active.get("verification_status") or "reviewed"))
+        ctk.CTkLabel(form_grid, text="Status:").grid(row=3, column=0, sticky="w", pady=3)
+        ctk.CTkOptionMenu(
+            form_grid,
+            values=["detected", "suggested", "reviewed", "verified", "unresolved"],
+            variable=vs_var,
+            command=lambda val: self._mutate_geo_field(active, "verification_status", val),
+        ).grid(row=3, column=1, sticky="ew", padx=(6, 0), pady=3)
+
+        coords_var = ctk.StringVar(value=json.dumps({"coordinates": active.get("coordinates"), "parameters": active.get("parameters")}))
+        ctk.CTkLabel(edit_card, text="Page Coords / Params (JSON):", anchor="w").pack(fill="x", padx=10, pady=(4, 2))
+        ctk.CTkEntry(edit_card, textvariable=coords_var, font=ctk.CTkFont(family="Consolas", size=11)).pack(fill="x", padx=10, pady=(0, 4))
+
+        notes_var = ctk.StringVar(value=str(active.get("notes") or ""))
+        ctk.CTkEntry(edit_card, textvariable=notes_var, placeholder_text="Optional engineering note...").pack(fill="x", padx=10, pady=(0, 6))
+
+        def apply_geo_edits():
+            try:
+                parsed = json.loads(coords_var.get())
+                if not isinstance(parsed.get("coordinates"), dict):
+                    raise ValueError("'coordinates' must be a JSON object.")
+            except Exception as exc:
+                messagebox.showerror("Invalid Geometry Coordinates", str(exc), parent=self)
+                return
+            self._push_undo_state()
+            active["semantic_class"] = sc_var.get().strip() or "unspecified"
+            active["notes"] = notes_var.get().strip()
+            active["coordinates"] = parsed["coordinates"]
+            if isinstance(parsed.get("parameters"), dict):
+                active["parameters"] = parsed["parameters"]
+            self._mark_dirty(True)
+            self._redraw_overlays()
+            self._build_structured_form()
+            self._refresh_raw_json_box()
+            self._set_footer_status(f"Updated {active.get('entity_id')} coordinates ({coord_ctx['canonical_space']}).", "#6EE7B7")
+
+        ctk.CTkButton(edit_card, text="Apply Coords & Notes", fg_color="#1F7A3E", command=apply_geo_edits).pack(anchor="e", padx=10, pady=(0, 8))
+
+    def _select_geometry_entity(self, gid: str) -> None:
+        self._selected_geo_id = gid
+        self._redraw_overlays()
+        self._build_structured_form()
+
+    def _mutate_geo_field(self, active: dict[str, Any], key: str, value: Any) -> None:
+        self._push_undo_state()
+        active[key] = value
+        self._mark_dirty(True)
+        self._redraw_overlays()
+        self._build_structured_form()
+        self._refresh_raw_json_box()
+
+    def _build_measurements_inspector(self, rec: dict[str, Any], target: dict[str, Any]) -> None:
+        """Mode B Inspector: structured dimensions, geometry associations, and suggested vs verified features."""
+        dims: list[dict[str, Any]] = rec.setdefault("dimensions", [])
+        geoms: list[dict[str, Any]] = rec.get("geometry") or []
+        geo_ids = [str(g.get("entity_id") or "") for g in geoms if isinstance(g, dict) and g.get("entity_id")]
+
+        box = ctk.CTkFrame(self.structured_scroll, fg_color="#2B2B2B")
+        box.pack(fill="x", padx=6, pady=(4, 6))
+        ctk.CTkLabel(
+            box,
+            text=f"Structured Dimensions ({len(dims)})",
+            font=ctk.CTkFont(size=13, weight="bold"),
+        ).pack(anchor="w", padx=10, pady=(8, 2))
+        hint = ctk.CTkLabel(
+            box,
+            text="Dimensions are spatially grounded in canonical page coordinates. Link a dimension to drawn geometry or mark unresolved.",
+            text_color="#A8A8A8",
+            font=ctk.CTkFont(size=11),
+            wraplength=290,
+            anchor="w",
+            justify="left",
+        )
+        hint.pack(fill="x", anchor="w", padx=10, pady=(0, 6))
+        self._register_wrap_label(hint)
+
+        if not dims:
+            ctk.CTkLabel(box, text="No structured dimensions yet. Click green/amber tags or draw a dim box.", text_color="#9CA3AF").pack(anchor="w", padx=10, pady=(0, 8))
+        else:
+            if not self._selected_dim_id or not any(str(d.get("dimension_id") or "") == self._selected_dim_id for d in dims):
+                self._selected_dim_id = str(dims[0].get("dimension_id") or "")
+            for dim in dims:
+                did = str(dim.get("dimension_id") or "")
+                is_sel = did == self._selected_dim_id
+                assoc = str(dim.get("association_status") or "unresolved")
+                tgt_g = dim.get("target_geometry_id") or "—"
+                ctk.CTkButton(
+                    box,
+                    text=f"{did}: {dim.get('raw_text')} [{dim.get('dimension_type')}] -> {tgt_g} ({assoc})",
+                    anchor="w",
+                    fg_color="#1E3A5F" if is_sel else "#343434",
+                    border_color=ORANGE if is_sel else "#444444",
+                    border_width=2 if is_sel else 1,
+                    command=lambda d_id=did: self._select_dim_record(d_id),
+                ).pack(fill="x", padx=10, pady=2)
+
+            active_dim = next((d for d in dims if str(d.get("dimension_id") or "") == self._selected_dim_id), None)
+            if active_dim is not None:
+                det = ctk.CTkFrame(box, fg_color="#232323")
+                det.pack(fill="x", padx=10, pady=(6, 8))
+                det.grid_columnconfigure(1, weight=1)
+                ctk.CTkLabel(det, text=f"Editing {active_dim.get('dimension_id')}", font=ctk.CTkFont(weight="bold")).grid(row=0, column=0, sticky="w", padx=8, pady=6)
+                dim_act_row = ctk.CTkFrame(det, fg_color="transparent")
+                dim_act_row.grid(row=0, column=1, sticky="e", padx=8, pady=6)
+
+                def delete_active_dim(target_d=active_dim):
+                    did_del = str(target_d.get("dimension_id") or "")
+                    if not messagebox.askyesno("Delete Dimension", f"Delete structured dimension '{did_del}'?", parent=self):
+                        return
+                    self._push_undo_state()
+                    rec["dimensions"] = [d for d in dims if str(d.get("dimension_id") or "") != did_del]
+                    sync_legacy_target_from_v2(rec)
+                    self._selected_dim_id = None
+                    self._mark_dirty(True)
+                    self._redraw_overlays()
+                    self._build_structured_form()
+                    self._refresh_raw_json_box()
+
+                ctk.CTkButton(
+                    dim_act_row,
+                    text="Delete",
+                    width=56,
+                    height=24,
+                    fg_color="#7F1D1D",
+                    hover_color="#991B1B",
+                    command=delete_active_dim,
+                ).pack(side="right", padx=(4, 0))
+                ctk.CTkButton(
+                    dim_act_row,
+                    text="Pick on Canvas",
+                    width=100,
+                    height=24,
+                    fg_color="#1E40AF",
+                    command=self._start_canvas_dim_link,
+                ).pack(side="right")
+
+                raw_var = ctk.StringVar(value=str(active_dim.get("raw_text") or ""))
+                ctk.CTkLabel(det, text="Raw Text:").grid(row=1, column=0, sticky="w", padx=8, pady=2)
+                ctk.CTkEntry(det, textvariable=raw_var, height=26).grid(row=1, column=1, sticky="ew", padx=8, pady=2)
+
+                dt_var = ctk.StringVar(value=str(active_dim.get("dimension_type") or "unknown"))
+                ctk.CTkLabel(det, text="Type:").grid(row=2, column=0, sticky="w", padx=8, pady=2)
+                ctk.CTkOptionMenu(
+                    det, values=sorted(VALID_DIMENSION_TYPES), variable=dt_var,
+                    command=lambda val: self._mutate_dim_field(active_dim, "dimension_type", val),
+                ).grid(row=2, column=1, sticky="ew", padx=8, pady=2)
+
+                tg_opts = ["<none>"] + geo_ids
+                cur_tg = str(active_dim.get("target_geometry_id") or "<none>")
+                tg_var = ctk.StringVar(value=cur_tg if cur_tg in tg_opts else "<none>")
+                ctk.CTkLabel(det, text="Target Geo:").grid(row=3, column=0, sticky="w", padx=8, pady=2)
+                ctk.CTkOptionMenu(
+                    det, values=tg_opts, variable=tg_var,
+                    command=lambda val: self._mutate_dim_target_geo(active_dim, val),
+                ).grid(row=3, column=1, sticky="ew", padx=8, pady=2)
+
+                as_var = ctk.StringVar(value=str(active_dim.get("association_status") or "unresolved"))
+                ctk.CTkLabel(det, text="Assoc Status:").grid(row=4, column=0, sticky="w", padx=8, pady=2)
+                ctk.CTkOptionMenu(
+                    det, values=sorted(VALID_ASSOCIATION_STATUSES), variable=as_var,
+                    command=lambda val: self._mutate_dim_field(active_dim, "association_status", val),
+                ).grid(row=4, column=1, sticky="ew", padx=8, pady=2)
+
+                dv_var = ctk.StringVar(value=str(active_dim.get("verification_status") or "detected"))
+                ctk.CTkLabel(det, text="Verify Status:").grid(row=5, column=0, sticky="w", padx=8, pady=2)
+                ctk.CTkOptionMenu(
+                    det, values=["detected", "suggested", "reviewed", "verified", "unresolved"], variable=dv_var,
+                    command=lambda val: self._mutate_dim_field(active_dim, "verification_status", val),
+                ).grid(row=5, column=1, sticky="ew", padx=8, pady=2)
+
+                def save_raw_text():
+                    txt = raw_var.get().strip()
+                    if not txt:
+                        return
+                    self._push_undo_state()
+                    reparsed = parse_structured_dimension(
+                        txt,
+                        dimension_id=active_dim.get("dimension_id"),
+                        dimension_type=dt_var.get(),
+                        bbox=active_dim.get("bbox"),
+                        bbox_is_page_coords=True,
+                        source_view_id=active_dim.get("source_view_id"),
+                        target_geometry_id=active_dim.get("target_geometry_id"),
+                        association_status=active_dim.get("association_status"),
+                        evidence=active_dim.get("evidence"),
+                        verification_status="reviewed",
+                    )
+                    active_dim.update(reparsed)
+                    sync_legacy_target_from_v2(rec)
+                    self._mark_dirty(True)
+                    self._redraw_overlays()
+                    self._build_structured_form()
+                    self._refresh_raw_json_box()
+
+                btn_r = ctk.CTkFrame(det, fg_color="transparent")
+                btn_r.grid(row=6, column=0, columnspan=2, sticky="ew", padx=8, pady=6)
+                ctk.CTkButton(btn_r, text="Apply Text", width=95, height=26, fg_color="#1F7A3E", command=save_raw_text).pack(side="right")
+
+        # Feature Verification Separation card (Suggested vs Verified vs Rejected)
+        self._build_feature_verification_card(rec)
+
+    def _select_dim_record(self, did: str) -> None:
+        self._selected_dim_id = did
+        self._build_structured_form()
+        self._redraw_overlays()
+
+    def _start_canvas_dim_link(self) -> None:
+        self.meas_tool_var.set("Link Geometry")
+        self._rebuild_mode_palette()
+        self._update_canvas_cursor()
+        self._set_footer_status(f"Click a geometric entity on the canvas to link with {self._selected_dim_id}.", "#93C5FD")
+
+    def _mutate_dim_field(self, active_dim: dict[str, Any], key: str, val: str) -> None:
+        self._push_undo_state()
+        active_dim[key] = val
+        self._mark_dirty(True)
+        self._redraw_overlays()
+        self._build_structured_form()
+        self._refresh_raw_json_box()
+
+    def _mutate_dim_target_geo(self, active_dim: dict[str, Any], val: str) -> None:
+        self._push_undo_state()
+        if val == "<none>":
+            active_dim["target_geometry_id"] = None
+            active_dim["association_status"] = "unresolved"
+        else:
+            active_dim["target_geometry_id"] = val
+            active_dim["association_status"] = "verified"
+            active_dim["verification_status"] = "reviewed"
+        self._mark_dirty(True)
+        self._redraw_overlays()
+        self._build_structured_form()
+        self._refresh_raw_json_box()
+
+    def _build_feature_verification_card(self, rec: dict[str, Any]) -> None:
+        """Explicitly separate automated feature suggestions from verified features."""
+        sugg: list[str] = list(rec.get("suggested_features") or [])
+        ver: list[str] = list(rec.get("verified_features") or [])
+        rej: list[str] = list(rec.get("rejected_features") or [])
+        ev: dict[str, str] = dict(rec.get("feature_evidence") or {})
+
+        card = ctk.CTkFrame(self.structured_scroll, fg_color="#2B2B2B")
+        card.pack(fill="x", padx=6, pady=6)
+        ctk.CTkLabel(
+            card,
+            text="Suggested vs Verified Features",
+            font=ctk.CTkFont(size=13, weight="bold"),
+        ).pack(anchor="w", padx=10, pady=(8, 2))
+        sub = ctk.CTkLabel(
+            card,
+            text="Automated suggestions stay separate from verified features until explicitly accepted.",
+            text_color="#A8A8A8",
+            font=ctk.CTkFont(size=11),
+            wraplength=290,
+            anchor="w",
+            justify="left",
+        )
+        sub.pack(fill="x", anchor="w", padx=10, pady=(0, 6))
+        self._register_wrap_label(sub)
+
+        def _accept_feat(tag: str):
+            self._push_undo_state()
+            if tag not in ver:
+                ver.append(tag)
+            if tag in rej:
+                rej.remove(tag)
+            rec["verified_features"] = ver
+            rec["rejected_features"] = rej
+            sync_legacy_target_from_v2(rec)
+            self._mark_dirty(True)
+            self._build_structured_form()
+            self._refresh_raw_json_box()
+
+        def _reject_feat(tag: str):
+            self._push_undo_state()
+            if tag not in rej:
+                rej.append(tag)
+            if tag in ver:
+                ver.remove(tag)
+            rec["verified_features"] = ver
+            rec["rejected_features"] = rej
+            sync_legacy_target_from_v2(rec)
+            self._mark_dirty(True)
+            self._build_structured_form()
+            self._refresh_raw_json_box()
+
+        ctk.CTkLabel(card, text=f"Verified ({len(ver)}):", font=ctk.CTkFont(size=12, weight="bold"), text_color="#6EE7B7").pack(anchor="w", padx=10, pady=(2, 2))
+        if not ver:
+            ctk.CTkLabel(card, text="  (none verified yet)", text_color="#9CA3AF", font=ctk.CTkFont(size=11)).pack(anchor="w", padx=10)
+        else:
+            for tg in ver:
+                r = ctk.CTkFrame(card, fg_color="transparent")
+                r.pack(fill="x", padx=10, pady=1)
+                ctk.CTkLabel(r, text=f"✓ {tg}", text_color="#6EE7B7").pack(side="left")
+                ctk.CTkButton(r, text="Reject", width=56, height=22, fg_color="#7F1D1D", command=lambda t=tg: _reject_feat(t)).pack(side="right")
+
+        pending = [t for t in sugg if t not in ver and t not in rej]
+        ctk.CTkLabel(card, text=f"Suggested / Unverified ({len(pending)}):", font=ctk.CTkFont(size=12, weight="bold"), text_color="#FCD34D").pack(anchor="w", padx=10, pady=(6, 2))
+        if not pending:
+            ctk.CTkLabel(card, text="  (none pending)", text_color="#9CA3AF", font=ctk.CTkFont(size=11)).pack(anchor="w", padx=10, pady=(0, 8))
+        else:
+            for tg in pending:
+                r = ctk.CTkFrame(card, fg_color="#232323")
+                r.pack(fill="x", padx=10, pady=2)
+                why = ev.get(tg, "")
+                lbl = ctk.CTkLabel(r, text=f"{tg}" + (f" — {why}" if why else ""), wraplength=180, justify="left", anchor="w", font=ctk.CTkFont(size=11))
+                lbl.pack(side="left", padx=6, pady=4, fill="x", expand=True)
+                self._register_wrap_label(lbl)
+                ctk.CTkButton(r, text="✓", width=28, height=22, fg_color="#1F7A3E", command=lambda t=tg: _accept_feat(t)).pack(side="right", padx=2, pady=4)
+                ctk.CTkButton(r, text="✕", width=28, height=22, fg_color="#7F1D1D", command=lambda t=tg: _reject_feat(t)).pack(side="right", padx=2, pady=4)
+
+    def _build_relationships_inspector(self, rec: dict[str, Any]) -> None:
+        """Cross-view correspondence & parent-view relationships editor."""
+        rels: list[dict[str, Any]] = rec.setdefault("relationships", [])
+        views = rec.get("views") or []
+        geoms = rec.get("geometry") or []
+        all_ids = [str(v.get("view_id") or "") for v in views if v.get("view_id")] + [str(g.get("entity_id") or "") for g in geoms if g.get("entity_id")]
+        if not all_ids:
+            all_ids = ["view-01"]
+
+        card = ctk.CTkFrame(self.structured_scroll, fg_color="#2B2B2B")
+        card.pack(fill="x", padx=6, pady=(4, 6))
+        ctk.CTkLabel(
+            card,
+            text=f"Cross-View Relationships ({len(rels)})",
+            font=ctk.CTkFont(size=13, weight="bold"),
+        ).pack(anchor="w", padx=10, pady=(8, 4))
+
+        for rel in rels:
+            rid = str(rel.get("relationship_id") or "")
+            r = ctk.CTkFrame(card, fg_color="#232323")
+            r.pack(fill="x", padx=10, pady=3)
+            txt = f"{rid}: {rel.get('source_id')} -> {rel.get('target_id')} [{rel.get('relationship_type')}] ({rel.get('verification_status')})"
+            lbl = ctk.CTkLabel(r, text=txt, wraplength=210, justify="left", anchor="w", font=ctk.CTkFont(size=11))
+            lbl.pack(side="left", padx=6, pady=4, fill="x", expand=True)
+            self._register_wrap_label(lbl)
+
+            def _del_rel(r_id=rid):
+                if not messagebox.askyesno("Delete Relationship", f"Delete relationship '{r_id}'?", parent=self):
+                    return
+                self._push_undo_state()
+                rec["relationships"] = [x for x in rels if str(x.get("relationship_id") or "") != r_id]
+                self._mark_dirty(True)
+                self._build_structured_form()
+                self._refresh_raw_json_box()
+
+            def _verify_rel(target_rel=rel):
+                self._push_undo_state()
+                target_rel["verification_status"] = "verified"
+                self._mark_dirty(True)
+                self._build_structured_form()
+                self._refresh_raw_json_box()
+
+            ctk.CTkButton(r, text="✕", width=26, height=22, fg_color="#7F1D1D", command=_del_rel).pack(side="right", padx=2, pady=4)
+            ctk.CTkButton(r, text="✓", width=26, height=22, fg_color="#1F7A3E", command=_verify_rel).pack(side="right", padx=2, pady=4)
+
+        add_box = ctk.CTkFrame(card, fg_color="#232323")
+        add_box.pack(fill="x", padx=10, pady=(6, 8))
+        add_box.grid_columnconfigure(1, weight=1)
+        rt_var = ctk.StringVar(value="orthographic_correspondence")
+        s_var = ctk.StringVar(value=all_ids[0])
+        t_var = ctk.StringVar(value=all_ids[min(1, len(all_ids) - 1)])
+        desc_var = ctk.StringVar()
+
+        ctk.CTkLabel(add_box, text="Rel Type:").grid(row=0, column=0, sticky="w", padx=6, pady=2)
+        ctk.CTkOptionMenu(add_box, values=sorted(VALID_RELATIONSHIP_TYPES), variable=rt_var).grid(row=0, column=1, sticky="ew", padx=6, pady=2)
+        ctk.CTkLabel(add_box, text="Source ID:").grid(row=1, column=0, sticky="w", padx=6, pady=2)
+        ctk.CTkOptionMenu(add_box, values=all_ids, variable=s_var).grid(row=1, column=1, sticky="ew", padx=6, pady=2)
+        ctk.CTkLabel(add_box, text="Target ID:").grid(row=2, column=0, sticky="w", padx=6, pady=2)
+        ctk.CTkOptionMenu(add_box, values=all_ids, variable=t_var).grid(row=2, column=1, sticky="ew", padx=6, pady=2)
+        ctk.CTkEntry(add_box, textvariable=desc_var, placeholder_text="Description (e.g. projected right view)").grid(row=3, column=0, columnspan=2, sticky="ew", padx=6, pady=4)
+
+        def add_rel():
+            self._push_undo_state()
+            rid = f"REL_{len(rels) + 1:03d}"
+            rels.append(make_relationship(
+                rid,
+                rt_var.get(),
+                s_var.get(),
+                t_var.get(),
+                description=desc_var.get().strip(),
+                verification_status="reviewed",
+                evidence="annotator_link",
+            ))
+            self._mark_dirty(True)
+            self._build_structured_form()
+            self._refresh_raw_json_box()
+
+        ctk.CTkButton(add_box, text="+ Add Relationship", fg_color="#1F7A3E", command=add_rel).grid(row=4, column=0, columnspan=2, sticky="e", padx=6, pady=(2, 6))
+
     def _build_orthographic_form(self, rec: dict[str, Any], target: dict[str, Any]) -> None:
+        drawing_blk = rec.setdefault("drawing", {})
+        cur_proj = str(drawing_blk.get("projection_standard") or target.get("projection_standard") or "unknown")
+        if cur_proj == "single_view":
+            cur_proj = "unknown"
+        proj_status = str(drawing_blk.get("projection_status") or ("unresolved" if cur_proj == "unknown" else "suggested"))
+        proj_ev = list(drawing_blk.get("projection_evidence") or [])
+
         proj_card = ctk.CTkFrame(self.structured_scroll, fg_color="#2B2B2B")
         proj_card.pack(fill="x", padx=6, pady=(4, 6))
+        proj_top = ctk.CTkFrame(proj_card, fg_color="transparent")
+        proj_top.pack(fill="x", padx=10, pady=(8, 4))
         ctk.CTkLabel(
-            proj_card,
+            proj_top,
             text="Projection Standard",
             font=ctk.CTkFont(size=13, weight="bold"),
-        ).pack(side="left", padx=10, pady=8)
-        proj_var = ctk.StringVar(value=str(target.get("projection_standard") or "third_angle"))
+        ).pack(side="left")
+        ctk.CTkLabel(
+            proj_top,
+            text=proj_status.upper(),
+            corner_radius=4,
+            fg_color=BADGE_STATUS_COLORS.get(proj_status, "#52525B"),
+            text_color="white",
+            padx=6,
+            pady=1,
+            font=ctk.CTkFont(size=10, weight="bold"),
+        ).pack(side="left", padx=6)
+
+        proj_opts = list(ACTIVE_PROJECTION_STANDARDS)
+        proj_var = ctk.StringVar(value=cur_proj if cur_proj in proj_opts else "unknown")
 
         def on_proj_change(val: str):
+            self._push_undo_state()
             target["projection_standard"] = val
+            drawing_blk["projection_standard"] = val
+            drawing_blk["projection_status"] = "verified" if val != "unknown" else "unresolved"
             self._mark_dirty(True)
+            self._build_structured_form()
             self._refresh_raw_json_box()
 
         ctk.CTkOptionMenu(
-            proj_card,
-            values=sorted(VALID_PROJECTION_STANDARDS),
+            proj_top,
+            values=proj_opts,
             variable=proj_var,
             command=on_proj_change,
-        ).pack(side="right", padx=10, pady=8)
+        ).pack(side="right")
+
+        ev_text = (
+            "Evidence: " + ", ".join(str(e.get("raw_text") or e.get("source") or "") for e in proj_ev)
+            if proj_ev
+            else "No explicit projection symbol/note detected; 'unknown' is preserved safely without blocking save/verify."
+        )
+        proj_ev_lbl = ctk.CTkLabel(
+            proj_card,
+            text=ev_text,
+            text_color="#93C5FD" if proj_ev else "#A8A8A8",
+            font=ctk.CTkFont(size=11),
+            wraplength=290,
+            anchor="w",
+            justify="left",
+        )
+        proj_ev_lbl.pack(fill="x", anchor="w", padx=10, pady=(0, 8))
+        self._register_wrap_label(proj_ev_lbl)
 
         views: list[dict[str, Any]] = target.setdefault("views", [])
         if views and self._selected_view_idx >= len(views):
@@ -2048,7 +3377,7 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
 
         views_hint = ctk.CTkLabel(
             views_card,
-            text="Select a view to edit its role, dimensions & features (compare vs Original PDF).",
+            text="Select a view to verify or change its suggested role, dimensions & features.",
             text_color="#A8A8A8",
             font=ctk.CTkFont(size=11),
             wraplength=280,
@@ -2058,6 +3387,7 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         views_hint.pack(fill="x", anchor="w", padx=10, pady=(0, 4))
         self._register_wrap_label(views_hint)
 
+        v2_views_by_id = {str(v.get("view_id") or ""): v for v in (rec.get("views") or []) if isinstance(v, dict)}
         for idx, view in enumerate(views):
             is_sel = idx == self._selected_view_idx
             color = VIEW_COLORS[idx % len(VIEW_COLORS)]
@@ -2067,6 +3397,8 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             role = str(view.get("role") or "unknown")
             vid = str(view.get("view_id") or f"view-{idx + 1:02d}")
             dim_cnt = len(view.get("dimensions") or [])
+            v2v = v2_views_by_id.get(vid) or {}
+            rstatus = str(v2v.get("role_status") or ("unresolved" if role == "unknown" else "suggested")).upper()
 
             def select_view(v_index=idx):
                 self._selected_view_idx = v_index
@@ -2076,7 +3408,7 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
 
             ctk.CTkButton(
                 views_card,
-                text=f"●  {vid}  ·  {role.upper()}  ({bw}×{bh}, {dim_cnt} dims)",
+                text=f"●  {vid} · {role.upper()} [{rstatus}] ({bw}×{bh}, {dim_cnt} dims)",
                 anchor="w",
                 fg_color="#1E3A5F" if is_sel else "#343434",
                 border_color=color if is_sel else "#444444",
@@ -2087,6 +3419,8 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         if not views:
             return
         active = views[self._selected_view_idx]
+        active_vid = str(active.get("view_id") or "")
+        active_v2 = v2_views_by_id.get(active_vid)
         active_card = ctk.CTkFrame(self.structured_scroll, fg_color="#2B2B2B")
         active_card.pack(fill="x", padx=6, pady=6)
 
@@ -2094,13 +3428,17 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         ah.pack(fill="x", padx=10, pady=(8, 4))
         ctk.CTkLabel(
             ah,
-            text=f"Editing {active.get('view_id', '')}",
+            text=f"Editing {active_vid}",
             font=ctk.CTkFont(size=13, weight="bold"),
         ).pack(side="left")
 
         if len(views) > 1:
             def delete_active_view():
+                if not messagebox.askyesno("Delete View", f"Delete view '{active_vid}'?", parent=self):
+                    return
+                self._push_undo_state()
                 del views[self._selected_view_idx]
+                rec["views"] = [v for v in (rec.get("views") or []) if str(v.get("view_id") or "") != active_vid]
                 self._selected_view_idx = max(0, self._selected_view_idx - 1)
                 self._mark_dirty(True)
                 self._redraw_overlays()
@@ -2125,11 +3463,36 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
         )
         self._active_bbox_label.pack(anchor="w", padx=10, pady=(0, 4))
 
+        sugg_role = str(active.get("suggested_role") or (active_v2 or {}).get("suggested_role") or "unknown")
+        role_stat = str((active_v2 or {}).get("role_status") or "suggested")
+        role_hdr = ctk.CTkFrame(active_card, fg_color="transparent")
+        role_hdr.pack(fill="x", padx=10, pady=(2, 4))
         ctk.CTkLabel(
-            active_card,
-            text="View Role (fix if auto-guess is wrong):",
+            role_hdr,
+            text=f"View Role (suggested: {sugg_role})",
             font=ctk.CTkFont(size=12, weight="bold"),
-        ).pack(anchor="w", padx=10, pady=(2, 4))
+        ).pack(side="left")
+        if sugg_role != "unknown" and role_stat != "verified":
+            def accept_suggested():
+                self._push_undo_state()
+                active["role"] = sugg_role
+                if active_v2 is not None:
+                    active_v2["view_role"] = sugg_role
+                    active_v2["role_status"] = "verified"
+                self._mark_dirty(True)
+                self._redraw_overlays()
+                self._build_structured_form()
+                self._refresh_raw_json_box()
+
+            ctk.CTkButton(
+                role_hdr,
+                text=f"Accept '{sugg_role}'",
+                width=92,
+                height=22,
+                fg_color="#1F7A3E",
+                font=ctk.CTkFont(size=11, weight="bold"),
+                command=accept_suggested,
+            ).pack(side="right")
 
         role_grid = ctk.CTkFrame(active_card, fg_color="transparent")
         role_grid.pack(fill="x", padx=10, pady=(0, 8))
@@ -2141,7 +3504,11 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             is_cur = role_name == current_role
 
             def set_role(new_role=role_name):
+                self._push_undo_state()
                 active["role"] = new_role
+                if active_v2 is not None:
+                    active_v2["view_role"] = new_role
+                    active_v2["role_status"] = "verified" if new_role != "unknown" else "unresolved"
                 self._mark_dirty(True)
                 self._redraw_overlays()
                 self._build_structured_form()
@@ -2159,7 +3526,17 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             ).grid(row=row_i, column=col_i, sticky="ew", padx=3, pady=3)
 
         def on_dims_change(new_list: list[str]):
+            self._push_undo_state()
             active["dimensions"] = new_list
+            # Sync structured dimensions in v2 without discarding existing bboxes/links
+            coord_ctx = extract_coordinate_context(rec)
+            keep = [d for d in (rec.get("dimensions") or []) if d.get("source_view_id") != active_vid or str(d.get("raw_text") or "") in new_list]
+            existing_txts = {str(d.get("raw_text") or "") for d in keep if d.get("source_view_id") == active_vid}
+            for t in new_list:
+                if t not in existing_txts:
+                    did = f"DIM_{len(keep) + 1:03d}"
+                    keep.append(parse_structured_dimension(t, dimension_id=did, source_view_id=active_vid, coord_ctx=coord_ctx, verification_status="reviewed"))
+            rec["dimensions"] = keep
             self._mark_dirty(True)
             self._redraw_overlays()
             self._build_structured_form()
@@ -2167,27 +3544,31 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
 
         self._build_editable_dimension_list(
             self.structured_scroll,
-            title=f"Written Dimensions ({active.get('view_id', '')})",
+            title=f"Written Dimensions ({active_vid})",
             items=[str(v) for v in active.get("dimensions") or []],
             on_change=on_dims_change,
         )
 
         def on_entities_change(new_list: list[str]):
+            self._push_undo_state()
             active["sketch_entities"] = new_list
+            rec["verified_features"] = list(new_list)
             self._mark_dirty(True)
             self._build_structured_form()
             self._refresh_raw_json_box()
 
         self._build_chip_list_editor(
             self.structured_scroll,
-            title=f"2D Sketch Features ({active.get('view_id', '')})",
-            subtitle="Pre-seeded CAD geometry tags (centerlines & dimension lines excluded).",
+            title=f"2D Sketch Features ({active_vid})",
+            subtitle="Safe CAD feature labels (use Geometry & Measurements tabs above for vectors and dim links).",
             items=[str(v) for v in active.get("sketch_entities") or []],
             placeholder="Add geometry feature tag...",
             on_change=on_entities_change,
             preset_tags=COMMON_SKETCH_ENTITY_TAGS["orthographic_sheet"],
-            evidence=self._active_feature_evidence.get(str(active.get("view_id") or "")),
+            evidence=self._active_feature_evidence.get(active_vid),
         )
+        if rec.get("suggested_features") or rec.get("verified_features"):
+            self._build_feature_verification_card(rec)
 
     def _build_section_form(self, rec: dict[str, Any], target: dict[str, Any]) -> None:
         meta_card = ctk.CTkFrame(self.structured_scroll, fg_color="#2B2B2B")
@@ -2252,6 +3633,8 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             preset_tags=COMMON_SKETCH_ENTITY_TAGS["section"],
             evidence=self._active_feature_evidence.get("_root"),
         )
+        if rec.get("suggested_features") or rec.get("verified_features"):
+            self._build_feature_verification_card(rec)
 
     def _build_detail_form(self, rec: dict[str, Any], target: dict[str, Any]) -> None:
         meta_card = ctk.CTkFrame(self.structured_scroll, fg_color="#2B2B2B")
@@ -2303,6 +3686,8 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             preset_tags=COMMON_SKETCH_ENTITY_TAGS["detail"],
             evidence=self._active_feature_evidence.get("_root"),
         )
+        if rec.get("suggested_features") or rec.get("verified_features"):
+            self._build_feature_verification_card(rec)
 
     def _build_isometric_form(self, rec: dict[str, Any], target: dict[str, Any]) -> None:
         card = ctk.CTkFrame(self.structured_scroll, fg_color="#2B2B2B")
@@ -2496,35 +3881,44 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             return
         self._auto_save_draft_if_dirty()
         summary = summarize_qwen_records(self._all_records)
+        total_views = sum(len(r.get("views") or []) for r in self._all_records)
+        total_geoms = sum(len(r.get("geometry") or []) for r in self._all_records)
+        total_dims = sum(len(r.get("dimensions") or []) for r in self._all_records)
+        total_rels = sum(len(r.get("relationships") or []) for r in self._all_records)
+        unique_drawings = len({str(r.get("source_drawing_id") or r.get("image_id") or "") for r in self._all_records})
 
         dlg = ctk.CTkToplevel(self)
-        dlg.title("Export Qwen2.5-VL-3B Dataset for Google Colab")
-        dlg.geometry("620x340")
-        dlg.minsize(540, 310)
+        dlg.title("Export Qwen2.5-VL-3B Dataset (Schema v2.0 + Full-Sheet + QA)")
+        dlg.geometry("640x400")
+        dlg.minsize(560, 360)
         dlg.transient(self)
         dlg.grab_set()
         dlg.grid_columnconfigure(1, weight=1)
 
         ctk.CTkLabel(
             dlg,
-            text="Export Validated JSONL + Factor-28 Resized Images",
+            text="Export Validated Unified JSONL + Factor-28 Crop & Full-Sheet Images",
             font=ctk.CTkFont(size=15, weight="bold"),
         ).grid(row=0, column=0, columnspan=3, sticky="w", padx=16, pady=(14, 6))
 
         ctk.CTkLabel(
             dlg,
             text=(
-                f"Records loaded: {summary['total']}  |  Verified: {summary['verified']}  |  "
-                f"Auto-seeded ISO: {summary['auto_seeded']}  |  Remaining drafts: {summary['draft']}\n"
-                f"Image cap: max_pixels={DEFAULT_MAX_PIXELS} (~784×784 factor-28 for Colab + 6470b)"
+                f"Drawings: {unique_drawings}  |  Records: {summary['total']}  |  Views: {total_views}  |  "
+                f"Geometry: {total_geoms}  |  Dimensions: {total_dims}  |  Links: {total_rels}\n"
+                f"Verified: {summary['verified']}  |  Auto-seeded ISO: {summary['auto_seeded']}  |  "
+                f"Remaining drafts: {summary['draft']}\n"
+                f"Crop max_pixels={DEFAULT_MAX_PIXELS} (~784×784) · Full-sheet max_pixels={1280*1280}"
             ),
             justify="left",
-            wraplength=580,
+            wraplength=600,
             text_color="#CCCCCC",
-        ).grid(row=1, column=0, columnspan=3, sticky="w", padx=16, pady=(0, 12))
+        ).grid(row=1, column=0, columnspan=3, sticky="w", padx=16, pady=(0, 10))
 
         out_var = ctk.StringVar(value=str(self._export_dir or (self._dataset_dir / "qwen_export")))
         allow_drafts_var = ctk.BooleanVar(value=False)
+        include_full_sheet_var = ctk.BooleanVar(value=True)
+        include_qa_var = ctk.BooleanVar(value=True)
 
         def browse_out():
             chosen = filedialog.askdirectory(parent=dlg, title="Select Colab Export Folder")
@@ -2541,18 +3935,35 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
 
         ctk.CTkCheckBox(
             dlg,
+            text="Include multi-image full-sheet drawing context samples (when source PDF/PNG attached)",
+            variable=include_full_sheet_var,
+        ).grid(row=3, column=0, columnspan=3, sticky="w", padx=16, pady=4)
+        ctk.CTkCheckBox(
+            dlg,
+            text="Include grounded QA instruction tasks (view roles, projection, geometry, dims, uncertainty)",
+            variable=include_qa_var,
+        ).grid(row=4, column=0, columnspan=3, sticky="w", padx=16, pady=4)
+        ctk.CTkCheckBox(
+            dlg,
             text="Allow unverified drafts & 'unknown' view roles (smoke test export only)",
             variable=allow_drafts_var,
-        ).grid(row=3, column=0, columnspan=3, sticky="w", padx=16, pady=10)
+        ).grid(row=5, column=0, columnspan=3, sticky="w", padx=16, pady=6)
 
         btn_row = ctk.CTkFrame(dlg, fg_color="transparent")
-        btn_row.grid(row=4, column=0, columnspan=3, sticky="e", padx=16, pady=(18, 12))
+        btn_row.grid(row=6, column=0, columnspan=3, sticky="e", padx=16, pady=(14, 12))
 
         def start_export():
             out_path = Path(out_var.get().strip())
             req_verified = not bool(allow_drafts_var.get())
+            inc_fs = bool(include_full_sheet_var.get())
+            inc_qa = bool(include_qa_var.get())
             dlg.destroy()
-            self._run_export(out_path, require_verified=req_verified)
+            self._run_export(
+                out_path,
+                require_verified=req_verified,
+                include_full_sheet=inc_fs,
+                include_qa_tasks=inc_qa,
+            )
 
         ctk.CTkButton(btn_row, text="Cancel", width=95, fg_color="#3A3A3A", command=dlg.destroy).pack(
             side="right", padx=(8, 0)
@@ -2568,7 +3979,14 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             command=start_export,
         ).pack(side="right")
 
-    def _run_export(self, output_dir: Path, *, require_verified: bool) -> None:
+    def _run_export(
+        self,
+        output_dir: Path,
+        *,
+        require_verified: bool,
+        include_full_sheet: bool = True,
+        include_qa_tasks: bool = True,
+    ) -> None:
         if self._bg_busy or self._dataset_dir is None or self._annotations_dir is None:
             return
         self._bg_busy = True
@@ -2582,6 +4000,9 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
                     self._dataset_dir,
                     output_dir,
                     require_verified=require_verified,
+                    include_full_sheet=include_full_sheet,
+                    include_qa_tasks=include_qa_tasks,
+                    source_root=self._source_input_dir,
                 )
                 error = None
             except Exception as exc:
@@ -2605,10 +4026,18 @@ class QwenAnnotationWindow(ctk.CTkToplevel):
             return
 
         splits = summary["split_counts"]
+        dup = summary.get("duplicates_detected") or {}
+        dup_note = (
+            f"\nSkipped duplicate crops: {dup.get('skipped_duplicate_crops_count', 0)}"
+            if dup.get("skipped_duplicate_crops_count")
+            else ""
+        )
         msg = (
             f"Export complete: {summary['total_samples']} sample(s) across "
             f"{summary['unique_source_drawings']} unique source drawing(s).\n\n"
-            f"train: {splits.get('train', 0)} | val: {splits.get('val', 0)} | test: {splits.get('test', 0)}\n\n"
+            f"train: {splits.get('train', 0)} | val: {splits.get('val', 0)} | test: {splits.get('test', 0)}"
+            f"{dup_note}\n\n"
+            f"Manifests: dataset_manifest.json & split_manifest.json\n"
             f"Folder:\n{output_dir}\n\nOpen export folder now?"
         )
         self._set_footer_status(

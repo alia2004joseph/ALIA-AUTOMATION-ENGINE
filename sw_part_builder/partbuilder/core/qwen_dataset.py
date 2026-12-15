@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 from collections import Counter
+import copy
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -9,7 +11,33 @@ import random
 import re
 from typing import Any
 
-
+from .annotation_schema_v2 import (
+    LEGACY_PROJECTION_STATES,
+    SCHEMA_VERSION_V1,
+    SCHEMA_VERSION_V2,
+    VALID_ASSOCIATION_STATUSES,
+    VALID_DIMENSION_TYPES,
+    VALID_LINE_ROLES,
+    VALID_PRIMITIVE_TYPES,
+    VALID_PROJECTION_STATES,
+    VALID_RELATIONSHIP_TYPES,
+    VALID_VERIFICATION_STATUSES,
+    bbox_to_dict,
+    bbox_to_list,
+    build_v2_envelope_from_record,
+    classify_safe_feature_candidates,
+    crop_to_page_bbox,
+    detect_projection_evidence,
+    extract_coordinate_context,
+    geometry_to_crop_space,
+    is_legacy_v1_record,
+    page_to_crop_bbox,
+    parse_structured_dimension,
+    sync_legacy_target_from_v2,
+    validate_geometry_entity,
+    validate_relationship,
+    validate_structured_dimension,
+)
 from .cad_symbol_recovery import (
     analyze_view_geometry_features,
     extract_extra_cad_annotations,
@@ -22,10 +50,11 @@ QWEN_SYSTEM_PROMPT = (
     "You are an engineering drawing parser. Return only compact valid JSON matching the "
     "requested schema. Keep written dimensions separate from 2D sketch entities, never treat "
     "hatching or dimension/center lines as part geometry, and output 'unknown' or null when "
-    "a field is not supported by the image. "
+    "a field is not explicitly established by the image. "
     "CAD symbol & feature semantics (ASME Y14.5 / ISO 129-1 / SolidWorks): "
-    "'Ø' = circular diameter (through_hole if THRU/full depth, blind_hole if '↧' depth, or boss); "
-    "'R' or 'TYP' = arc/corner radius ('fillet' or round); "
+    "'Ø' = circular diameter ('circular_feature'; 'through_hole' only with explicit THRU/cut evidence, "
+    "'blind_hole' if '↧' depth); "
+    "'R' or 'TYP' = arc/corner radius ('radius_dimension'; 'fillet' when curved corner arc or FILLET/ROUND note exists); "
     "'C<n>', '<d>x45°', or '<a>x<b>' = straight beveled edge ('chamfer'); "
     "'CBORE'/'⌴'/'SF' = flat-bottom stepped recess ('counterbore'); "
     "'CSK'/'⌵' = conical hole entry ('countersink'); "
@@ -38,7 +67,7 @@ TASK_PROMPTS: dict[str, str] = {
         "Analyze this orthographic engineering drawing image. Return compact JSON with keys: "
         "view_type, is_2d_sketch_source, projection_standard, views (list of view_id, role, "
         "bbox_2d, dimensions, sketch_entities). Use absolute pixel [x1, y1, x2, y2] coordinates "
-        "for bbox_2d."
+        "for bbox_2d and output 'unknown' when projection or role is not established."
     ),
     "section": (
         "Analyze this section view image. Return compact JSON with keys: view_type, "
@@ -51,6 +80,15 @@ TASK_PROMPTS: dict[str, str] = {
     "isometric": (
         "Classify this engineering drawing view image. Return compact JSON with keys: "
         "view_type, is_2d_sketch_source, topology_summary."
+    ),
+    "full_sheet_context": (
+        "Analyze the full engineering drawing sheet together with the highlighted region crop(s). "
+        "Return compact JSON establishing sheet projection_standard, views, cross-view relationships, "
+        "verified geometry/dimensions count, and unresolved items."
+    ),
+    "qa_grounding": (
+        "Answer the engineering drawing inspection question using ONLY verified drawing evidence. "
+        "Return compact JSON with keys: task, answer, established, uncertainty, evidence."
     ),
 }
 
@@ -65,16 +103,13 @@ VALID_VIEW_ROLES = frozenset({
     "unknown",
 })
 
-VALID_PROJECTION_STANDARDS = frozenset({
-    "third_angle",
-    "first_angle",
-    "single_view",
-    "unknown",
-})
+VALID_PROJECTION_STANDARDS = LEGACY_PROJECTION_STATES
+ACTIVE_PROJECTION_STANDARDS: tuple[str, ...] = ("unknown", "first_angle", "third_angle")
 
 DEFAULT_IMAGE_FACTOR = 28
 DEFAULT_MIN_PIXELS = 256 * 28 * 28   # 200,704 px
 DEFAULT_MAX_PIXELS = 784 * 28 * 28   # 614,656 px (~784x784 cap for CPU-friendly 6470b inference)
+FULL_SHEET_MAX_PIXELS = 1280 * 1280  # 1,638,400 px for readable full-sheet context
 
 _SCALE_IN_TEXT_RE = re.compile(r"\bSCALE\s+(\d+\s*:\s*\d+)\b", re.IGNORECASE)
 
@@ -174,7 +209,11 @@ def build_draft_annotation_from_metadata(
     meta: dict[str, Any],
     dataset_root: Path,
 ) -> dict[str, Any] | None:
-    """Create one pre-filled draft Qwen annotation record from batch_dataset metadata."""
+    """Create one pre-filled Schema v2.0 draft annotation record from batch_dataset metadata.
+
+    Projection defaults strictly to 'unknown' unless explicitly evidenced in metadata;
+    inferred roles are recorded as editable suggestions rather than verified truths.
+    """
     image_id = str(meta.get("image_id") or "")
     status = str(meta.get("extraction_status") or "")
     if status not in {"accepted", "preserved_other_view"}:
@@ -191,25 +230,54 @@ def build_draft_annotation_from_metadata(
 
     view_category = str(meta.get("view_category") or "")
     crop_coords = meta.get("crop_coordinates") or {}
+    orig_dims = meta.get("original_image_dimensions") or {}
+    coord_ctx = {
+        "canonical_space": "original_page_px",
+        "page_width_px": max(crop_w, int(orig_dims.get("width") or (float(crop_coords.get("x", 0.0)) + crop_w))),
+        "page_height_px": max(crop_h, int(orig_dims.get("height") or (float(crop_coords.get("y", 0.0)) + crop_h))),
+        "crop_x": float(crop_coords.get("x", 0.0)),
+        "crop_y": float(crop_coords.get("y", 0.0)),
+        "crop_width": crop_w,
+        "crop_height": crop_h,
+    }
 
+    proj_detect = detect_projection_evidence(metadata=meta)
+    projection_standard = proj_detect["projection_standard"]
+    projection_status = "unresolved" if projection_standard == "unknown" else "suggested"
+
+    v2_views: list[dict[str, Any]] = []
     if view_category == "orthographic":
         task = "orthographic_sheet"
         included = list(meta.get("included_views") or [])
-        projection_standard = "single_view" if len(included) == 1 else "third_angle"
         views_payload = []
         for idx, view in enumerate(included, start=1):
+            vid = str(view.get("view_id") or f"view-{idx:02d}")
             bbox_2d = _view_bbox_in_crop_px(
                 view.get("bbox_px") or {},
                 crop_coords,
                 crop_w,
                 crop_h,
             )
+            suggested = "front" if len(included) == 1 else "unknown"
+            role = "front" if len(included) == 1 else "unknown"
             views_payload.append({
-                "view_id": str(view.get("view_id") or f"view-{idx:02d}"),
-                "role": "front" if len(included) == 1 else "unknown",
+                "view_id": vid,
+                "role": role,
+                "suggested_role": suggested,
                 "bbox_2d": bbox_2d,
                 "dimensions": [],
                 "sketch_entities": [],
+            })
+            page_box = crop_to_page_bbox(bbox_2d, coord_ctx)
+            v2_views.append({
+                "view_id": vid,
+                "view_type": "orthographic",
+                "view_role": role,
+                "suggested_role": suggested,
+                "role_status": "suggested" if suggested != "unknown" else "unresolved",
+                "bbox": bbox_to_dict(page_box) or {},
+                "bbox_crop_2d": list(bbox_2d),
+                "verification_status": "unverified",
             })
         target: dict[str, Any] = {
             "view_type": "orthographic_sheet",
@@ -256,8 +324,22 @@ def build_draft_annotation_from_metadata(
     else:
         return None
 
+    if not v2_views:
+        full_crop = [0, 0, crop_w, crop_h]
+        page_box = crop_to_page_bbox(full_crop, coord_ctx)
+        v2_views = [{
+            "view_id": "view-01",
+            "view_type": task,
+            "view_role": task,
+            "suggested_role": task,
+            "role_status": "suggested",
+            "bbox": bbox_to_dict(page_box) or {},
+            "bbox_crop_2d": full_crop,
+            "verification_status": "unverified" if review_status == "draft" else "detected",
+        }]
+
     return {
-        "schema_version": 1,
+        "schema_version": SCHEMA_VERSION_V2,
         "image_id": image_id,
         "task": task,
         "source_drawing_id": str(meta.get("source_drawing_id") or image_id),
@@ -265,6 +347,29 @@ def build_draft_annotation_from_metadata(
         "image_rel_path": rel_image,
         "image_size_px": {"width": crop_w, "height": crop_h},
         "review_status": review_status,
+        "source": {
+            "source_drawing_id": str(meta.get("source_drawing_id") or image_id),
+            "source_file": str(meta.get("source_filename") or ""),
+            "source_reference": str(meta.get("source_reference") or ""),
+            "page_number": int(meta.get("page_number") or 1),
+            "image_id": image_id,
+            "image_rel_path": rel_image,
+        },
+        "coordinate_context": coord_ctx,
+        "drawing": {
+            "projection_standard": projection_standard,
+            "projection_status": projection_status,
+            "projection_evidence": list(proj_detect.get("evidence") or []),
+            "units": "mm",
+        },
+        "views": v2_views,
+        "geometry": [],
+        "dimensions": [],
+        "relationships": [],
+        "suggested_features": [],
+        "feature_evidence": {},
+        "verified_features": [],
+        "rejected_features": [],
         "target": target,
     }
 
@@ -347,15 +452,29 @@ def validate_qwen_annotation(
     *,
     require_verified: bool = True,
 ) -> list[str]:
-    """Return validation error messages for one Qwen annotation record."""
+    """Return comprehensive validation errors across v1 and Schema v2.0 fields."""
     errors: list[str] = []
-    image_id = str(record.get("image_id") or "<unknown>")
+    image_id = str(record.get("image_id") or "").strip()
+    if not image_id:
+        errors.append("Annotation record is missing required 'image_id'.")
+        image_id = "<unknown>"
+
+    src_drawing_id = str(
+        record.get("source_drawing_id")
+        or (record.get("source") or {}).get("source_drawing_id")
+        or ""
+    ).strip()
+    if not src_drawing_id:
+        errors.append(f"{image_id}: missing source_drawing_id.")
+
     task = str(record.get("task") or "")
-    if task not in TASK_PROMPTS:
+    if task not in {"orthographic_sheet", "section", "detail", "isometric"}:
         errors.append(f"{image_id}: invalid task '{task}'.")
         return errors
 
     review_status = str(record.get("review_status") or "")
+    if review_status not in VALID_REVIEW_STATUSES:
+        errors.append(f"{image_id}: unsupported review_status '{review_status}'.")
     if require_verified and review_status not in {"verified", "auto_seeded"}:
         errors.append(
             f"{image_id}: review_status is '{review_status}', expected 'verified' before export."
@@ -381,12 +500,18 @@ def validate_qwen_annotation(
         errors.append(f"{image_id}: target must be a JSON object.")
         return errors
 
+    seen_view_ids: set[str] = set()
     if task == "orthographic_sheet":
         if target.get("view_type") != "orthographic_sheet":
             errors.append(f"{image_id}: target.view_type must be 'orthographic_sheet'.")
         if target.get("is_2d_sketch_source") is not True:
             errors.append(f"{image_id}: orthographic_sheet must have is_2d_sketch_source=true.")
-        proj = str(target.get("projection_standard") or "")
+        proj = str(
+            (record.get("drawing") or {}).get("projection_standard")
+            or target.get("projection_standard")
+            or "unknown"
+        )
+        # Never block save/verify solely because projection_standard is 'unknown'
         if proj not in VALID_PROJECTION_STANDARDS:
             errors.append(f"{image_id}: invalid projection_standard '{proj}'.")
         views = target.get("views")
@@ -397,6 +522,14 @@ def validate_qwen_annotation(
             if not isinstance(view, dict):
                 errors.append(f"{image_id}: view[{idx}] is not an object.")
                 continue
+            vid = str(view.get("view_id") or "").strip()
+            if not vid:
+                errors.append(f"{image_id}: view[{idx}] missing view_id.")
+            elif vid in seen_view_ids:
+                errors.append(f"{image_id}: duplicate view_id '{vid}'.")
+            else:
+                seen_view_ids.add(vid)
+
             role = str(view.get("role") or "")
             if role not in VALID_VIEW_ROLES:
                 errors.append(f"{image_id}: view[{idx}] has invalid role '{role}'.")
@@ -450,7 +583,90 @@ def validate_qwen_annotation(
         if target.get("is_2d_sketch_source") is not False:
             errors.append(f"{image_id}: isometric must have is_2d_sketch_source=false.")
 
+    # Schema v2.0 spatial geometry, structured dimensions, and cross-view relationships checks
+    if not seen_view_ids:
+        for v in record.get("views") or []:
+            if isinstance(v, dict) and v.get("view_id"):
+                seen_view_ids.add(str(v["view_id"]))
+
+    coord_ctx = extract_coordinate_context(record)
+    page_bounds = (
+        int(coord_ctx.get("page_width_px") or width),
+        int(coord_ctx.get("page_height_px") or height),
+    )
+
+    seen_geo_ids: set[str] = set()
+    for ent in record.get("geometry") or []:
+        if not isinstance(ent, dict):
+            errors.append(f"{image_id}: geometry item must be an object.")
+            continue
+        eid = str(ent.get("entity_id") or "").strip()
+        if eid:
+            if eid in seen_geo_ids:
+                errors.append(f"{image_id}: duplicate geometry entity_id '{eid}'.")
+            seen_geo_ids.add(eid)
+        for err in validate_geometry_entity(
+            ent,
+            bounds_wh=page_bounds,
+            valid_view_ids=seen_view_ids or None,
+        ):
+            errors.append(f"{image_id}: {err}")
+
+    seen_dim_ids: set[str] = set()
+    for dim in record.get("dimensions") or []:
+        if not isinstance(dim, dict):
+            errors.append(f"{image_id}: dimensions entry in v2 list must be an object.")
+            continue
+        did = str(dim.get("dimension_id") or "").strip()
+        if did:
+            if did in seen_dim_ids:
+                errors.append(f"{image_id}: duplicate dimension_id '{did}'.")
+            seen_dim_ids.add(did)
+        for err in validate_structured_dimension(
+            dim,
+            valid_view_ids=seen_view_ids or None,
+            valid_geometry_ids=seen_geo_ids,
+            bounds_wh=page_bounds,
+        ):
+            errors.append(f"{image_id}: {err}")
+
+    seen_rel_ids: set[str] = set()
+    for rel in record.get("relationships") or []:
+        if not isinstance(rel, dict):
+            errors.append(f"{image_id}: relationship item must be an object.")
+            continue
+        rid = str(rel.get("relationship_id") or "").strip()
+        if rid:
+            if rid in seen_rel_ids:
+                errors.append(f"{image_id}: duplicate relationship_id '{rid}'.")
+            seen_rel_ids.add(rid)
+        for err in validate_relationship(
+            rel,
+            valid_view_ids=seen_view_ids or None,
+            valid_geometry_ids=seen_geo_ids or None,
+        ):
+            errors.append(f"{image_id}: {err}")
+
     return errors
+
+
+def canonical_drawing_split_key(record: dict[str, Any]) -> str:
+    """Normalize the original source drawing / part identity for leakage-free dataset splitting."""
+    src_block = record.get("source") or {}
+    did = str(
+        record.get("source_drawing_id")
+        or src_block.get("source_drawing_id")
+        or ""
+    ).strip()
+    if did:
+        return did.lower()
+    fname = str(
+        record.get("source_filename")
+        or src_block.get("source_file")
+        or record.get("image_id")
+        or "unknown"
+    ).strip()
+    return Path(fname).stem.lower()
 
 
 def _assign_drawing_splits(
@@ -481,6 +697,473 @@ def _assign_drawing_splits(
     return splits
 
 
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def detect_duplicate_records(
+    entries: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Detect duplicate source drawings across collections and repeated crops (by image hash / box)."""
+    seen_image_hashes: dict[str, dict[str, Any]] = {}
+    seen_crop_keys: dict[tuple[str, tuple[int, int, int, int] | None], dict[str, Any]] = {}
+    drawing_collections: dict[str, set[str]] = {}
+
+    duplicate_drawings: list[dict[str, Any]] = []
+    repeated_crops: list[dict[str, Any]] = []
+    kept: list[dict[str, Any]] = []
+
+    for entry in entries:
+        rec = entry["record"]
+        dataset_root: Path = entry["dataset_root"]
+        collection_name = str(entry.get("collection_name") or dataset_root.name)
+        image_id = str(rec.get("image_id") or "")
+        draw_key = canonical_drawing_split_key(rec)
+        drawing_collections.setdefault(draw_key, set()).add(collection_name)
+
+        src_img = dataset_root / str(rec.get("image_rel_path") or "")
+        img_hash = _sha256_file(src_img) if src_img.is_file() else ""
+        cc = (rec.get("coordinate_context") or {})
+        crop_sig: tuple[int, int, int, int] | None = None
+        if int(cc.get("crop_width", 0) or 0) > 0:
+            crop_sig = (
+                int(round(float(cc.get("crop_x", 0.0)))),
+                int(round(float(cc.get("crop_y", 0.0)))),
+                int(cc.get("crop_width", 0)),
+                int(cc.get("crop_height", 0)),
+            )
+
+        is_dup_crop = False
+        if img_hash and img_hash in seen_image_hashes:
+            first = seen_image_hashes[img_hash]
+            repeated_crops.append({
+                "reason": "identical_image_hash",
+                "image_id": image_id,
+                "collection": collection_name,
+                "duplicate_of_image_id": first["image_id"],
+                "duplicate_of_collection": first["collection"],
+                "sha256": img_hash,
+            })
+            is_dup_crop = True
+        elif crop_sig is not None and (draw_key, crop_sig) in seen_crop_keys:
+            first = seen_crop_keys[(draw_key, crop_sig)]
+            repeated_crops.append({
+                "reason": "repeated_crop_region",
+                "image_id": image_id,
+                "collection": collection_name,
+                "duplicate_of_image_id": first["image_id"],
+                "duplicate_of_collection": first["collection"],
+                "crop_signature": list(crop_sig),
+            })
+            is_dup_crop = True
+
+        if not is_dup_crop:
+            info = {"image_id": image_id, "collection": collection_name}
+            if img_hash:
+                seen_image_hashes[img_hash] = info
+            if crop_sig is not None:
+                seen_crop_keys[(draw_key, crop_sig)] = info
+            kept.append(entry)
+
+    for dkey, cols in sorted(drawing_collections.items()):
+        if len(cols) > 1:
+            duplicate_drawings.append({
+                "drawing_key": dkey,
+                "collections": sorted(cols),
+            })
+
+    return {
+        "duplicate_drawings": duplicate_drawings,
+        "repeated_crops": repeated_crops,
+        "kept_entries": kept,
+    }
+
+
+def _scale_geometry_for_export(
+    entity: dict[str, Any],
+    src_size: tuple[int, int],
+    dst_size: tuple[int, int],
+    coord_ctx: dict[str, Any],
+) -> dict[str, Any]:
+    crop_ent = geometry_to_crop_space(entity, coord_ctx)
+    sx = dst_size[0] / float(max(1, src_size[0]))
+    sy = dst_size[1] / float(max(1, src_size[1]))
+    s_avg = (sx + sy) / 2.0
+    coords = crop_ent.get("coordinates") or {}
+    params = crop_ent.get("parameters") or {}
+    ptype = str(crop_ent.get("primitive_type") or "")
+    scaled_coords: dict[str, Any] = {}
+    scaled_params: dict[str, Any] = dict(params)
+
+    def _spt(pt: Any) -> list[float]:
+        return [round(float(pt[0]) * sx, 1), round(float(pt[1]) * sy, 1)]
+
+    if ptype == "line":
+        if "start" in coords:
+            scaled_coords["start"] = _spt(coords["start"])
+        if "end" in coords:
+            scaled_coords["end"] = _spt(coords["end"])
+    elif ptype in {"circle", "arc", "ellipse"}:
+        if "center" in coords:
+            scaled_coords["center"] = _spt(coords["center"])
+        if "radius" in scaled_params:
+            scaled_params["radius"] = round(float(scaled_params["radius"]) * s_avg, 1)
+        if "rx" in scaled_params:
+            scaled_params["rx"] = round(float(scaled_params["rx"]) * sx, 1)
+        if "ry" in scaled_params:
+            scaled_params["ry"] = round(float(scaled_params["ry"]) * sy, 1)
+    elif ptype == "polyline":
+        scaled_coords["points"] = [_spt(p) for p in (coords.get("points") or []) if len(p) >= 2]
+    elif ptype == "rectangle":
+        if "p1" in coords:
+            scaled_coords["p1"] = _spt(coords["p1"])
+        if "p2" in coords:
+            scaled_coords["p2"] = _spt(coords["p2"])
+
+    return {
+        "entity_id": crop_ent.get("entity_id"),
+        "source_view_id": crop_ent.get("source_view_id"),
+        "primitive_type": ptype,
+        "line_role": crop_ent.get("line_role", "unknown"),
+        "semantic_class": crop_ent.get("semantic_class", "unspecified"),
+        "coordinates": scaled_coords,
+        "parameters": scaled_params,
+        "verification_status": crop_ent.get("verification_status"),
+    }
+
+
+def generate_qwen_instruction_qa_samples(
+    v2_record: dict[str, Any],
+    *,
+    exported_crop_rel: str,
+    crop_src_size: tuple[int, int],
+    crop_dst_size: tuple[int, int],
+    full_sheet_rel: str | None = None,
+    full_sheet_src_size: tuple[int, int] | None = None,
+    full_sheet_dst_size: tuple[int, int] | None = None,
+) -> list[dict[str, Any]]:
+    """Generate grounded JSON QA samples across the 10 training objectives without inventing facts."""
+    samples: list[dict[str, Any]] = []
+    image_id = str(v2_record.get("image_id") or "")
+    drawing_id = str(v2_record.get("source_drawing_id") or image_id)
+    task = str(v2_record.get("task") or "")
+    drawing = v2_record.get("drawing") or {}
+    coord_ctx = v2_record.get("coordinate_context") or extract_coordinate_context(v2_record)
+
+    proj_std = str(drawing.get("projection_standard") or "unknown")
+    proj_status = str(drawing.get("projection_status") or ("unresolved" if proj_std == "unknown" else "suggested"))
+    proj_evidence = list(drawing.get("projection_evidence") or [])
+
+    views = list(v2_record.get("views") or [])
+    geoms = list(v2_record.get("geometry") or [])
+    dims = list(v2_record.get("dimensions") or [])
+    rels = list(v2_record.get("relationships") or [])
+    verified_geoms = [g for g in geoms if str(g.get("verification_status") or "") in {"reviewed", "verified"}]
+    verified_dims = [d for d in dims if str(d.get("verification_status") or "") in {"reviewed", "verified"}]
+    unresolved_dims = [
+        d for d in dims
+        if str(d.get("association_status") or "unresolved") == "unresolved"
+        or str(d.get("verification_status") or "") in {"detected", "suggested", "unresolved"}
+    ]
+    verified_feats = list(v2_record.get("verified_features") or [])
+    suggested_feats = list(v2_record.get("suggested_features") or [])
+    feat_ev = dict(v2_record.get("feature_evidence") or {})
+
+    def _emit_qa(suffix: str, q_type: str, prompt_q: str, answer_obj: dict[str, Any], imgs: list[str], sz: tuple[int, int]) -> None:
+        img_tags = "\n".join("<image>" for _ in imgs)
+        samples.append({
+            "id": f"{image_id}__qa_{suffix}",
+            "task": "qa_grounding",
+            "qa_objective": q_type,
+            "source_drawing_id": drawing_id,
+            "schema_version": SCHEMA_VERSION_V2,
+            "images": imgs,
+            "image_size_px": {"width": sz[0], "height": sz[1]},
+            "messages": [
+                {"role": "system", "content": QWEN_SYSTEM_PROMPT},
+                {"role": "user", "content": f"{img_tags}\n{prompt_q}"},
+                {"role": "assistant", "content": json.dumps(answer_obj, ensure_ascii=False, separators=(",", ":"))},
+            ],
+        })
+
+    # 1 + 2. View classification & view-role interpretation
+    verified_roles = [
+        {
+            "view_id": v.get("view_id"),
+            "view_type": v.get("view_type"),
+            "view_role": v.get("view_role"),
+            "role_status": v.get("role_status"),
+        }
+        for v in views
+        if str(v.get("view_role") or "unknown") != "unknown"
+    ]
+    _emit_qa(
+        "views_roles",
+        "view_classification_and_roles",
+        "Which views and verified view roles are present in this drawing crop?",
+        {
+            "task": "view_classification_and_roles",
+            "drawing_category": task,
+            "is_2d_sketch_source": task != "isometric",
+            "established_views": verified_roles,
+            "unresolved_view_ids": [v.get("view_id") for v in views if str(v.get("view_role") or "unknown") == "unknown"],
+            "evidence": "verified_view_layout" if verified_roles else "role_unverified",
+        },
+        [exported_crop_rel],
+        crop_dst_size,
+    )
+
+    # 3. Projection convention & explicit evidence
+    _emit_qa(
+        "projection",
+        "projection_convention",
+        "What is the projection convention, if explicitly established by the drawing?",
+        {
+            "task": "projection_convention",
+            "projection_standard": proj_std,
+            "projection_status": proj_status,
+            "established": proj_std != "unknown" and proj_status in {"explicit", "verified"},
+            "evidence": proj_evidence if proj_evidence else "no_explicit_projection_symbol_or_note",
+        },
+        [exported_crop_rel],
+        crop_dst_size,
+    )
+
+    # 4. Geometry identification & line roles (only when reviewed/verified geometry exists)
+    if verified_geoms:
+        scaled_geoms = [
+            _scale_geometry_for_export(g, crop_src_size, crop_dst_size, coord_ctx)
+            for g in verified_geoms
+        ]
+        _emit_qa(
+            "geometry",
+            "geometry_identification",
+            "List the verified 2D geometric primitives and their drafting line roles.",
+            {
+                "task": "geometry_identification",
+                "geometry_entities": scaled_geoms,
+                "line_roles_present": sorted({str(g.get("line_role") or "unknown") for g in scaled_geoms}),
+            },
+            [exported_crop_rel],
+            crop_dst_size,
+        )
+
+    # 5 + 6. Dimension reading & verified dim-to-geometry associations
+    if verified_dims:
+        dim_items = [
+            {
+                "dimension_id": d.get("dimension_id"),
+                "raw_text": d.get("raw_text"),
+                "dimension_type": d.get("dimension_type"),
+                "parsed_value": d.get("parsed_value"),
+                "unit": d.get("unit"),
+                "tolerance": d.get("tolerance"),
+                "target_geometry_id": d.get("target_geometry_id"),
+                "association_status": d.get("association_status"),
+            }
+            for d in verified_dims
+        ]
+        _emit_qa(
+            "dimensions",
+            "dimension_reading_and_association",
+            "Extract the verified engineering dimensions and any verified geometry associations.",
+            {
+                "task": "dimension_reading_and_association",
+                "dimensions": dim_items,
+                "verified_associations": [d for d in dim_items if d["association_status"] == "verified" and d["target_geometry_id"]],
+            },
+            [exported_crop_rel],
+            crop_dst_size,
+        )
+
+    # 7. Safe engineering feature interpretation & evidence
+    if verified_feats or suggested_feats:
+        _emit_qa(
+            "features",
+            "feature_interpretation_evidence",
+            "What engineering features are established vs only suggested from visible evidence?",
+            {
+                "task": "feature_interpretation_evidence",
+                "verified_features": verified_feats,
+                "suggested_unverified_features": [f for f in suggested_feats if f not in verified_feats],
+                "feature_evidence": feat_ev,
+                "safety_note": "Diameter callouts without THRU/cut geometry remain circular_feature; radius callouts without arc evidence remain radius_dimension.",
+            },
+            [exported_crop_rel],
+            crop_dst_size,
+        )
+
+    # 8. Cross-view correspondence (verified relationships only)
+    verified_rels = [r for r in rels if str(r.get("verification_status") or "") in {"reviewed", "verified"}]
+    if verified_rels:
+        _emit_qa(
+            "relationships",
+            "cross_view_correspondence",
+            "Identify the verified cross-view relationships on this drawing.",
+            {
+                "task": "cross_view_correspondence",
+                "relationships": verified_rels,
+            },
+            [full_sheet_rel, exported_crop_rel] if full_sheet_rel else [exported_crop_rel],
+            full_sheet_dst_size or crop_dst_size,
+        )
+
+    # 9. Uncertainty recognition (never fabricate answers for unresolved items)
+    uncertainties: list[str] = []
+    if proj_std == "unknown":
+        uncertainties.append("projection_standard_unknown")
+    if any(str(v.get("view_role") or "unknown") == "unknown" for v in views):
+        uncertainties.append("view_role_unverified")
+    if unresolved_dims:
+        uncertainties.append("dimension_to_geometry_unresolved")
+    if not verified_geoms and task != "isometric":
+        uncertainties.append("geometric_primitives_not_annotated")
+    if uncertainties:
+        _emit_qa(
+            "uncertainty",
+            "uncertainty_recognition",
+            "Which geometric, projection, or dimension details remain uncertain or unresolved?",
+            {
+                "task": "uncertainty_recognition",
+                "uncertain_fields": uncertainties,
+                "unresolved_dimension_ids": [d.get("dimension_id") for d in unresolved_dims],
+                "do_not_guess": True,
+            },
+            [exported_crop_rel],
+            crop_dst_size,
+        )
+
+    # 10. Full-sheet + crop multi-image drawing-level context sample
+    if full_sheet_rel and full_sheet_src_size and full_sheet_dst_size:
+        crop_page_box = [
+            coord_ctx.get("crop_x", 0.0),
+            coord_ctx.get("crop_y", 0.0),
+            coord_ctx.get("crop_x", 0.0) + coord_ctx.get("crop_width", crop_src_size[0]),
+            coord_ctx.get("crop_y", 0.0) + coord_ctx.get("crop_height", crop_src_size[1]),
+        ]
+        scaled_sheet_box = scale_bbox_2d(crop_page_box, full_sheet_src_size, full_sheet_dst_size)
+        sheet_payload = {
+            "view_type": "full_sheet_context",
+            "source_drawing_id": drawing_id,
+            "focus_image_id": image_id,
+            "focus_crop_bbox_on_sheet": scaled_sheet_box,
+            "projection_standard": proj_std,
+            "projection_status": proj_status,
+            "views": verified_roles,
+            "relationships": verified_rels,
+            "verified_features": verified_feats,
+            "unresolved_count": len(unresolved_dims),
+        }
+        samples.append({
+            "id": f"{image_id}__full_sheet",
+            "task": "full_sheet_context",
+            "source_drawing_id": drawing_id,
+            "schema_version": SCHEMA_VERSION_V2,
+            "images": [full_sheet_rel, exported_crop_rel],
+            "image_size_px": {"width": full_sheet_dst_size[0], "height": full_sheet_dst_size[1]},
+            "messages": [
+                {"role": "system", "content": QWEN_SYSTEM_PROMPT},
+                {"role": "user", "content": f"<image>\n<image>\n{TASK_PROMPTS['full_sheet_context']}"},
+                {"role": "assistant", "content": json.dumps(sheet_payload, ensure_ascii=False, separators=(",", ":"))},
+            ],
+        })
+
+    return samples
+
+
+def _render_full_sheet_asset(
+    record: dict[str, Any],
+    dataset_root: Path,
+    source_root: Path | None,
+    dest_path: Path,
+    *,
+    max_pixels: int = FULL_SHEET_MAX_PIXELS,
+) -> tuple[tuple[int, int], tuple[int, int]] | None:
+    """Resolve and write a factor-28 resized full-sheet context image once per drawing, if found."""
+    from PIL import Image
+
+    meta_path = dataset_root / "metadata" / f"{record.get('image_id', '')}.json"
+    meta = _read_json(meta_path) if meta_path.is_file() else {}
+    src_block = record.get("source") or {}
+    orig_dims = meta.get("original_image_dimensions") or {}
+    cc = record.get("coordinate_context") or {}
+    page_num = int(meta.get("page_number") or src_block.get("page_number") or 1)
+
+    candidate_path: Path | None = None
+    # 1. Explicit local full-page asset if saved under source_pages/
+    sp_rel = meta.get("source_page_image_path")
+    if sp_rel and (dataset_root / str(sp_rel)).is_file():
+        candidate_path = (dataset_root / str(sp_rel)).resolve()
+
+    # 2. Resolve from source_root
+    if candidate_path is None and source_root is not None and source_root.is_dir():
+        ref = str(meta.get("source_reference") or src_block.get("source_reference") or "").strip()
+        fname = str(meta.get("source_filename") or src_block.get("source_file") or record.get("source_filename") or "").strip()
+        if ref:
+            p = Path(ref) if Path(ref).is_absolute() else (source_root / ref)
+            if p.is_file():
+                candidate_path = p.resolve()
+        if candidate_path is None and fname:
+            direct = source_root / fname
+            if direct.is_file():
+                candidate_path = direct.resolve()
+            else:
+                for found in source_root.rglob(fname):
+                    if found.is_file():
+                        candidate_path = found.resolve()
+                        break
+
+    if candidate_path is None:
+        return None
+
+    page_img: Any = None
+    try:
+        if candidate_path.suffix.lower() == ".pdf":
+            try:
+                import pdfplumber
+            except ImportError:
+                return None
+            with pdfplumber.open(candidate_path) as pdf:
+                if not pdf.pages:
+                    return None
+                p_idx = max(0, min(len(pdf.pages) - 1, page_num - 1))
+                page_img = pdf.pages[p_idx].to_image(resolution=150).original.convert("RGB")
+        else:
+            with Image.open(candidate_path) as im:
+                page_img = im.convert("RGB")
+    except Exception:
+        if page_img is not None:
+            page_img.close()
+        return None
+
+    if page_img is None:
+        return None
+
+    try:
+        actual_w, actual_h = page_img.size
+        src_w = int(orig_dims.get("width") or cc.get("page_width_px") or actual_w)
+        src_h = int(orig_dims.get("height") or cc.get("page_height_px") or actual_h)
+        dst_w, dst_h = smart_resize_dimensions(
+            actual_w, actual_h, min_pixels=DEFAULT_MIN_PIXELS, max_pixels=max_pixels
+        )
+        dest_path.parent.mkdir(parents=True, exist_ok=True)
+        if not dest_path.is_file():
+            if page_img.size != (dst_w, dst_h):
+                resample = getattr(getattr(Image, "Resampling", Image), "BICUBIC", Image.BICUBIC)
+                out_im = page_img.resize((dst_w, dst_h), resample)
+                out_im.save(dest_path, format="PNG")
+                out_im.close()
+            else:
+                page_img.save(dest_path, format="PNG")
+        return (src_w, src_h), (dst_w, dst_h)
+    finally:
+        page_img.close()
+
+
 def export_qwen_jsonl_dataset(
     annotations_dir: str | Path,
     dataset_dir: str | Path,
@@ -491,39 +1174,90 @@ def export_qwen_jsonl_dataset(
     test_ratio: float = 0.10,
     min_pixels: int = DEFAULT_MIN_PIXELS,
     max_pixels: int = DEFAULT_MAX_PIXELS,
+    full_sheet_max_pixels: int = FULL_SHEET_MAX_PIXELS,
     require_verified: bool = True,
     resize_images: bool = True,
+    include_full_sheet: bool = True,
+    include_qa_tasks: bool = True,
+    deduplicate: bool = True,
+    source_root: str | Path | None = None,
+    source_collections: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Validate annotations, resize images to exact Qwen factor-28 dimensions, and write JSONL."""
-    ann_root = Path(annotations_dir).resolve()
-    dataset_root = Path(dataset_dir).resolve()
+    """Validate annotations, deduplicate, split globally by source drawing, and export unified JSONL + manifests."""
     out_root = Path(output_dir).resolve()
-    if not ann_root.is_dir():
-        raise FileNotFoundError(f"Annotations directory does not exist: {ann_root}")
+    collections_spec: list[dict[str, Any]]
+    if source_collections:
+        collections_spec = list(source_collections)
+    else:
+        collections_spec = [{
+            "name": Path(dataset_dir).resolve().name,
+            "annotations_dir": annotations_dir,
+            "dataset_dir": dataset_dir,
+            "source_root": source_root,
+        }]
 
-    annotation_files = sorted(
-        p for p in ann_root.glob("*.json")
-        if p.name != "drafts_index.json"
-    )
-    if not annotation_files:
-        raise ValueError(f"No annotation JSON files found in: {ann_root}")
-
-    records: list[dict[str, Any]] = []
+    raw_entries: list[dict[str, Any]] = []
     all_errors: list[str] = []
-    for ann_path in annotation_files:
-        record = _read_json(ann_path)
-        errs = validate_qwen_annotation(record, dataset_root, require_verified=require_verified)
-        if errs:
-            all_errors.extend(errs)
-        records.append(record)
+    collection_provenance: list[dict[str, Any]] = []
+
+    for col in collections_spec:
+        col_name = str(col.get("name") or "collection")
+        ann_root = Path(col["annotations_dir"]).resolve()
+        d_root = Path(col["dataset_dir"]).resolve()
+        col_src_root = Path(col["source_root"]).resolve() if col.get("source_root") else None
+        if not ann_root.is_dir():
+            raise FileNotFoundError(f"Annotations directory does not exist: {ann_root}")
+
+        ann_files = sorted(
+            p for p in ann_root.glob("*.json")
+            if p.name != "drafts_index.json"
+        )
+        col_count = 0
+        for ann_path in ann_files:
+            raw_rec = _read_json(ann_path)
+            errs = validate_qwen_annotation(raw_rec, d_root, require_verified=require_verified)
+            if errs:
+                all_errors.extend(errs)
+            meta_path = d_root / "metadata" / f"{raw_rec.get('image_id', '')}.json"
+            meta = _read_json(meta_path) if meta_path.is_file() else None
+            v2_rec = build_v2_envelope_from_record(raw_rec, metadata=meta, mark_legacy_flag=False)
+            raw_entries.append({
+                "collection_name": col_name,
+                "dataset_root": d_root,
+                "source_root": col_src_root,
+                "record": raw_rec,
+                "v2_record": v2_rec,
+            })
+            col_count += 1
+        collection_provenance.append({
+            "name": col_name,
+            "annotations_dir": str(ann_root),
+            "dataset_dir": str(d_root),
+            "source_records": col_count,
+        })
+
+    if not raw_entries:
+        raise ValueError("No annotation JSON files found in the provided dataset collection(s).")
 
     if all_errors:
         preview = "\n".join(f"- {err}" for err in all_errors[:25])
         more = f"\n- ... and {len(all_errors) - 25} more" if len(all_errors) > 25 else ""
         raise ValueError(f"Annotation validation failed with {len(all_errors)} error(s):\n{preview}{more}")
 
+    if deduplicate:
+        dedup_res = detect_duplicate_records(raw_entries)
+        entries = dedup_res["kept_entries"]
+        dup_info = {
+            "duplicate_drawings": dedup_res["duplicate_drawings"],
+            "repeated_crops": dedup_res["repeated_crops"],
+            "skipped_duplicate_crops_count": len(dedup_res["repeated_crops"]),
+        }
+    else:
+        entries = raw_entries
+        dup_info = {"duplicate_drawings": [], "repeated_crops": [], "skipped_duplicate_crops_count": 0}
+
     split_by_drawing = _assign_drawing_splits(
-        [str(r["source_drawing_id"]) for r in records],
+        [canonical_drawing_split_key(e["record"]) for e in entries],
         seed=seed,
         val_ratio=val_ratio,
         test_ratio=test_ratio,
@@ -531,28 +1265,49 @@ def export_qwen_jsonl_dataset(
 
     out_root.mkdir(parents=True, exist_ok=True)
     resized_dir = out_root / "images"
+    full_sheet_dir = out_root / "full_sheets"
     if resize_images:
         resized_dir.mkdir(parents=True, exist_ok=True)
         from PIL import Image
 
     split_lines: dict[str, list[str]] = {"train": [], "val": [], "test": []}
-    task_counts: dict[str, Counter[str]] = {
-        "train": Counter(),
-        "val": Counter(),
-        "test": Counter(),
-    }
+    task_counts: dict[str, Counter[str]] = {"train": Counter(), "val": Counter(), "test": Counter()}
+    split_drawings: dict[str, set[str]] = {"train": set(), "val": set(), "test": set()}
+    split_views_cnt: Counter[str] = Counter()
+    split_geo_cnt: Counter[str] = Counter()
+    split_dim_cnt: Counter[str] = Counter()
+    split_rel_cnt: Counter[str] = Counter()
+    full_sheet_cache: dict[str, tuple[str, tuple[int, int], tuple[int, int]] | None] = {}
+    used_sample_filenames: set[str] = set()
 
-    for record in records:
-        split = split_by_drawing[str(record["source_drawing_id"])]
-        src_img_path = dataset_root / str(record["image_rel_path"])
+    for idx, entry in enumerate(entries):
+        record = entry["record"]
+        v2_rec = entry["v2_record"]
+        d_root: Path = entry["dataset_root"]
+        col_src_root: Path | None = entry.get("source_root")
+        draw_key = canonical_drawing_split_key(record)
+        split = split_by_drawing[draw_key]
+
+        split_drawings[split].add(draw_key)
+        split_views_cnt[split] += len(v2_rec.get("views") or [])
+        split_geo_cnt[split] += len(v2_rec.get("geometry") or [])
+        split_dim_cnt[split] += len(v2_rec.get("dimensions") or [])
+        split_rel_cnt[split] += len(v2_rec.get("relationships") or [])
+
+        src_img_path = d_root / str(record["image_rel_path"])
         src_w = int(record["image_size_px"]["width"])
         src_h = int(record["image_size_px"]["height"])
         dst_w, dst_h = smart_resize_dimensions(
             src_w, src_h, min_pixels=min_pixels, max_pixels=max_pixels
         )
 
+        safe_stem = str(record["image_id"])
+        if safe_stem in used_sample_filenames:
+            safe_stem = f"{entry['collection_name']}_{safe_stem}_{idx}"
+        used_sample_filenames.add(safe_stem)
+
         if resize_images:
-            dst_img_path = resized_dir / f"{record['image_id']}.png"
+            dst_img_path = resized_dir / f"{safe_stem}.png"
             with Image.open(src_img_path) as img:
                 rgb = img.convert("RGB")
                 if rgb.size != (dst_w, dst_h):
@@ -563,12 +1318,14 @@ def export_qwen_jsonl_dataset(
                     out_img = rgb
                 out_img.save(dst_img_path, format="PNG")
                 out_img.close()
-            exported_image_rel = f"images/{record['image_id']}.png"
+            exported_image_rel = f"images/{safe_stem}.png"
         else:
             exported_image_rel = str(src_img_path)
             dst_w, dst_h = src_w, src_h
 
+        # Preserve both legacy target keys AND v2 spatial grounding context on view-level sample
         target_payload = json.loads(json.dumps(record["target"]))
+        coord_ctx = v2_rec.get("coordinate_context") or extract_coordinate_context(record)
         if record["task"] == "orthographic_sheet":
             for view in target_payload.get("views", []):
                 view["bbox_2d"] = scale_bbox_2d(
@@ -577,10 +1334,33 @@ def export_qwen_jsonl_dataset(
                     (dst_w, dst_h),
                 )
 
-        sample = {
-            "id": record["image_id"],
+        # Attach structured geometry & dimensions when present in v2 record
+        if v2_rec.get("geometry"):
+            target_payload["geometry"] = [
+                _scale_geometry_for_export(g, (src_w, src_h), (dst_w, dst_h), coord_ctx)
+                for g in v2_rec["geometry"]
+            ]
+        if v2_rec.get("dimensions"):
+            scaled_dims = []
+            for d in v2_rec["dimensions"]:
+                dc = dict(d)
+                if d.get("bbox"):
+                    crop_dbox = page_to_crop_bbox(d["bbox"], coord_ctx)
+                    if crop_dbox is not None:
+                        dc["bbox"] = scale_bbox_2d(crop_dbox, (src_w, src_h), (dst_w, dst_h))
+                scaled_dims.append(dc)
+            target_payload["structured_dimensions"] = scaled_dims
+        if v2_rec.get("verified_features"):
+            target_payload["verified_features"] = list(v2_rec["verified_features"])
+        if v2_rec.get("suggested_features"):
+            target_payload["suggested_features"] = list(v2_rec["suggested_features"])
+
+        view_sample = {
+            "id": safe_stem,
             "task": record["task"],
             "source_drawing_id": record["source_drawing_id"],
+            "collection": entry["collection_name"],
+            "schema_version": str(record.get("schema_version") or SCHEMA_VERSION_V1),
             "images": [exported_image_rel],
             "image_size_px": {"width": dst_w, "height": dst_h},
             "messages": [
@@ -592,8 +1372,45 @@ def export_qwen_jsonl_dataset(
                 },
             ],
         }
-        split_lines[split].append(json.dumps(sample, ensure_ascii=False))
+        split_lines[split].append(json.dumps(view_sample, ensure_ascii=False))
         task_counts[split][record["task"]] += 1
+
+        # Optional full-sheet image resolution (cached per source drawing)
+        full_rel: str | None = None
+        fs_src_sz: tuple[int, int] | None = None
+        fs_dst_sz: tuple[int, int] | None = None
+        if include_full_sheet and resize_images:
+            if draw_key not in full_sheet_cache:
+                fs_slug = re.sub(r"[^A-Za-z0-9_.-]+", "_", draw_key).strip("_") or f"sheet_{idx}"
+                fs_dest = full_sheet_dir / f"{fs_slug}.png"
+                rendered = _render_full_sheet_asset(
+                    v2_rec,
+                    d_root,
+                    col_src_root,
+                    fs_dest,
+                    max_pixels=full_sheet_max_pixels,
+                )
+                if rendered is not None:
+                    full_sheet_cache[draw_key] = (f"full_sheets/{fs_slug}.png", rendered[0], rendered[1])
+                else:
+                    full_sheet_cache[draw_key] = None
+            fs_entry = full_sheet_cache.get(draw_key)
+            if fs_entry is not None:
+                full_rel, fs_src_sz, fs_dst_sz = fs_entry
+
+        if include_qa_tasks:
+            qa_samples = generate_qwen_instruction_qa_samples(
+                v2_rec,
+                exported_crop_rel=exported_image_rel,
+                crop_src_size=(src_w, src_h),
+                crop_dst_size=(dst_w, dst_h),
+                full_sheet_rel=full_rel,
+                full_sheet_src_size=fs_src_sz,
+                full_sheet_dst_size=fs_dst_sz,
+            )
+            for qa in qa_samples:
+                split_lines[split].append(json.dumps(qa, ensure_ascii=False))
+                task_counts[split][str(qa["task"])] += 1
 
     for split_name, lines in split_lines.items():
         (out_root / f"{split_name}.jsonl").write_text(
@@ -601,19 +1418,64 @@ def export_qwen_jsonl_dataset(
             encoding="utf-8",
         )
 
+    split_metrics = {
+        sp: {
+            "drawings": len(split_drawings[sp]),
+            "views": int(split_views_cnt[sp]),
+            "geometry_entities": int(split_geo_cnt[sp]),
+            "dimensions": int(split_dim_cnt[sp]),
+            "relationships": int(split_rel_cnt[sp]),
+            "samples": len(split_lines[sp]),
+        }
+        for sp in ("train", "val", "test")
+    }
+
     summary = {
-        "schema_version": 1,
+        "schema_version": SCHEMA_VERSION_V2,
         "seed": seed,
         "min_pixels": min_pixels,
         "max_pixels": max_pixels,
+        "full_sheet_max_pixels": full_sheet_max_pixels,
         "resize_images": resize_images,
-        "total_samples": len(records),
+        "total_records": len(entries),
+        "total_samples": sum(len(v) for v in split_lines.values()),
         "unique_source_drawings": len(split_by_drawing),
         "split_counts": {k: len(v) for k, v in split_lines.items()},
         "split_task_counts": {k: dict(sorted(v.items())) for k, v in task_counts.items()},
+        "split_metrics": split_metrics,
+        "duplicates_detected": dup_info,
     }
     (out_root / "dataset_summary.json").write_text(
         json.dumps(summary, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+
+    dataset_manifest = {
+        "schema_version": SCHEMA_VERSION_V2,
+        "seed": seed,
+        "collections": collection_provenance,
+        "total_unique_drawings": len(split_by_drawing),
+        "total_records": len(entries),
+        "total_exported_samples": sum(len(v) for v in split_lines.values()),
+        "full_sheet_images_generated": sum(1 for v in full_sheet_cache.values() if v is not None),
+        "duplicates_detected": dup_info,
+        "split_breakdown": split_metrics,
+    }
+    (out_root / "dataset_manifest.json").write_text(
+        json.dumps(dataset_manifest, indent=2, ensure_ascii=False) + "\n",
+        encoding="utf-8",
+    )
+
+    split_manifest = {
+        "schema_version": SCHEMA_VERSION_V2,
+        "seed": seed,
+        "val_ratio": val_ratio,
+        "test_ratio": test_ratio,
+        "drawing_to_split": dict(sorted(split_by_drawing.items())),
+        "split_breakdown": split_metrics,
+    }
+    (out_root / "split_manifest.json").write_text(
+        json.dumps(split_manifest, indent=2, ensure_ascii=False) + "\n",
         encoding="utf-8",
     )
     return summary
@@ -631,6 +1493,7 @@ TASK_DISPLAY_ORDER: dict[str, int] = {
 COMMON_SKETCH_ENTITY_TAGS: dict[str, tuple[str, ...]] = {
     "orthographic_sheet": (
         "outer_profile",
+        "circular_feature",
         "through_hole",
         "blind_hole",
         "counterbore",
@@ -638,6 +1501,7 @@ COMMON_SKETCH_ENTITY_TAGS: dict[str, tuple[str, ...]] = {
         "thread",
         "slot",
         "fillet",
+        "radius_dimension",
         "chamfer",
         "rib",
         "boss",
@@ -647,6 +1511,7 @@ COMMON_SKETCH_ENTITY_TAGS: dict[str, tuple[str, ...]] = {
     "section": (
         "stepped_bore",
         "through_bore",
+        "circular_feature",
         "counterbore",
         "internal_groove",
         "keyway",
@@ -654,9 +1519,11 @@ COMMON_SKETCH_ENTITY_TAGS: dict[str, tuple[str, ...]] = {
         "thread",
         "chamfer",
         "fillet",
+        "radius_dimension",
     ),
     "detail": (
         "fillet",
+        "radius_dimension",
         "chamfer",
         "undercut",
         "o_ring_groove",
@@ -1048,13 +1915,21 @@ def hit_test_bbox_handle(
 
 def infer_orthographic_view_roles(
     views: list[dict[str, Any]],
-    projection_standard: str = "third_angle",
+    projection_standard: str = "unknown",
 ) -> list[str]:
-    """Heuristically guess orthographic roles ('front', 'top', 'right', etc.) from layout."""
+    """Suggest orthographic roles ('front', 'top', 'right', etc.) when projection is known.
+
+    When projection_standard is 'unknown', never assume third-angle layout:
+    single-view suggests 'front', and multi-view leaves side/top/bottom roles as 'unknown'.
+    """
     if not views:
         return []
     if len(views) == 1:
         return ["front"]
+
+    std = str(projection_standard or "unknown").strip().lower()
+    if std not in {"first_angle", "third_angle"}:
+        return ["unknown"] * len(views)
 
     boxes: list[tuple[float, float, float, float]] = []
     for v in views:
@@ -1064,7 +1939,6 @@ def infer_orthographic_view_roles(
         h = max(1.0, y2 - y1)
         boxes.append((x1 + w / 2.0, y1 + h / 2.0, w, h))
 
-    # Anchor candidate: most orthogonal projections aligned (same row or column), tie-break by area
     def _anchor_score(idx: int) -> tuple[int, float]:
         ax, ay, aw, ah = boxes[idx]
         aligned_count = 0
@@ -1083,9 +1957,7 @@ def infer_orthographic_view_roles(
     roles[anchor_idx] = "front"
     used_roles = {"front"}
 
-    is_first = str(projection_standard or "").lower() == "first_angle"
-
-    # Sort remaining views by proximity to anchor so primary views claim cardinal roles first
+    is_first = std == "first_angle"
     other_indices = sorted(
         (i for i in range(len(views)) if i != anchor_idx),
         key=lambda i: math.hypot(boxes[i][0] - ax, boxes[i][1] - ay),
@@ -1100,17 +1972,10 @@ def infer_orthographic_view_roles(
 
         candidate: str | None = None
         if same_col and not same_row:
-            if dy < 0:
-                candidate = "bottom" if is_first else "top"
-            else:
-                candidate = "top" if is_first else "bottom"
+            candidate = ("bottom" if is_first else "top") if dy < 0 else ("top" if is_first else "bottom")
         elif same_row and not same_col:
-            if dx > 0:
-                candidate = "left" if is_first else "right"
-            else:
-                candidate = "right" if is_first else "left"
+            candidate = ("left" if is_first else "right") if dx > 0 else ("right" if is_first else "left")
         else:
-            # Diagonal or secondary offset: pick dominant axis
             if abs(dy) >= abs(dx):
                 candidate = ("bottom" if is_first else "top") if dy < 0 else ("top" if is_first else "bottom")
             else:
@@ -1127,6 +1992,30 @@ def infer_orthographic_view_roles(
     return roles
 
 
+def suggest_orthographic_view_roles(
+    views: list[dict[str, Any]],
+    projection_standard: str = "unknown",
+) -> list[dict[str, Any]]:
+    """Return structured view-role suggestions explicitly marked as unverified suggestions."""
+    roles = infer_orthographic_view_roles(views, projection_standard=projection_standard)
+    std = str(projection_standard or "unknown").strip().lower()
+    suggestions: list[dict[str, Any]] = []
+    for idx, (view, role) in enumerate(zip(views, roles), start=1):
+        vid = str(view.get("view_id") or f"view-{idx:02d}")
+        suggestions.append({
+            "view_id": vid,
+            "suggested_role": role,
+            "role_status": "suggested" if role != "unknown" else "unresolved",
+            "requires_verification": True,
+            "reason": (
+                f"inferred_from_{std}_layout"
+                if std in {"first_angle", "third_angle"}
+                else ("single_view_default_suggestion" if len(views) == 1 else "projection_standard_unknown")
+            ),
+        })
+    return suggestions
+
+
 def estimate_geometry_feature_tags(
     gray_pixels: Any,
     *,
@@ -1135,6 +2024,7 @@ def estimate_geometry_feature_tags(
     suppress_boxes: list[list[Any]] | tuple[list[Any], ...] = (),
     dimensions: list[str] = (),
     raw_words: list[dict[str, Any]] | None = None,
+    geometry_entities: list[dict[str, Any]] | None = None,
     return_evidence: bool = False,
 ) -> Any:
     """Evidence-backed 2D CAD feature tags from callouts and OCR-masked contour geometry."""
@@ -1144,6 +2034,7 @@ def estimate_geometry_feature_tags(
         suppress_boxes=suppress_boxes,
         dimensions=dimensions,
         raw_words=raw_words,
+        geometry_entities=geometry_entities,
         task=task,
     )
     if return_evidence:

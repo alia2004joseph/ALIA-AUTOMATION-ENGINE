@@ -7,10 +7,21 @@ import json
 from pathlib import Path
 from typing import Any
 
+from ..core.annotation_schema_v2 import (
+    SCHEMA_VERSION_V2,
+    build_v2_envelope_from_record,
+    classify_safe_feature_candidates,
+    detect_projection_evidence,
+    extract_coordinate_context,
+    is_legacy_v1_record,
+    parse_structured_dimension,
+    sync_legacy_target_from_v2,
+)
 from ..core.offline_ocr import get_offline_ocr_status, recognize_image_text
 from ..core.qwen_dataset import (
     DEFAULT_MAX_PIXELS,
     DEFAULT_MIN_PIXELS,
+    FULL_SHEET_MAX_PIXELS,
     build_draft_annotation_from_metadata,
     estimate_geometry_feature_tags,
     export_qwen_jsonl_dataset,
@@ -19,6 +30,7 @@ from ..core.qwen_dataset import (
     load_qwen_annotation_records,
     prepare_qwen_draft_annotations,
     save_qwen_annotation_record,
+    suggest_orthographic_view_roles,
     summarize_qwen_records,
     validate_qwen_annotation,
 )
@@ -362,7 +374,7 @@ def open_qwen_dataset_folder(
     include_isometric: bool = True,
     iso_limit: int = 30,
 ) -> dict[str, Any]:
-    """Open an orthographic_v1 dataset folder, seed missing drafts, and load records."""
+    """Open an orthographic_v1 dataset folder, seed missing drafts, and load records compatibly into v2 runtime form."""
     dataset_root = Path(dataset_dir).expanduser().resolve()
     if not dataset_root.is_dir():
         raise FileNotFoundError(f"Dataset folder does not exist: {dataset_root}")
@@ -388,11 +400,18 @@ def open_qwen_dataset_folder(
             overwrite=False,
         )
 
-    records = load_qwen_annotation_records(annotations_dir)
-    if not records:
+    raw_records = load_qwen_annotation_records(annotations_dir)
+    if not raw_records:
         raise ValueError(
             f"No Qwen annotation drafts were found or generated under {annotations_dir}."
         )
+
+    records: list[dict[str, Any]] = []
+    for raw_rec in raw_records:
+        img_id = str(raw_rec.get("image_id") or "")
+        meta = _read_json_safe(metadata_dir / f"{img_id}.json")
+        # Wrap compatibly in runtime without mutating legacy v1 files on disk until edited/saved
+        records.append(build_v2_envelope_from_record(raw_rec, metadata=meta, mark_legacy_flag=True))
 
     return {
         "dataset_dir": dataset_root,
@@ -433,15 +452,39 @@ def save_annotation_record(
     annotations_dir: str | Path | None = None,
     mark_verified: bool = False,
 ) -> tuple[bool, list[str], Path | None]:
-    """Validate and save one annotation record, optionally promoting it to verified."""
+    """Validate and save one annotation record as Schema v2.0, preserving v1 provenance."""
     dataset_root = Path(dataset_dir).resolve()
     ann_root = _annotations_root(
         dataset_root,
         Path(annotations_dir) if annotations_dir else None,
     )
-    candidate = copy.deepcopy(record)
+    meta = _read_json_safe(dataset_root / "metadata" / f"{record.get('image_id', '')}.json")
+    was_legacy = bool(record.get("_is_legacy_v1")) or is_legacy_v1_record(record)
+    legacy_ver = record.get("_legacy_schema_version", record.get("schema_version", 1))
+
+    candidate = build_v2_envelope_from_record(copy.deepcopy(record), metadata=meta, mark_legacy_flag=False)
+    candidate["schema_version"] = SCHEMA_VERSION_V2
+    if was_legacy:
+        candidate.setdefault("legacy_migrated_from", legacy_ver)
+
     if mark_verified:
         candidate["review_status"] = "verified"
+        drawing_blk = candidate.setdefault("drawing", {})
+        proj_std = str(drawing_blk.get("projection_standard") or "unknown")
+        drawing_blk["projection_status"] = "verified" if proj_std != "unknown" else "unresolved"
+        for v in candidate.get("views") or []:
+            if isinstance(v, dict):
+                v["verification_status"] = "verified"
+                if str(v.get("view_role") or "unknown") != "unknown":
+                    v["role_status"] = "verified"
+        for g in candidate.get("geometry") or []:
+            if isinstance(g, dict) and str(g.get("verification_status") or "") in {"detected", "suggested", "reviewed"}:
+                g["verification_status"] = "verified"
+        for d in candidate.get("dimensions") or []:
+            if isinstance(d, dict) and str(d.get("verification_status") or "") in {"reviewed", "verified"}:
+                d["verification_status"] = "verified"
+
+    sync_legacy_target_from_v2(candidate)
 
     errors = validate_qwen_annotation(
         candidate,
@@ -452,7 +495,10 @@ def save_annotation_record(
         return False, errors, None
 
     saved_path = save_qwen_annotation_record(candidate, ann_root)
-    record["review_status"] = candidate["review_status"]
+    # Sync updated canonical fields back onto live runtime record
+    record.clear()
+    record.update(candidate)
+    record["_is_legacy_v1"] = False
     return True, [], saved_path
 
 
@@ -784,6 +830,79 @@ def prefill_ocr_dimensions_for_record(
     }
 
 
+def _merge_structured_dimensions(
+    existing_dims: list[dict[str, Any]],
+    tokens: list[dict[str, Any]],
+    cand_strings: list[str],
+    *,
+    coord_ctx: dict[str, Any],
+    default_view_id: str | None,
+    word_source: str,
+    overwrite_existing: bool = False,
+) -> tuple[list[dict[str, Any]], int]:
+    """Merge OCR/PDF detected dimension tokens into Schema v2.0 structured dimensions without overwriting verified links."""
+    base = [] if overwrite_existing else [copy.deepcopy(d) for d in existing_dims if isinstance(d, dict)]
+    by_text: dict[str, dict[str, Any]] = {}
+    max_idx = 0
+    for d in base:
+        raw = str(d.get("raw_text") or "").strip()
+        if raw and raw not in by_text:
+            by_text[raw] = d
+        m = str(d.get("dimension_id") or "").split("_")[-1]
+        if m.isdigit():
+            max_idx = max(max_idx, int(m))
+
+    added = 0
+    tok_by_text: dict[str, dict[str, Any]] = {}
+    for tok in tokens:
+        t = str(tok.get("text") or "").strip()
+        if t and t not in tok_by_text:
+            tok_by_text[t] = tok
+
+    ordered_texts = list(tok_by_text.keys()) + [c for c in cand_strings if c not in tok_by_text]
+    for raw_text in ordered_texts:
+        tok = tok_by_text.get(raw_text) or {}
+        tok_box = tok.get("bbox_2d")
+        view_id = tok.get("candidate_view_id") or default_view_id
+        if raw_text in by_text:
+            existing = by_text[raw_text]
+            if not existing.get("bbox") and tok_box:
+                parsed = parse_structured_dimension(
+                    raw_text,
+                    dimension_id=existing.get("dimension_id"),
+                    dimension_type=tok.get("kind"),
+                    bbox=tok_box,
+                    bbox_is_page_coords=False,
+                    coord_ctx=coord_ctx,
+                    source_view_id=existing.get("source_view_id") or view_id,
+                    evidence=f"source:{word_source}",
+                    verification_status=str(existing.get("verification_status") or "detected"),
+                )
+                existing["bbox"] = parsed["bbox"]
+                if not existing.get("dimension_type") or existing.get("dimension_type") == "unknown":
+                    existing["dimension_type"] = parsed["dimension_type"]
+            continue
+
+        max_idx += 1
+        new_dim = parse_structured_dimension(
+            raw_text,
+            dimension_id=f"DIM_{max_idx:03d}",
+            dimension_type=tok.get("kind"),
+            bbox=tok_box,
+            bbox_is_page_coords=False,
+            coord_ctx=coord_ctx,
+            source_view_id=view_id,
+            target_geometry_id=None,
+            association_status="unresolved",
+            evidence=f"source:{word_source}",
+            verification_status="detected",
+        )
+        base.append(new_dim)
+        by_text[raw_text] = new_dim
+        added += 1
+    return base, added
+
+
 def auto_annotate_record(
     record: dict[str, Any],
     dataset_dir: str | Path,
@@ -791,7 +910,7 @@ def auto_annotate_record(
     source_root: str | Path | None = None,
     overwrite_existing: bool = False,
 ) -> dict[str, Any]:
-    """Auto-populate roles, clickable OCR/PDF dimensions, and evidence-backed CAD geometry tags."""
+    """Auto-populate suggested roles, structured OCR/PDF dimensions, and conservative feature suggestions."""
     task = str(record.get("task") or "")
     image_id = str(record.get("image_id") or "")
     if task == "isometric":
@@ -799,6 +918,11 @@ def auto_annotate_record(
 
     dataset_root = Path(dataset_dir).resolve()
     resolved_source = Path(source_root).resolve() if source_root else resolve_source_input_dir(dataset_root)
+    meta = _read_json_safe(dataset_root / "metadata" / f"{image_id}.json")
+    coord_ctx = extract_coordinate_context(record, metadata=meta)
+    record.setdefault("coordinate_context", coord_ctx)
+    drawing_blk = record.setdefault("drawing", {})
+
     prev_cached = load_cached_token_info(image_id, dataset_root)
     upgrading_stale_draft = (
         (not overwrite_existing)
@@ -828,28 +952,52 @@ def auto_annotate_record(
         recovered_words = list(extracted.get("recovered_words") or words)
         suppress_boxes = _build_ocr_suppress_boxes(tokens, recovered_words, img_size)
 
-        # 1. Orthographic projection standard & heuristic view roles
+        # 1. Explicit projection evidence check (NEVER default blindly to third_angle)
+        proj_detect = detect_projection_evidence(recovered_words, metadata=meta, gray_image=gray_img)
+        if proj_detect.get("evidence"):
+            drawing_blk["projection_evidence"] = proj_detect["evidence"]
+
         if task == "orthographic_sheet":
             view_list = target.get("views") or []
-            if (
-                (overwrite_existing or target.get("projection_standard") in {None, "", "unknown"})
-                and extracted.get("projection_hint") in {"first", "third"}
-            ):
-                target["projection_standard"] = (
-                    "first_angle" if extracted["projection_hint"] == "first" else "third_angle"
-                )
-                changes += 1
+            detected_std = proj_detect.get("projection_standard")
+            if detected_std not in {"first_angle", "third_angle"} and extracted.get("projection_hint") in {"first", "third"}:
+                detected_std = "first_angle" if extracted["projection_hint"] == "first" else "third_angle"
 
-            proj = str(target.get("projection_standard") or "third_angle")
-            guessed_roles = infer_orthographic_view_roles(view_list, projection_standard=proj)
-            for view, guessed in zip(view_list, guessed_roles):
+            cur_proj = str(drawing_blk.get("projection_standard") or target.get("projection_standard") or "unknown")
+            if cur_proj == "single_view":
+                cur_proj = "unknown"
+            if (overwrite_existing or cur_proj == "unknown") and detected_std in {"first_angle", "third_angle"}:
+                target["projection_standard"] = detected_std
+                drawing_blk["projection_standard"] = detected_std
+                drawing_blk["projection_status"] = "explicit"
+                changes += 1
+            else:
+                target["projection_standard"] = cur_proj if cur_proj in {"first_angle", "third_angle", "unknown"} else "unknown"
+                drawing_blk["projection_standard"] = target["projection_standard"]
+                drawing_blk["projection_status"] = "unresolved" if drawing_blk["projection_standard"] == "unknown" else drawing_blk.get("projection_status", "suggested")
+
+            proj = str(drawing_blk.get("projection_standard") or "unknown")
+            role_suggestions = suggest_orthographic_view_roles(view_list, projection_standard=proj)
+            v2_views = record.setdefault("views", [])
+            v2_by_id = {str(v.get("view_id") or ""): v for v in v2_views if isinstance(v, dict)}
+
+            for view, sugg in zip(view_list, role_suggestions):
+                vid = str(view.get("view_id") or "")
+                guessed = str(sugg.get("suggested_role") or "unknown")
+                view["suggested_role"] = guessed
                 cur_role = str(view.get("role") or "unknown")
                 if overwrite_existing or cur_role == "unknown":
                     if guessed != cur_role:
                         view["role"] = guessed
                         changes += 1
+                v2v = v2_by_id.get(vid)
+                if v2v is not None:
+                    v2v["suggested_role"] = guessed
+                    v2v["view_role"] = view["role"]
+                    if v2v.get("role_status") != "verified":
+                        v2v["role_status"] = "suggested" if view["role"] != "unknown" else "unresolved"
 
-            # 2. Dimensions (recover dropped Ø/±/°/chamfer/CBORE symbols cleanly)
+            # 2. Legacy dim strings + v2 spatially grounded structured dimensions
             if len(view_list) == 1:
                 combined = list(dict.fromkeys(extracted["all_candidates"] + extracted["unassigned"]))
                 existing_dims = view_list[0].get("dimensions") or []
@@ -867,7 +1015,9 @@ def auto_annotate_record(
                         view_list[0]["dimensions"] = merged
                         changes += max(1, added)
                 extracted["unassigned"] = []
+                default_vid = str(view_list[0].get("view_id") or "view-01")
             else:
+                default_vid = None
                 for view in view_list:
                     vid = str(view.get("view_id") or "")
                     view_cands = extracted["by_view"].get(vid, [])
@@ -886,35 +1036,73 @@ def auto_annotate_record(
                             view["dimensions"] = merged
                             changes += max(1, added)
 
-            # 3. Evidence-backed geometry feature tags per view (OCR-masked contours + CAD callouts)
+            struct_dims, added_s = _merge_structured_dimensions(
+                list(record.get("dimensions") or []),
+                tokens,
+                extracted["all_candidates"],
+                coord_ctx=coord_ctx,
+                default_view_id=default_vid,
+                word_source=word_source,
+                overwrite_existing=overwrite_existing,
+            )
+            record["dimensions"] = struct_dims
+            changes += added_s
+
+            # 3. Safe conservative suggested_features + feature_evidence (kept separate from verified_features)
+            all_suggested: list[str] = []
+            merged_ev: dict[str, str] = {}
+            gray_arr = None
             if gray_img is not None:
                 import numpy as np
-
                 gray_arr = np.asarray(gray_img)
-                for idx, view in enumerate(view_list, start=1):
-                    vid = str(view.get("view_id") or f"view-{idx:02d}")
-                    local_words = (
-                        recovered_words
-                        if len(view_list) == 1
-                        else _words_near_bbox(recovered_words, view.get("bbox_2d"), pad=32.0)
-                    )
+
+            for idx, view in enumerate(view_list, start=1):
+                vid = str(view.get("view_id") or f"view-{idx:02d}")
+                local_words = (
+                    recovered_words
+                    if len(view_list) == 1
+                    else _words_near_bbox(recovered_words, view.get("bbox_2d"), pad=32.0)
+                )
+                local_geoms = [
+                    g for g in (record.get("geometry") or [])
+                    if isinstance(g, dict) and (g.get("source_view_id") in {vid, None})
+                ]
+                if gray_arr is not None:
                     feat_res = estimate_geometry_feature_tags(
                         gray_arr,
                         bbox_2d=view.get("bbox_2d"),
                         suppress_boxes=suppress_boxes,
                         dimensions=[str(d) for d in (view.get("dimensions") or [])],
                         raw_words=local_words,
+                        geometry_entities=local_geoms,
                         task="orthographic_sheet",
                         return_evidence=True,
                     )
                     ev = dict(feat_res.get("evidence") or {})
-                    if ev:
-                        feature_evidence[vid] = ev
                     tags = list(feat_res.get("tags") or [])
-                    if overwrite_existing or upgrading_stale_draft or not view.get("sketch_entities"):
-                        if tags and tags != (view.get("sketch_entities") or []):
-                            view["sketch_entities"] = tags
-                            changes += len(tags)
+                else:
+                    safe_res = classify_safe_feature_candidates(
+                        view.get("dimensions") or [],
+                        raw_words=local_words,
+                        geometry_entities=local_geoms,
+                    )
+                    tags = list(safe_res["suggested_features"])
+                    ev = dict(safe_res["feature_evidence"])
+
+                if ev:
+                    feature_evidence[vid] = ev
+                    merged_ev.update(ev)
+                for tg in tags:
+                    if tg not in all_suggested:
+                        all_suggested.append(tg)
+                if overwrite_existing or upgrading_stale_draft or not view.get("sketch_entities"):
+                    if tags and tags != (view.get("sketch_entities") or []):
+                        view["sketch_entities"] = tags
+                        changes += len(tags)
+
+            record["suggested_features"] = all_suggested
+            record["feature_evidence"] = merged_ev
+            record.setdefault("verified_features", [])
 
         elif task in {"section", "detail"}:
             if (overwrite_existing or not target.get("scale")) and extracted.get("scale_hint"):
@@ -938,7 +1126,21 @@ def auto_annotate_record(
                     target["dimensions"] = merged
                     changes += max(1, added)
 
+            struct_dims, added_s = _merge_structured_dimensions(
+                list(record.get("dimensions") or []),
+                tokens,
+                extracted["all_candidates"],
+                coord_ctx=coord_ctx,
+                default_view_id="view-01",
+                word_source=word_source,
+                overwrite_existing=overwrite_existing,
+            )
+            record["dimensions"] = struct_dims
+            changes += added_s
+
             feat_key = "internal_features" if task == "section" else "local_features"
+            tags: list[str] = []
+            ev: dict[str, str] = {}
             if gray_img is not None:
                 import numpy as np
 
@@ -947,17 +1149,30 @@ def auto_annotate_record(
                     suppress_boxes=suppress_boxes,
                     dimensions=[str(d) for d in (target.get("dimensions") or [])],
                     raw_words=recovered_words,
+                    geometry_entities=list(record.get("geometry") or []),
                     task=task,
                     return_evidence=True,
                 )
                 ev = dict(feat_res.get("evidence") or {})
-                if ev:
-                    feature_evidence["_root"] = ev
                 tags = list(feat_res.get("tags") or [])
-                if overwrite_existing or upgrading_stale_draft or not target.get(feat_key):
-                    if tags and tags != (target.get(feat_key) or []):
-                        target[feat_key] = tags
-                        changes += len(tags)
+            else:
+                safe_res = classify_safe_feature_candidates(
+                    target.get("dimensions") or [],
+                    raw_words=recovered_words,
+                    geometry_entities=list(record.get("geometry") or []),
+                )
+                tags = list(safe_res["suggested_features"])
+                ev = dict(safe_res["feature_evidence"])
+
+            if ev:
+                feature_evidence["_root"] = ev
+            record["suggested_features"] = tags
+            record["feature_evidence"] = ev
+            record.setdefault("verified_features", [])
+            if overwrite_existing or upgrading_stale_draft or not target.get(feat_key):
+                if tags and tags != (target.get(feat_key) or []):
+                    target[feat_key] = tags
+                    changes += len(tags)
     finally:
         if gray_img is not None:
             gray_img.close()
@@ -1118,8 +1333,15 @@ def export_dataset_for_colab(
     test_ratio: float = 0.10,
     min_pixels: int = DEFAULT_MIN_PIXELS,
     max_pixels: int = DEFAULT_MAX_PIXELS,
+    full_sheet_max_pixels: int = FULL_SHEET_MAX_PIXELS,
+    include_full_sheet: bool = True,
+    include_qa_tasks: bool = True,
+    deduplicate: bool = True,
+    source_root: str | Path | None = None,
+    source_collections: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    """Validate annotations and write Colab-ready train/val/test JSONL + resized PNGs."""
+    """Validate annotations and write Colab-ready train/val/test JSONL + resized crop/full-sheet PNGs + manifests."""
+    resolved_src = Path(source_root).resolve() if source_root else resolve_source_input_dir(dataset_dir)
     return export_qwen_jsonl_dataset(
         annotations_dir,
         dataset_dir,
@@ -1129,6 +1351,12 @@ def export_dataset_for_colab(
         test_ratio=test_ratio,
         min_pixels=min_pixels,
         max_pixels=max_pixels,
+        full_sheet_max_pixels=full_sheet_max_pixels,
         require_verified=require_verified,
         resize_images=True,
+        include_full_sheet=include_full_sheet,
+        include_qa_tasks=include_qa_tasks,
+        deduplicate=deduplicate,
+        source_root=resolved_src,
+        source_collections=source_collections,
     )
