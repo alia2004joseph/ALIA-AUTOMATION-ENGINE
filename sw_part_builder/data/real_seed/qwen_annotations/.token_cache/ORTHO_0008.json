@@ -1,0 +1,900 @@
+{
+  "image_id": "ORTHO_0008",
+  "word_source": "pdf_native",
+  "tokens": [
+    {
+      "text": "C7.91",
+      "bbox_2d": [
+        59,
+        475,
+        469,
+        494
+      ],
+      "kind": "chamfer",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "1",
+      "bbox_2d": [
+        143,
+        24,
+        150,
+        37
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "2",
+      "bbox_2d": [
+        326,
+        24,
+        333,
+        37
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "3",
+      "bbox_2d": [
+        509,
+        23,
+        516,
+        37
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "4",
+      "bbox_2d": [
+        692,
+        24,
+        699,
+        37
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "5",
+      "bbox_2d": [
+        875,
+        23,
+        883,
+        37
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "6",
+      "bbox_2d": [
+        1059,
+        23,
+        1066,
+        37
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "7",
+      "bbox_2d": [
+        1242,
+        23,
+        1249,
+        37
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "pdf_native"
+    },
+    {
+      "text": "8",
+      "bbox_2d": [
+        1425,
+        23,
+        1432,
+        37
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "pdf_native"
+    },
+    {
+      "text": "48.00",
+      "bbox_2d": [
+        796,
+        56,
+        841,
+        75
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "2.51",
+      "bbox_2d": [
+        348,
+        73,
+        383,
+        92
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "0.7",
+      "bbox_2d": [
+        520,
+        86,
+        545,
+        105
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "r2",
+      "bbox_2d": [
+        550,
+        86,
+        585,
+        105
+      ],
+      "kind": "radius",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "2.00",
+      "bbox_2d": [
+        729,
+        107,
+        764,
+        126
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "4",
+      "bbox_2d": [
+        1385,
+        110,
+        1406,
+        129
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "pdf_native"
+    },
+    {
+      "text": "6",
+      "bbox_2d": [
+        139,
+        119,
+        158,
+        140
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "8",
+      "bbox_2d": [
+        150,
+        129,
+        169,
+        151
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "5",
+      "bbox_2d": [
+        1431,
+        130,
+        1451,
+        151
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "pdf_native"
+    },
+    {
+      "text": "7",
+      "bbox_2d": [
+        158,
+        136,
+        177,
+        158
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "4",
+      "bbox_2d": [
+        1420,
+        140,
+        1439,
+        161
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "pdf_native"
+    },
+    {
+      "text": "8",
+      "bbox_2d": [
+        113,
+        179,
+        129,
+        200
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "3",
+      "bbox_2d": [
+        122,
+        183,
+        143,
+        206
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "7",
+      "bbox_2d": [
+        135,
+        189,
+        152,
+        211
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "1",
+      "bbox_2d": [
+        1091,
+        195,
+        1110,
+        216
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "3",
+      "bbox_2d": [
+        459,
+        196,
+        479,
+        211
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "3",
+      "bbox_2d": [
+        1101,
+        207,
+        1121,
+        228
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "1",
+      "bbox_2d": [
+        1108,
+        214,
+        1128,
+        235
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "5",
+      "bbox_2d": [
+        1448,
+        368,
+        1466,
+        390
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "pdf_native"
+    },
+    {
+      "text": "R 0",
+      "bbox_2d": [
+        813,
+        380,
+        1487,
+        404
+      ],
+      "kind": "radius",
+      "candidate_view_id": null,
+      "source": "pdf_native"
+    },
+    {
+      "text": "1",
+      "bbox_2d": [
+        823,
+        388,
+        842,
+        410
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "2",
+      "bbox_2d": [
+        831,
+        394,
+        850,
+        416
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "5",
+      "bbox_2d": [
+        1432,
+        399,
+        1452,
+        420
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "pdf_native"
+    },
+    {
+      "text": "2",
+      "bbox_2d": [
+        143,
+        404,
+        163,
+        425
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "1",
+      "bbox_2d": [
+        136,
+        411,
+        156,
+        432
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "9",
+      "bbox_2d": [
+        1443,
+        410,
+        1463,
+        431
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "pdf_native"
+    },
+    {
+      "text": "R 2.50",
+      "bbox_2d": [
+        127,
+        418,
+        444,
+        441
+      ],
+      "kind": "radius",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "3",
+      "bbox_2d": [
+        1450,
+        418,
+        1470,
+        439
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "pdf_native"
+    },
+    {
+      "text": "3",
+      "bbox_2d": [
+        771,
+        443,
+        823,
+        470
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "1",
+      "bbox_2d": [
+        771,
+        443,
+        823,
+        470
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "17.00",
+      "bbox_2d": [
+        260,
+        480,
+        305,
+        499
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "1.00",
+      "bbox_2d": [
+        681,
+        507,
+        716,
+        526
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "0.50",
+      "bbox_2d": [
+        443,
+        540,
+        478,
+        559
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "M12x1.5",
+      "bbox_2d": [
+        829,
+        543,
+        897,
+        562
+      ],
+      "kind": "thread",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "24.00",
+      "bbox_2d": [
+        941,
+        543,
+        986,
+        562
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "0.50",
+      "bbox_2d": [
+        1065,
+        567,
+        1100,
+        586
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "47.21",
+      "bbox_2d": [
+        445,
+        658,
+        463,
+        706
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "47.7",
+      "bbox_2d": [
+        472,
+        663,
+        490,
+        700
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "1.50",
+      "bbox_2d": [
+        927,
+        766,
+        962,
+        785
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "2.50",
+      "bbox_2d": [
+        676,
+        825,
+        711,
+        844
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "6.00",
+      "bbox_2d": [
+        533,
+        853,
+        568,
+        872
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "15072",
+      "bbox_2d": [
+        910,
+        915,
+        1019,
+        937
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "2012",
+      "bbox_2d": [
+        910,
+        915,
+        1019,
+        937
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "3",
+      "bbox_2d": [
+        1177,
+        915,
+        1206,
+        937
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "1",
+      "bbox_2d": [
+        1177,
+        915,
+        1206,
+        937
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "1",
+      "bbox_2d": [
+        1388,
+        1022,
+        1396,
+        1038
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "55",
+      "bbox_2d": [
+        932,
+        1044,
+        946,
+        1055
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "0.5",
+      "bbox_2d": [
+        1034,
+        1044,
+        1049,
+        1055
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "0.25",
+      "bbox_2d": [
+        929,
+        1064,
+        949,
+        1075
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "0.125",
+      "bbox_2d": [
+        926,
+        1083,
+        952,
+        1094
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "3.2",
+      "bbox_2d": [
+        1010,
+        1104,
+        1025,
+        1115
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "3",
+      "bbox_2d": [
+        1381,
+        1104,
+        1395,
+        1115
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "1",
+      "bbox_2d": [
+        1381,
+        1104,
+        1395,
+        1115
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "1",
+      "bbox_2d": [
+        1457,
+        1104,
+        1471,
+        1114
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "1",
+      "bbox_2d": [
+        1457,
+        1104,
+        1471,
+        1114
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "1",
+      "bbox_2d": [
+        143,
+        1120,
+        150,
+        1134
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "2",
+      "bbox_2d": [
+        326,
+        1120,
+        333,
+        1134
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "3",
+      "bbox_2d": [
+        509,
+        1120,
+        516,
+        1133
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "4",
+      "bbox_2d": [
+        692,
+        1120,
+        699,
+        1134
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "5",
+      "bbox_2d": [
+        875,
+        1120,
+        883,
+        1133
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "6",
+      "bbox_2d": [
+        1059,
+        1120,
+        1066,
+        1133
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "7",
+      "bbox_2d": [
+        1242,
+        1120,
+        1249,
+        1133
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "8",
+      "bbox_2d": [
+        1425,
+        1120,
+        1432,
+        1133
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    }
+  ],
+  "unassigned": [
+    "7",
+    "8",
+    "4",
+    "5",
+    "R 0",
+    "9",
+    "3"
+  ],
+  "projection_hint": "third",
+  "scale_hint": null,
+  "feature_evidence": {
+    "view-01": {
+      "outer_profile": "closed outer boundary",
+      "circular_feature": "152 circular contour(s) (hole vs boss unverified)",
+      "thread": "thread callout 'M12x1.5'",
+      "slot": "obround inner slot loop",
+      "radius_dimension": "radius callout 'r2' (verify fillet vs corner)",
+      "chamfer": "callout 'C7.91'"
+    },
+    "view-02": {
+      "outer_profile": "closed outer boundary",
+      "circular_feature": "35 circular contour(s) (hole vs boss unverified)",
+      "slot": "obround inner slot loop",
+      "chamfer": "2 straight bevel corner(s)",
+      "keyway": "radial bore notch"
+    }
+  },
+  "auto_annotated": true,
+  "auto_annotate_version": 3
+}

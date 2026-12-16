@@ -1,0 +1,219 @@
+{
+  "image_id": "ORTHO_0047",
+  "word_source": "pdf_native",
+  "tokens": [
+    {
+      "text": "2.00",
+      "bbox_2d": [
+        371,
+        25,
+        381,
+        29
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-02",
+      "source": "pdf_native"
+    },
+    {
+      "text": "99.04",
+      "bbox_2d": [
+        194,
+        30,
+        206,
+        34
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "98.90",
+      "bbox_2d": [
+        194,
+        51,
+        206,
+        55
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "Ø86.00",
+      "bbox_2d": [
+        420,
+        99,
+        436,
+        103
+      ],
+      "kind": "diameter",
+      "candidate_view_id": "view-02",
+      "source": "pdf_native"
+    },
+    {
+      "text": "46.17",
+      "bbox_2d": [
+        67,
+        117,
+        80,
+        121
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "Ø79.71",
+      "bbox_2d": [
+        100,
+        119,
+        116,
+        123
+      ],
+      "kind": "diameter",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "79.71",
+      "bbox_2d": [
+        322,
+        116,
+        335,
+        120
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-02",
+      "source": "pdf_native"
+    },
+    {
+      "text": "46.17",
+      "bbox_2d": [
+        405,
+        117,
+        417,
+        121
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-02",
+      "source": "pdf_native"
+    },
+    {
+      "text": "M5x0.8",
+      "bbox_2d": [
+        280,
+        127,
+        296,
+        131
+      ],
+      "kind": "thread",
+      "candidate_view_id": "view-02",
+      "source": "pdf_native"
+    },
+    {
+      "text": "31.64",
+      "bbox_2d": [
+        430,
+        172,
+        443,
+        176
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-02",
+      "source": "pdf_native"
+    },
+    {
+      "text": "Ø86.00",
+      "bbox_2d": [
+        136,
+        178,
+        153,
+        182
+      ],
+      "kind": "diameter",
+      "candidate_view_id": "view-01",
+      "source": "pdf_native"
+    },
+    {
+      "text": "R54.57",
+      "bbox_2d": [
+        250,
+        187,
+        266,
+        191
+      ],
+      "kind": "radius",
+      "candidate_view_id": null,
+      "source": "pdf_native"
+    },
+    {
+      "text": "2.00",
+      "bbox_2d": [
+        412,
+        187,
+        422,
+        191
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-02",
+      "source": "pdf_native"
+    },
+    {
+      "text": "2768",
+      "bbox_2d": [
+        335,
+        211,
+        349,
+        213
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-02",
+      "source": "pdf_native"
+    },
+    {
+      "text": "1",
+      "bbox_2d": [
+        416,
+        211,
+        419,
+        215
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-02",
+      "source": "pdf_native"
+    },
+    {
+      "text": "5",
+      "bbox_2d": [
+        437,
+        241,
+        440,
+        246
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-02",
+      "source": "pdf_native"
+    }
+  ],
+  "unassigned": [
+    "R54.57"
+  ],
+  "projection_hint": null,
+  "scale_hint": "1:1",
+  "feature_evidence": {
+    "view-01": {
+      "outer_profile": "closed outer boundary",
+      "circular_feature": "diameter 'Ø79.71' (hole vs boss unverified) + 6 circular contour(s) (hole vs boss unverified)",
+      "fillet": "radius callout 'R54.57' (verify fillet vs corner) + 6 curved corner arc(s)",
+      "pocket": "closed inner pocket loop"
+    },
+    "view-02": {
+      "outer_profile": "closed outer boundary",
+      "circular_feature": "diameter 'Ø86.00' (hole vs boss unverified)",
+      "thread": "thread callout 'M5x0.8'",
+      "fillet": "radius callout 'R54.57' (verify fillet vs corner) + 1 curved corner arc(s)"
+    }
+  },
+  "auto_annotated": true,
+  "auto_annotate_version": 3
+}

@@ -1,0 +1,18 @@
+{
+  "image_id": "ORTHO_0006",
+  "word_source": "offline_ocr",
+  "tokens": [],
+  "unassigned": [],
+  "projection_hint": null,
+  "scale_hint": null,
+  "feature_evidence": {
+    "view-01": {
+      "outer_profile": "closed outer boundary",
+      "circular_feature": "110 circular contour(s) (hole vs boss unverified)",
+      "fillet": "7 curved corner arc(s)",
+      "pocket": "closed inner pocket loop"
+    }
+  },
+  "auto_annotated": true,
+  "auto_annotate_version": 3
+}

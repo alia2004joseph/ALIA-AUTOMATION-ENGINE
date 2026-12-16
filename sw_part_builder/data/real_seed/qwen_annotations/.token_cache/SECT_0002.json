@@ -1,0 +1,173 @@
+{
+  "image_id": "SECT_0002",
+  "word_source": "offline_ocr",
+  "tokens": [
+    {
+      "text": "2",
+      "bbox_2d": [
+        452,
+        18,
+        496,
+        47
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "5",
+      "bbox_2d": [
+        423,
+        20,
+        441,
+        38
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "R241",
+      "bbox_2d": [
+        267,
+        30,
+        302,
+        41
+      ],
+      "kind": "radius",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "R64.14",
+      "bbox_2d": [
+        332,
+        33,
+        376,
+        44
+      ],
+      "kind": "radius",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "Ø52.00",
+      "bbox_2d": [
+        410,
+        74,
+        454,
+        85
+      ],
+      "kind": "diameter",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "10.10",
+      "bbox_2d": [
+        90,
+        141,
+        122,
+        152
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "12.00",
+      "bbox_2d": [
+        382,
+        181,
+        415,
+        192
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "4",
+      "bbox_2d": [
+        276,
+        195,
+        318,
+        232
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "475",
+      "bbox_2d": [
+        70,
+        216,
+        97,
+        228
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "18.00",
+      "bbox_2d": [
+        330,
+        276,
+        362,
+        287
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "18.00",
+      "bbox_2d": [
+        301,
+        304,
+        334,
+        315
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "12.00",
+      "bbox_2d": [
+        180,
+        309,
+        214,
+        320
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    }
+  ],
+  "unassigned": [
+    "2",
+    "5",
+    "R241",
+    "R64.14",
+    "Ø52.00",
+    "10.10",
+    "12.00",
+    "4",
+    "475",
+    "18.00"
+  ],
+  "projection_hint": null,
+  "scale_hint": null,
+  "feature_evidence": {
+    "_root": {
+      "through_bore": "section bore cavity",
+      "fillet": "radius callout 'R241' (verify fillet vs corner) + 4 curved corner arc(s)",
+      "wall_thickness": "sectioned solid wall"
+    }
+  },
+  "auto_annotated": true,
+  "auto_annotate_version": 3
+}

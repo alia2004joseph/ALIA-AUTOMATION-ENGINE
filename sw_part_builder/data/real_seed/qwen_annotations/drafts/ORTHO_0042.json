@@ -1,0 +1,472 @@
+{
+  "schema_version": "2.0",
+  "image_id": "ORTHO_0042",
+  "task": "orthographic_sheet",
+  "source_drawing_id": "1-_100_2D_orthographic_drawings_59636587_p090",
+  "source_filename": "1- 100 2D orthographic drawings.pdf",
+  "image_rel_path": "images/ORTHO_0042.png",
+  "image_size_px": {
+    "width": 5238,
+    "height": 4947
+  },
+  "review_status": "draft",
+  "source": {
+    "source_drawing_id": "1-_100_2D_orthographic_drawings_59636587_p090",
+    "source_file": "1- 100 2D orthographic drawings.pdf",
+    "page_number": 90,
+    "image_id": "ORTHO_0042",
+    "image_rel_path": "images/ORTHO_0042.png"
+  },
+  "coordinate_context": {
+    "canonical_space": "original_page_px",
+    "page_width_px": 7966,
+    "page_height_px": 5153,
+    "crop_x": 2627.0,
+    "crop_y": 109.0,
+    "crop_width": 5238,
+    "crop_height": 4947
+  },
+  "drawing": {
+    "projection_standard": "unknown",
+    "projection_status": "unresolved",
+    "projection_evidence": [],
+    "units": "mm"
+  },
+  "views": [
+    {
+      "view_id": "view-02",
+      "view_type": "orthographic",
+      "view_role": "unknown",
+      "suggested_role": "unknown",
+      "role_status": "unresolved",
+      "bbox": {
+        "x1": 2815,
+        "y1": 458,
+        "x2": 6745,
+        "y2": 3638
+      },
+      "bbox_crop_2d": [
+        188,
+        349,
+        4118,
+        3529
+      ],
+      "verification_status": "unverified"
+    },
+    {
+      "view_id": "view-03",
+      "view_type": "orthographic",
+      "view_role": "unknown",
+      "suggested_role": "unknown",
+      "role_status": "unresolved",
+      "bbox": {
+        "x1": 3956,
+        "y1": 3983,
+        "x2": 4786,
+        "y2": 4926
+      },
+      "bbox_crop_2d": [
+        1329,
+        3874,
+        2159,
+        4817
+      ],
+      "verification_status": "unverified"
+    },
+    {
+      "view_id": "view-04",
+      "view_type": "orthographic",
+      "view_role": "unknown",
+      "suggested_role": "unknown",
+      "role_status": "unresolved",
+      "bbox": {
+        "x1": 4800,
+        "y1": 173,
+        "x2": 7801,
+        "y2": 4992
+      },
+      "bbox_crop_2d": [
+        2173,
+        64,
+        5174,
+        4883
+      ],
+      "verification_status": "unverified"
+    }
+  ],
+  "geometry": [],
+  "dimensions": [
+    {
+      "dimension_id": "DIM_001",
+      "raw_text": "0.05",
+      "dimension_type": "linear",
+      "parsed_value": 0.05,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        3603,
+        368,
+        4038,
+        477
+      ],
+      "source_view_id": "view-02",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:offline_ocr",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_002",
+      "raw_text": "98.00",
+      "dimension_type": "linear",
+      "parsed_value": 98.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        5175,
+        424,
+        5385,
+        484
+      ],
+      "source_view_id": "view-04",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:offline_ocr",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_003",
+      "raw_text": "0114.00",
+      "dimension_type": "linear",
+      "parsed_value": 114.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        2822,
+        440,
+        3272,
+        502
+      ],
+      "source_view_id": "view-02",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:offline_ocr",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_004",
+      "raw_text": "05",
+      "dimension_type": "linear",
+      "parsed_value": 5.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        2822,
+        440,
+        3272,
+        502
+      ],
+      "source_view_id": "view-02",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:offline_ocr",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_005",
+      "raw_text": "Ø145.00",
+      "dimension_type": "diameter",
+      "parsed_value": 145.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        5497,
+        518,
+        5791,
+        580
+      ],
+      "source_view_id": null,
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:offline_ocr",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_006",
+      "raw_text": "10",
+      "dimension_type": "linear",
+      "parsed_value": 10.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        2838,
+        590,
+        3285,
+        652
+      ],
+      "source_view_id": "view-02",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:offline_ocr",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_007",
+      "raw_text": "0152.02",
+      "dimension_type": "linear",
+      "parsed_value": 152.02,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        2703,
+        846,
+        2997,
+        906
+      ],
+      "source_view_id": "view-02",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:offline_ocr",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_008",
+      "raw_text": "26.00",
+      "dimension_type": "linear",
+      "parsed_value": 26.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        5816,
+        890,
+        6022,
+        949
+      ],
+      "source_view_id": null,
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:offline_ocr",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_009",
+      "raw_text": "Ø114.00",
+      "dimension_type": "diameter",
+      "parsed_value": 114.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        6125,
+        984,
+        6419,
+        1046
+      ],
+      "source_view_id": null,
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:offline_ocr",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_010",
+      "raw_text": "0.1",
+      "dimension_type": "linear",
+      "parsed_value": 0.1,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        5797,
+        1315,
+        6094,
+        1421
+      ],
+      "source_view_id": null,
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:offline_ocr",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_011",
+      "raw_text": "80.00",
+      "dimension_type": "linear",
+      "parsed_value": 80.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        6613,
+        1412,
+        6807,
+        1471
+      ],
+      "source_view_id": null,
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:offline_ocr",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_012",
+      "raw_text": "100.00",
+      "dimension_type": "linear",
+      "parsed_value": 100.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        3828,
+        1987,
+        4125,
+        2050
+      ],
+      "source_view_id": "view-02",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:offline_ocr",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_013",
+      "raw_text": "2014",
+      "dimension_type": "linear",
+      "parsed_value": 2014.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        6663,
+        3360,
+        6950,
+        3419
+      ],
+      "source_view_id": "view-04",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:offline_ocr",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_014",
+      "raw_text": "3",
+      "dimension_type": "linear",
+      "parsed_value": 3.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        6494,
+        3453,
+        6707,
+        3513
+      ],
+      "source_view_id": null,
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:offline_ocr",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_015",
+      "raw_text": "Ø3.2",
+      "dimension_type": "diameter",
+      "parsed_value": 3.2,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        5385,
+        4397,
+        5513,
+        4438
+      ],
+      "source_view_id": "view-04",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:offline_ocr",
+      "verification_status": "detected"
+    }
+  ],
+  "relationships": [],
+  "suggested_features": [
+    "outer_profile",
+    "through_hole",
+    "thread",
+    "pocket",
+    "slot"
+  ],
+  "feature_evidence": {
+    "outer_profile": "closed outer boundary",
+    "through_hole": "diameter + THRU + 150 circular contour(s) + THRU",
+    "thread": "thread callout 'Non-Functional'",
+    "pocket": "closed inner pocket loop",
+    "slot": "obround inner slot loop"
+  },
+  "verified_features": [],
+  "rejected_features": [],
+  "target": {
+    "view_type": "orthographic_sheet",
+    "is_2d_sketch_source": true,
+    "projection_standard": "unknown",
+    "views": [
+      {
+        "view_id": "view-02",
+        "role": "unknown",
+        "suggested_role": "unknown",
+        "bbox_2d": [
+          188,
+          349,
+          4118,
+          3529
+        ],
+        "dimensions": [
+          "0.05",
+          "0114.00",
+          "05",
+          "10",
+          "0152.02",
+          "100.00"
+        ],
+        "sketch_entities": [
+          "outer_profile",
+          "through_hole",
+          "thread",
+          "pocket"
+        ]
+      },
+      {
+        "view_id": "view-03",
+        "role": "unknown",
+        "suggested_role": "unknown",
+        "bbox_2d": [
+          1329,
+          3874,
+          2159,
+          4817
+        ],
+        "dimensions": [],
+        "sketch_entities": [
+          "outer_profile"
+        ]
+      },
+      {
+        "view_id": "view-04",
+        "role": "unknown",
+        "suggested_role": "unknown",
+        "bbox_2d": [
+          2173,
+          64,
+          5174,
+          4883
+        ],
+        "dimensions": [
+          "98.00",
+          "2014",
+          "Ø3.2",
+          "3"
+        ],
+        "sketch_entities": [
+          "outer_profile",
+          "through_hole",
+          "thread",
+          "slot"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,78 @@
+{
+  "image_id": "DETAIL_0001",
+  "source_filename": "1- 100 2D orthographic drawings.pdf",
+  "source_drawing_id": "1-_100_2D_orthographic_drawings_59636587_p086",
+  "page_number": 86,
+  "source_reference": "1- 100 2D orthographic drawings.pdf",
+  "source_view_id": "view-02",
+  "content_hash": "sha256:9afdf623f737591c8d669ed97be63fe9437ac9ae66edeeb27db690145c2b21ca",
+  "view_category": "detailed",
+  "classification_evidence": {
+    "heuristic_classification": "orthographic",
+    "heuristic_score": 0.923,
+    "heuristic_evidence": [
+      "axis-aligned-line-dominance",
+      "orth_score:0.93",
+      "line_count:60",
+      "explicit_written_label:DETAIL A"
+    ],
+    "recognition_method": "hough_line_orientation_heuristic",
+    "detector_predictions": [
+      {
+        "class": "orthographic",
+        "score": 0.9016008377075195,
+        "iou": 0.831
+      }
+    ],
+    "detector_status": "ok",
+    "dimension_count": 2
+  },
+  "associated_label": {
+    "category": "detailed",
+    "raw_text": "DETAIL A",
+    "identifier": "A",
+    "bbox_px": {
+      "x0": 1028.0,
+      "top": 1687.0,
+      "x1": 1375.0,
+      "bottom": 1747.0
+    },
+    "source": "offline_tesseract_ocr",
+    "distance_px": 120.0,
+    "association_status": "confirmed"
+  },
+  "label_association_status": "confirmed",
+  "cutting_plane_indicators": [
+    {
+      "raw_text": "I",
+      "bbox_px": {
+        "x0": 1141.0,
+        "top": 612.0,
+        "x1": 1150.0,
+        "bottom": 677.0
+      },
+      "source": "offline_tesseract_ocr"
+    }
+  ],
+  "original_image_dimensions": {
+    "width": 7966,
+    "height": 5153,
+    "mode": "L"
+  },
+  "crop_coordinates": {
+    "x": 593,
+    "y": 374,
+    "width": 1336,
+    "height": 1257
+  },
+  "crop_dimensions": {
+    "width": 1336,
+    "height": 1257,
+    "mode": "L"
+  },
+  "extraction_status": "preserved_other_view",
+  "quality_warnings": [],
+  "processing_errors": [],
+  "requires_manual_review": false,
+  "output_image_path": "other_views/detailed/DETAIL_0001.png"
+}

@@ -1,0 +1,216 @@
+{
+  "schema_version": "2.0",
+  "image_id": "ORTHO_0038",
+  "task": "orthographic_sheet",
+  "source_drawing_id": "1-_100_2D_orthographic_drawings_59636587_p086",
+  "source_filename": "1- 100 2D orthographic drawings.pdf",
+  "image_rel_path": "images/ORTHO_0038.png",
+  "image_size_px": {
+    "width": 2466,
+    "height": 4453
+  },
+  "review_status": "draft",
+  "source": {
+    "source_drawing_id": "1-_100_2D_orthographic_drawings_59636587_p086",
+    "source_file": "1- 100 2D orthographic drawings.pdf",
+    "page_number": 86,
+    "image_id": "ORTHO_0038",
+    "image_rel_path": "images/ORTHO_0038.png"
+  },
+  "coordinate_context": {
+    "canonical_space": "original_page_px",
+    "page_width_px": 7966,
+    "page_height_px": 5153,
+    "crop_x": 2346.0,
+    "crop_y": 251.0,
+    "crop_width": 2466,
+    "crop_height": 4453
+  },
+  "drawing": {
+    "projection_standard": "unknown",
+    "projection_status": "unresolved",
+    "projection_evidence": [],
+    "units": "mm"
+  },
+  "views": [
+    {
+      "view_id": "view-04",
+      "view_type": "orthographic",
+      "view_role": "unknown",
+      "suggested_role": "unknown",
+      "role_status": "unresolved",
+      "bbox": {
+        "x1": 2410,
+        "y1": 431,
+        "x2": 3744,
+        "y2": 3697
+      },
+      "bbox_crop_2d": [
+        64,
+        180,
+        1398,
+        3446
+      ],
+      "verification_status": "unverified"
+    },
+    {
+      "view_id": "view-05",
+      "view_type": "orthographic",
+      "view_role": "unknown",
+      "suggested_role": "unknown",
+      "role_status": "unresolved",
+      "bbox": {
+        "x1": 3930,
+        "y1": 3983,
+        "x2": 4786,
+        "y2": 4640
+      },
+      "bbox_crop_2d": [
+        1584,
+        3732,
+        2440,
+        4389
+      ],
+      "verification_status": "unverified"
+    }
+  ],
+  "geometry": [],
+  "dimensions": [
+    {
+      "dimension_id": "DIM_001",
+      "raw_text": "22",
+      "dimension_type": "linear",
+      "parsed_value": 22.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        3041,
+        327,
+        3125,
+        387
+      ],
+      "source_view_id": "view-04",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:offline_ocr",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_002",
+      "raw_text": "18",
+      "dimension_type": "linear",
+      "parsed_value": 18.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        2811,
+        430,
+        2972,
+        552
+      ],
+      "source_view_id": "view-04",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:offline_ocr",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_003",
+      "raw_text": "25.61",
+      "dimension_type": "linear",
+      "parsed_value": 25.61,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        3616,
+        946,
+        3797,
+        1002
+      ],
+      "source_view_id": "view-04",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:offline_ocr",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_004",
+      "raw_text": "5",
+      "dimension_type": "linear",
+      "parsed_value": 5.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        3103,
+        1315,
+        3256,
+        1568
+      ],
+      "source_view_id": "view-04",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:offline_ocr",
+      "verification_status": "detected"
+    }
+  ],
+  "relationships": [],
+  "suggested_features": [
+    "outer_profile",
+    "circular_feature",
+    "fillet",
+    "keyway"
+  ],
+  "feature_evidence": {
+    "outer_profile": "closed outer boundary",
+    "circular_feature": "286 circular contour(s) (hole vs boss unverified)",
+    "fillet": "2 curved corner arc(s)",
+    "keyway": "radial bore notch"
+  },
+  "verified_features": [],
+  "rejected_features": [],
+  "target": {
+    "view_type": "orthographic_sheet",
+    "is_2d_sketch_source": true,
+    "projection_standard": "unknown",
+    "views": [
+      {
+        "view_id": "view-04",
+        "role": "unknown",
+        "suggested_role": "unknown",
+        "bbox_2d": [
+          64,
+          180,
+          1398,
+          3446
+        ],
+        "dimensions": [
+          "22",
+          "18",
+          "25.61",
+          "5"
+        ],
+        "sketch_entities": [
+          "outer_profile",
+          "circular_feature",
+          "fillet",
+          "keyway"
+        ]
+      },
+      {
+        "view_id": "view-05",
+        "role": "unknown",
+        "suggested_role": "unknown",
+        "bbox_2d": [
+          1584,
+          3732,
+          2440,
+          4389
+        ],
+        "dimensions": [],
+        "sketch_entities": [
+          "outer_profile"
+        ]
+      }
+    ]
+  }
+}

@@ -1,0 +1,223 @@
+{
+  "image_id": "DETAIL_0003",
+  "word_source": "offline_ocr",
+  "tokens": [
+    {
+      "text": "145.00",
+      "bbox_2d": [
+        0,
+        315,
+        216,
+        375
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "220.00",
+      "bbox_2d": [
+        257,
+        709,
+        553,
+        772
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "4",
+      "bbox_2d": [
+        2057,
+        875,
+        2100,
+        931
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "7.17",
+      "bbox_2d": [
+        1369,
+        1062,
+        1516,
+        1119
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "R87.00",
+      "bbox_2d": [
+        1050,
+        1303,
+        1297,
+        1362
+      ],
+      "kind": "radius",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "12.38",
+      "bbox_2d": [
+        2554,
+        1506,
+        2738,
+        1566
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "R31.89",
+      "bbox_2d": [
+        2216,
+        2060,
+        2463,
+        2119
+      ],
+      "kind": "radius",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "R25.22",
+      "bbox_2d": [
+        1997,
+        2216,
+        2241,
+        2272
+      ],
+      "kind": "radius",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "R18.81",
+      "bbox_2d": [
+        1735,
+        2307,
+        1969,
+        2366
+      ],
+      "kind": "radius",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "R80.00",
+      "bbox_2d": [
+        579,
+        2597,
+        825,
+        2657
+      ],
+      "kind": "radius",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "50",
+      "bbox_2d": [
+        1407,
+        3301,
+        1660,
+        3360
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "3",
+      "bbox_2d": [
+        1713,
+        3394,
+        1925,
+        3454
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "0.25mm",
+      "bbox_2d": [
+        1513,
+        3488,
+        1791,
+        3551
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "Ø3.2",
+      "bbox_2d": [
+        632,
+        4288,
+        760,
+        4329
+      ],
+      "kind": "diameter",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "3",
+      "bbox_2d": [
+        690,
+        4247,
+        842,
+        4368
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "3",
+      "bbox_2d": [
+        690,
+        4247,
+        842,
+        4368
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    }
+  ],
+  "unassigned": [
+    "145.00",
+    "220.00",
+    "4",
+    "7.17",
+    "R87.00",
+    "12.38",
+    "R31.89",
+    "R25.22",
+    "R18.81",
+    "R80.00",
+    "50",
+    "3",
+    "0.25mm",
+    "Ø3.2"
+  ],
+  "projection_hint": null,
+  "scale_hint": "1:1",
+  "feature_evidence": {
+    "_root": {
+      "fillet": "radius callout 'R87.00' (verify fillet vs corner) + 2 curved corner arc(s)"
+    }
+  },
+  "auto_annotated": true,
+  "auto_annotate_version": 3
+}

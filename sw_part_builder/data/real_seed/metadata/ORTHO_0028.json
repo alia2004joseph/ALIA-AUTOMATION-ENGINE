@@ -1,0 +1,74 @@
+{
+  "image_id": "ORTHO_0028",
+  "source_filename": "1- 100 2D orthographic drawings.pdf",
+  "source_drawing_id": "1-_100_2D_orthographic_drawings_59636587_p066",
+  "page_number": 66,
+  "source_reference": "1- 100 2D orthographic drawings.pdf",
+  "source_view_id": "view-01",
+  "sheet_composition": "single_view_orthographic",
+  "included_view_ids": [
+    "view-01"
+  ],
+  "included_views": [
+    {
+      "view_id": "view-01",
+      "bbox_px": {
+        "x": 0,
+        "y": 0,
+        "width": 690,
+        "height": 1441
+      },
+      "heuristic_classification": "orthographic",
+      "heuristic_score": 0.923,
+      "dimension_count": 0,
+      "cutting_plane_indicators": []
+    }
+  ],
+  "masked_non_orthographic_regions": [],
+  "content_hash": "sha256:9acd59af11ea6990672040757416cd253fed6104df79d12097a9ee64f1a86479",
+  "view_category": "orthographic",
+  "classification_evidence": {
+    "heuristic_classification": "orthographic",
+    "heuristic_score": 0.923,
+    "heuristic_evidence": [
+      "axis-aligned-line-dominance",
+      "orth_score:0.93",
+      "line_count:30"
+    ],
+    "recognition_method": "hough_line_orientation_heuristic",
+    "detector_predictions": [
+      {
+        "class": "orthographic",
+        "score": 0.85718834400177,
+        "iou": 0.537
+      }
+    ],
+    "detector_status": "ok",
+    "included_view_count": 1,
+    "total_dimension_count": 0
+  },
+  "associated_label": null,
+  "label_association_status": "none_detected",
+  "cutting_plane_indicators": [],
+  "original_image_dimensions": {
+    "width": 691,
+    "height": 1441,
+    "mode": "L"
+  },
+  "crop_coordinates": {
+    "x": 0,
+    "y": 0,
+    "width": 691,
+    "height": 1441
+  },
+  "crop_dimensions": {
+    "width": 691,
+    "height": 1441,
+    "mode": "L"
+  },
+  "extraction_status": "accepted",
+  "quality_warnings": [],
+  "processing_errors": [],
+  "requires_manual_review": false,
+  "output_image_path": "images/ORTHO_0028.png"
+}

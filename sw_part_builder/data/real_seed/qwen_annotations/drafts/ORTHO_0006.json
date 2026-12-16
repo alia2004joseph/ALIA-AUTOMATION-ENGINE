@@ -1,0 +1,99 @@
+{
+  "schema_version": "2.0",
+  "image_id": "ORTHO_0006",
+  "task": "orthographic_sheet",
+  "source_drawing_id": "1-_100_2D_orthographic_drawings_59636587_p014",
+  "source_filename": "1- 100 2D orthographic drawings.pdf",
+  "image_rel_path": "images/ORTHO_0006.png",
+  "image_size_px": {
+    "width": 815,
+    "height": 842
+  },
+  "review_status": "draft",
+  "source": {
+    "source_drawing_id": "1-_100_2D_orthographic_drawings_59636587_p014",
+    "source_file": "1- 100 2D orthographic drawings.pdf",
+    "page_number": 14,
+    "image_id": "ORTHO_0006",
+    "image_rel_path": "images/ORTHO_0006.png"
+  },
+  "coordinate_context": {
+    "canonical_space": "original_page_px",
+    "page_width_px": 815,
+    "page_height_px": 842,
+    "crop_x": 0.0,
+    "crop_y": 0.0,
+    "crop_width": 815,
+    "crop_height": 842
+  },
+  "drawing": {
+    "projection_standard": "unknown",
+    "projection_status": "unresolved",
+    "projection_evidence": [],
+    "units": "mm"
+  },
+  "views": [
+    {
+      "view_id": "view-01",
+      "view_type": "orthographic",
+      "view_role": "front",
+      "suggested_role": "front",
+      "role_status": "suggested",
+      "bbox": {
+        "x1": 0,
+        "y1": 0,
+        "x2": 815,
+        "y2": 842
+      },
+      "bbox_crop_2d": [
+        0,
+        0,
+        815,
+        842
+      ],
+      "verification_status": "unverified"
+    }
+  ],
+  "geometry": [],
+  "dimensions": [],
+  "relationships": [],
+  "suggested_features": [
+    "outer_profile",
+    "circular_feature",
+    "fillet",
+    "pocket"
+  ],
+  "feature_evidence": {
+    "outer_profile": "closed outer boundary",
+    "circular_feature": "110 circular contour(s) (hole vs boss unverified)",
+    "fillet": "7 curved corner arc(s)",
+    "pocket": "closed inner pocket loop"
+  },
+  "verified_features": [],
+  "rejected_features": [],
+  "target": {
+    "view_type": "orthographic_sheet",
+    "is_2d_sketch_source": true,
+    "projection_standard": "unknown",
+    "views": [
+      {
+        "view_id": "view-01",
+        "role": "front",
+        "suggested_role": "front",
+        "bbox_2d": [
+          0,
+          0,
+          815,
+          842
+        ],
+        "dimensions": [],
+        "sketch_entities": [
+          "outer_profile",
+          "circular_feature",
+          "fillet",
+          "pocket"
+        ]
+      }
+    ]
+  }
+}

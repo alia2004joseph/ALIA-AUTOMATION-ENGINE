@@ -1,0 +1,70 @@
+{
+  "schema_version": "2.0",
+  "image_id": "ISO_0005",
+  "task": "isometric",
+  "source_drawing_id": "1-_100_2D_orthographic_drawings_59636587_p008",
+  "source_filename": "1- 100 2D orthographic drawings.pdf",
+  "image_rel_path": "other_views/isometric/ISO_0005.png",
+  "image_size_px": {
+    "width": 847,
+    "height": 1057
+  },
+  "review_status": "auto_seeded",
+  "source": {
+    "source_drawing_id": "1-_100_2D_orthographic_drawings_59636587_p008",
+    "source_file": "1- 100 2D orthographic drawings.pdf",
+    "source_reference": "1- 100 2D orthographic drawings.pdf",
+    "page_number": 8,
+    "image_id": "ISO_0005",
+    "image_rel_path": "other_views/isometric/ISO_0005.png"
+  },
+  "coordinate_context": {
+    "canonical_space": "original_page_px",
+    "page_width_px": 847,
+    "page_height_px": 1057,
+    "crop_x": 0.0,
+    "crop_y": 0.0,
+    "crop_width": 847,
+    "crop_height": 1057
+  },
+  "drawing": {
+    "projection_standard": "unknown",
+    "projection_status": "unresolved",
+    "projection_evidence": [],
+    "units": "mm"
+  },
+  "views": [
+    {
+      "view_id": "view-01",
+      "view_type": "isometric",
+      "view_role": "isometric",
+      "suggested_role": "isometric",
+      "role_status": "suggested",
+      "bbox": {
+        "x1": 0,
+        "y1": 0,
+        "x2": 847,
+        "y2": 1057
+      },
+      "bbox_crop_2d": [
+        0,
+        0,
+        847,
+        1057
+      ],
+      "verification_status": "detected"
+    }
+  ],
+  "geometry": [],
+  "dimensions": [],
+  "relationships": [],
+  "suggested_features": [],
+  "feature_evidence": {},
+  "verified_features": [],
+  "rejected_features": [],
+  "target": {
+    "view_type": "isometric",
+    "is_2d_sketch_source": false,
+    "topology_summary": ""
+  }
+}

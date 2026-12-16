@@ -1,0 +1,487 @@
+{
+  "image_id": "SECT_0003",
+  "word_source": "offline_ocr",
+  "tokens": [
+    {
+      "text": "6X60.00°",
+      "bbox_2d": [
+        76,
+        612,
+        133,
+        623
+      ],
+      "kind": "chamfer",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "39.99",
+      "bbox_2d": [
+        156,
+        65,
+        189,
+        76
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "45.96",
+      "bbox_2d": [
+        319,
+        76,
+        353,
+        87
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "20.00",
+      "bbox_2d": [
+        1053,
+        196,
+        1086,
+        207
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "47.33",
+      "bbox_2d": [
+        307,
+        210,
+        340,
+        221
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "22.95",
+      "bbox_2d": [
+        183,
+        239,
+        216,
+        250
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "11.62",
+      "bbox_2d": [
+        1054,
+        247,
+        1087,
+        258
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "02",
+      "bbox_2d": [
+        646,
+        253,
+        707,
+        269
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "80.00",
+      "bbox_2d": [
+        492,
+        285,
+        528,
+        296
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "252.00",
+      "bbox_2d": [
+        856,
+        278,
+        899,
+        289
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "02",
+      "bbox_2d": [
+        99,
+        348,
+        224,
+        365
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "30",
+      "bbox_2d": [
+        495,
+        342,
+        528,
+        374
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "54",
+      "bbox_2d": [
+        539,
+        342,
+        558,
+        374
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "1",
+      "bbox_2d": [
+        615,
+        346,
+        620,
+        366
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "39.01",
+      "bbox_2d": [
+        1056,
+        343,
+        1087,
+        353
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "13.48",
+      "bbox_2d": [
+        601,
+        370,
+        633,
+        381
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "R250",
+      "bbox_2d": [
+        723,
+        411,
+        790,
+        427
+      ],
+      "kind": "radius",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "45.00",
+      "bbox_2d": [
+        806,
+        416,
+        899,
+        427
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "1",
+      "bbox_2d": [
+        546,
+        435,
+        558,
+        463
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "160.00",
+      "bbox_2d": [
+        668,
+        443,
+        708,
+        454
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "92.28",
+      "bbox_2d": [
+        390,
+        457,
+        423,
+        468
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "M18x25",
+      "bbox_2d": [
+        582,
+        459,
+        642,
+        470
+      ],
+      "kind": "thread",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "64.25",
+      "bbox_2d": [
+        1054,
+        495,
+        1088,
+        506
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "0.10",
+      "bbox_2d": [
+        245,
+        566,
+        305,
+        582
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "R5.00",
+      "bbox_2d": [
+        411,
+        619,
+        446,
+        630
+      ],
+      "kind": "radius",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "R350",
+      "bbox_2d": [
+        408,
+        637,
+        444,
+        647
+      ],
+      "kind": "radius",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "R32.48",
+      "bbox_2d": [
+        117,
+        648,
+        160,
+        659
+      ],
+      "kind": "radius",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "R10.00",
+      "bbox_2d": [
+        427,
+        665,
+        471,
+        676
+      ],
+      "kind": "radius",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "6",
+      "bbox_2d": [
+        228,
+        676,
+        320,
+        747
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "R6.00",
+      "bbox_2d": [
+        425,
+        684,
+        460,
+        695
+      ],
+      "kind": "radius",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "150",
+      "bbox_2d": [
+        900,
+        720,
+        915,
+        728
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "R135.00",
+      "bbox_2d": [
+        386,
+        735,
+        435,
+        746
+      ],
+      "kind": "radius",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "R26.00",
+      "bbox_2d": [
+        381,
+        761,
+        424,
+        771
+      ],
+      "kind": "radius",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "17.00",
+      "bbox_2d": [
+        148,
+        774,
+        180,
+        785
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "R2250",
+      "bbox_2d": [
+        376,
+        779,
+        419,
+        790
+      ],
+      "kind": "radius",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "R4.00",
+      "bbox_2d": [
+        369,
+        799,
+        404,
+        810
+      ],
+      "kind": "radius",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    }
+  ],
+  "unassigned": [
+    "6X60.00°",
+    "39.99",
+    "45.96",
+    "20.00",
+    "47.33",
+    "22.95",
+    "11.62",
+    "02",
+    "80.00",
+    "252.00",
+    "30",
+    "54",
+    "1",
+    "39.01",
+    "13.48",
+    "R250",
+    "45.00",
+    "160.00",
+    "92.28",
+    "M18x25",
+    "64.25",
+    "0.10",
+    "R5.00",
+    "R350",
+    "R32.48",
+    "R10.00",
+    "6",
+    "R6.00",
+    "150",
+    "R135.00",
+    "R26.00",
+    "17.00",
+    "R2250",
+    "R4.00"
+  ],
+  "projection_hint": null,
+  "scale_hint": "1:2",
+  "feature_evidence": {
+    "_root": {
+      "through_bore": "section bore cavity",
+      "thread": "thread callout 'M18x25'",
+      "chamfer": "callout '6X60.00°' + 2 straight bevel corner(s)",
+      "fillet": "radius callout 'R250' (verify fillet vs corner) + 15 curved corner arc(s)",
+      "wall_thickness": "sectioned solid wall"
+    }
+  },
+  "auto_annotated": true,
+  "auto_annotate_version": 3
+}

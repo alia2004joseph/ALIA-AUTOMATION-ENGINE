@@ -1,0 +1,103 @@
+{
+  "image_id": "ORTHO_0046",
+  "word_source": "offline_ocr",
+  "tokens": [
+    {
+      "text": "62.50",
+      "bbox_2d": [
+        1136,
+        1547,
+        1327,
+        1606
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-04",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "12.00",
+      "bbox_2d": [
+        2071,
+        1834,
+        2258,
+        1894
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "M8x1.25",
+      "bbox_2d": [
+        2380,
+        2694,
+        2674,
+        2754
+      ],
+      "kind": "thread",
+      "candidate_view_id": "view-04",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "8.8",
+      "bbox_2d": [
+        2921,
+        3623,
+        3024,
+        3682
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-04",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "1mm",
+      "bbox_2d": [
+        2699,
+        3716,
+        2861,
+        3776
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-04",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "2768",
+      "bbox_2d": [
+        1364,
+        3979,
+        1577,
+        4020
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-04",
+      "source": "offline_ocr"
+    }
+  ],
+  "unassigned": [
+    "12.00"
+  ],
+  "projection_hint": null,
+  "scale_hint": null,
+  "feature_evidence": {
+    "view-02": {
+      "outer_profile": "closed outer boundary",
+      "circular_feature": "46 circular contour(s) (hole vs boss unverified)",
+      "fillet": "5 curved corner arc(s)",
+      "pocket": "closed inner pocket loop"
+    },
+    "view-03": {
+      "outer_profile": "closed outer boundary"
+    },
+    "view-04": {
+      "outer_profile": "closed outer boundary",
+      "circular_feature": "110 circular contour(s) (hole vs boss unverified)",
+      "thread": "thread callout 'M8x1.25'",
+      "slot": "obround inner slot loop",
+      "fillet": "explicit callout 'fillets'"
+    }
+  },
+  "auto_annotated": true,
+  "auto_annotate_version": 3
+}

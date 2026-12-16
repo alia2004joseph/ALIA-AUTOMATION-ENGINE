@@ -1,0 +1,247 @@
+{
+  "image_id": "ORTHO_0044",
+  "word_source": "offline_ocr",
+  "tokens": [
+    {
+      "text": "8",
+      "bbox_2d": [
+        3929,
+        45,
+        3967,
+        105
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-03",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "80.00",
+      "bbox_2d": [
+        4573,
+        139,
+        4826,
+        201
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-03",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "96.36",
+      "bbox_2d": [
+        2323,
+        292,
+        2576,
+        355
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-03",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "80.00",
+      "bbox_2d": [
+        4142,
+        311,
+        4395,
+        373
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-03",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "81",
+      "bbox_2d": [
+        4517,
+        508,
+        4761,
+        567
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-03",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "3.95",
+      "bbox_2d": [
+        511,
+        605,
+        661,
+        664
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-02",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "08.20",
+      "bbox_2d": [
+        1817,
+        686,
+        2026,
+        749
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-03",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "7",
+      "bbox_2d": [
+        373,
+        780,
+        736,
+        983
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-02",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "56.26",
+      "bbox_2d": [
+        76,
+        1761,
+        267,
+        1821
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-02",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "102.23",
+      "bbox_2d": [
+        1573,
+        1761,
+        1804,
+        1821
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-02",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "7",
+      "bbox_2d": [
+        3320,
+        2790,
+        3539,
+        3009
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-03",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "M12 x 1.75",
+      "bbox_2d": [
+        3861,
+        3334,
+        4248,
+        3393
+      ],
+      "kind": "thread",
+      "candidate_view_id": "view-03",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "08",
+      "bbox_2d": [
+        1786,
+        3393,
+        1886,
+        3453
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-03",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "Ø30.8",
+      "bbox_2d": [
+        2389,
+        3487,
+        2598,
+        3550
+      ],
+      "kind": "diameter",
+      "candidate_view_id": "view-03",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "0.07",
+      "bbox_2d": [
+        2358,
+        3581,
+        2783,
+        3687
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-03",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "3",
+      "bbox_2d": [
+        2208,
+        3975,
+        2414,
+        4034
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "0.789",
+      "bbox_2d": [
+        1664,
+        4068,
+        1854,
+        4128
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "R3",
+      "bbox_2d": [
+        1689,
+        4162,
+        1782,
+        4222
+      ],
+      "kind": "radius",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    }
+  ],
+  "unassigned": [
+    "3",
+    "0.789",
+    "R3"
+  ],
+  "projection_hint": null,
+  "scale_hint": null,
+  "feature_evidence": {
+    "view-02": {
+      "outer_profile": "closed outer boundary",
+      "circular_feature": "73 circular contour(s) (hole vs boss unverified)",
+      "pocket": "closed inner pocket loop"
+    },
+    "view-03": {
+      "outer_profile": "closed outer boundary",
+      "through_hole": "diameter + THRU + 137 circular contour(s) + THRU",
+      "thread": "thread callout 'M12 x 1.75'",
+      "pocket": "closed inner pocket loop"
+    },
+    "view-04": {
+      "outer_profile": "closed outer boundary"
+    }
+  },
+  "auto_annotated": true,
+  "auto_annotate_version": 3
+}

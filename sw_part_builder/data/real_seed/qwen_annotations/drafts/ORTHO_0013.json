@@ -1,0 +1,1019 @@
+{
+  "schema_version": "2.0",
+  "image_id": "ORTHO_0013",
+  "task": "orthographic_sheet",
+  "source_drawing_id": "1-_100_2D_orthographic_drawings_59636587_p030",
+  "source_filename": "1- 100 2D orthographic drawings.pdf",
+  "image_rel_path": "images/ORTHO_0013.png",
+  "image_size_px": {
+    "width": 204,
+    "height": 530
+  },
+  "review_status": "draft",
+  "source": {
+    "source_drawing_id": "1-_100_2D_orthographic_drawings_59636587_p030",
+    "source_file": "1- 100 2D orthographic drawings.pdf",
+    "page_number": 30,
+    "image_id": "ORTHO_0013",
+    "image_rel_path": "images/ORTHO_0013.png"
+  },
+  "coordinate_context": {
+    "canonical_space": "original_page_px",
+    "page_width_px": 363,
+    "page_height_px": 530,
+    "crop_x": 101.0,
+    "crop_y": 0.0,
+    "crop_width": 204,
+    "crop_height": 530
+  },
+  "drawing": {
+    "projection_standard": "third_angle",
+    "projection_status": "explicit",
+    "projection_evidence": [
+      {
+        "source": "combined_text_sequence",
+        "raw_text": "THIRD ANGLE PROJECTION",
+        "projection_standard": "third_angle"
+      }
+    ],
+    "units": "mm"
+  },
+  "views": [
+    {
+      "view_id": "view-04",
+      "view_type": "orthographic",
+      "view_role": "front",
+      "suggested_role": "front",
+      "role_status": "suggested",
+      "bbox": {
+        "x1": 114,
+        "y1": 180,
+        "x2": 280,
+        "y2": 346
+      },
+      "bbox_crop_2d": [
+        13,
+        180,
+        179,
+        346
+      ],
+      "verification_status": "unverified"
+    },
+    {
+      "view_id": "view-05",
+      "view_type": "orthographic",
+      "view_role": "top",
+      "suggested_role": "top",
+      "role_status": "suggested",
+      "bbox": {
+        "x1": 120,
+        "y1": 82,
+        "x2": 273,
+        "y2": 181
+      },
+      "bbox_crop_2d": [
+        19,
+        82,
+        172,
+        181
+      ],
+      "verification_status": "unverified"
+    },
+    {
+      "view_id": "view-06",
+      "view_type": "orthographic",
+      "view_role": "bottom",
+      "suggested_role": "bottom",
+      "role_status": "suggested",
+      "bbox": {
+        "x1": 120,
+        "y1": 345,
+        "x2": 273,
+        "y2": 444
+      },
+      "bbox_crop_2d": [
+        19,
+        345,
+        172,
+        444
+      ],
+      "verification_status": "unverified"
+    },
+    {
+      "view_id": "view-07",
+      "view_type": "orthographic",
+      "view_role": "auxiliary",
+      "suggested_role": "auxiliary",
+      "role_status": "suggested",
+      "bbox": {
+        "x1": 136,
+        "y1": 16,
+        "x2": 280,
+        "y2": 68
+      },
+      "bbox_crop_2d": [
+        35,
+        16,
+        179,
+        68
+      ],
+      "verification_status": "unverified"
+    },
+    {
+      "view_id": "view-08",
+      "view_type": "orthographic",
+      "view_role": "auxiliary",
+      "suggested_role": "auxiliary",
+      "role_status": "suggested",
+      "bbox": {
+        "x1": 143,
+        "y1": 462,
+        "x2": 270,
+        "y2": 514
+      },
+      "bbox_crop_2d": [
+        42,
+        462,
+        169,
+        514
+      ],
+      "verification_status": "unverified"
+    }
+  ],
+  "geometry": [],
+  "dimensions": [
+    {
+      "dimension_id": "DIM_001",
+      "raw_text": "3",
+      "dimension_type": "linear",
+      "parsed_value": 3.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        120,
+        11,
+        122,
+        17
+      ],
+      "source_view_id": "view-07",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_002",
+      "raw_text": "4",
+      "dimension_type": "linear",
+      "parsed_value": 4.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        163,
+        11,
+        165,
+        17
+      ],
+      "source_view_id": "view-07",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_003",
+      "raw_text": "5",
+      "dimension_type": "linear",
+      "parsed_value": 5.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        206,
+        11,
+        208,
+        17
+      ],
+      "source_view_id": "view-07",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_004",
+      "raw_text": "6",
+      "dimension_type": "linear",
+      "parsed_value": 6.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        250,
+        11,
+        251,
+        17
+      ],
+      "source_view_id": "view-07",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_005",
+      "raw_text": "7",
+      "dimension_type": "linear",
+      "parsed_value": 7.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        293,
+        11,
+        295,
+        17
+      ],
+      "source_view_id": "view-07",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_006",
+      "raw_text": "7075",
+      "dimension_type": "linear",
+      "parsed_value": 7075.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        297,
+        24,
+        305,
+        33
+      ],
+      "source_view_id": "view-07",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_007",
+      "raw_text": "R2.50",
+      "dimension_type": "radius",
+      "parsed_value": 2.5,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        101,
+        37,
+        103,
+        50
+      ],
+      "source_view_id": "view-07",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_008",
+      "raw_text": "Ø9.00",
+      "dimension_type": "diameter",
+      "parsed_value": 9.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        133,
+        46,
+        145,
+        59
+      ],
+      "source_view_id": "view-07",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_009",
+      "raw_text": "05.31",
+      "dimension_type": "linear",
+      "parsed_value": 5.31,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        134,
+        78,
+        138,
+        99
+      ],
+      "source_view_id": "view-05",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_010",
+      "raw_text": "74.01",
+      "dimension_type": "linear",
+      "parsed_value": 74.01,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        101,
+        120,
+        102,
+        128
+      ],
+      "source_view_id": "view-05",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_011",
+      "raw_text": "13.50",
+      "dimension_type": "linear",
+      "parsed_value": 13.5,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        203,
+        119,
+        213,
+        127
+      ],
+      "source_view_id": "view-05",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_012",
+      "raw_text": "2",
+      "dimension_type": "linear",
+      "parsed_value": 2.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        236,
+        138,
+        241,
+        147
+      ],
+      "source_view_id": "view-05",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_013",
+      "raw_text": "72.83",
+      "dimension_type": "linear",
+      "parsed_value": 72.83,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        115,
+        158,
+        119,
+        180
+      ],
+      "source_view_id": "view-05",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_014",
+      "raw_text": "63.67",
+      "dimension_type": "linear",
+      "parsed_value": 63.67,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        258,
+        170,
+        269,
+        179
+      ],
+      "source_view_id": "view-05",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_015",
+      "raw_text": "1",
+      "dimension_type": "linear",
+      "parsed_value": 1.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        304,
+        188,
+        305,
+        194
+      ],
+      "source_view_id": "view-04",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_016",
+      "raw_text": "46.34",
+      "dimension_type": "linear",
+      "parsed_value": 46.34,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        260,
+        193,
+        271,
+        201
+      ],
+      "source_view_id": "view-04",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_017",
+      "raw_text": "R 1",
+      "dimension_type": "radius",
+      "parsed_value": 1.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        129,
+        199,
+        136,
+        212
+      ],
+      "source_view_id": "view-04",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_018",
+      "raw_text": "01.71",
+      "dimension_type": "linear",
+      "parsed_value": 1.71,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        289,
+        195,
+        293,
+        217
+      ],
+      "source_view_id": "view-04",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_019",
+      "raw_text": "R74.86",
+      "dimension_type": "radius",
+      "parsed_value": 74.86,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        127,
+        257,
+        140,
+        266
+      ],
+      "source_view_id": "view-04",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_020",
+      "raw_text": "Ø79.95",
+      "dimension_type": "diameter",
+      "parsed_value": 79.95,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        293,
+        268,
+        305,
+        280
+      ],
+      "source_view_id": "view-04",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_021",
+      "raw_text": "110.00",
+      "dimension_type": "linear",
+      "parsed_value": 110.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        127,
+        273,
+        141,
+        287
+      ],
+      "source_view_id": "view-04",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_022",
+      "raw_text": "21.50",
+      "dimension_type": "linear",
+      "parsed_value": 21.5,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        154,
+        277,
+        165,
+        286
+      ],
+      "source_view_id": "view-04",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_023",
+      "raw_text": "9",
+      "dimension_type": "linear",
+      "parsed_value": 9.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        220,
+        289,
+        224,
+        299
+      ],
+      "source_view_id": "view-04",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_024",
+      "raw_text": "R12.50",
+      "dimension_type": "radius",
+      "parsed_value": 12.5,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        133,
+        305,
+        147,
+        319
+      ],
+      "source_view_id": "view-04",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_025",
+      "raw_text": "27.35",
+      "dimension_type": "linear",
+      "parsed_value": 27.35,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        155,
+        307,
+        159,
+        329
+      ],
+      "source_view_id": "view-04",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_026",
+      "raw_text": "05.01",
+      "dimension_type": "linear",
+      "parsed_value": 5.01,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        127,
+        329,
+        131,
+        351
+      ],
+      "source_view_id": "view-04",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_027",
+      "raw_text": "R 5",
+      "dimension_type": "radius",
+      "parsed_value": 5.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        152,
+        356,
+        171,
+        367
+      ],
+      "source_view_id": "view-06",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_028",
+      "raw_text": "01.22",
+      "dimension_type": "linear",
+      "parsed_value": 1.22,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        119,
+        387,
+        124,
+        409
+      ],
+      "source_view_id": "view-06",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_029",
+      "raw_text": "54.94",
+      "dimension_type": "linear",
+      "parsed_value": 54.94,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        258,
+        394,
+        269,
+        403
+      ],
+      "source_view_id": "view-06",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_030",
+      "raw_text": "65.94",
+      "dimension_type": "linear",
+      "parsed_value": 65.94,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        101,
+        397,
+        102,
+        406
+      ],
+      "source_view_id": "view-06",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_031",
+      "raw_text": "38.20",
+      "dimension_type": "linear",
+      "parsed_value": 38.2,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        182,
+        397,
+        193,
+        406
+      ],
+      "source_view_id": "view-06",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_032",
+      "raw_text": "R 01.71",
+      "dimension_type": "radius",
+      "parsed_value": 1.71,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        113,
+        397,
+        241,
+        419
+      ],
+      "source_view_id": "view-06",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_033",
+      "raw_text": "55",
+      "dimension_type": "linear",
+      "parsed_value": 55.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        220,
+        479,
+        223,
+        484
+      ],
+      "source_view_id": "view-08",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_034",
+      "raw_text": "0.5",
+      "dimension_type": "linear",
+      "parsed_value": 0.5,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        244,
+        479,
+        247,
+        484
+      ],
+      "source_view_id": "view-08",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_035",
+      "raw_text": "0.25",
+      "dimension_type": "linear",
+      "parsed_value": 0.25,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        219,
+        488,
+        224,
+        493
+      ],
+      "source_view_id": "view-08",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_036",
+      "raw_text": "0.125",
+      "dimension_type": "linear",
+      "parsed_value": 0.125,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        218,
+        497,
+        224,
+        502
+      ],
+      "source_view_id": "view-08",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_037",
+      "raw_text": "3.2",
+      "dimension_type": "linear",
+      "parsed_value": 3.2,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        238,
+        506,
+        242,
+        511
+      ],
+      "source_view_id": "view-08",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:pdf_native",
+      "verification_status": "detected"
+    }
+  ],
+  "relationships": [],
+  "suggested_features": [
+    "outer_profile",
+    "circular_feature",
+    "radius_dimension",
+    "fillet",
+    "chamfer"
+  ],
+  "feature_evidence": {
+    "outer_profile": "closed outer boundary",
+    "circular_feature": "diameter 'Ø9.00' (hole vs boss unverified)",
+    "radius_dimension": "radius callout 'R2.50' (verify fillet vs corner)",
+    "fillet": "2 curved corner arc(s)",
+    "chamfer": "2 straight bevel corner(s)"
+  },
+  "verified_features": [],
+  "rejected_features": [],
+  "target": {
+    "view_type": "orthographic_sheet",
+    "is_2d_sketch_source": true,
+    "projection_standard": "third_angle",
+    "views": [
+      {
+        "view_id": "view-04",
+        "role": "front",
+        "suggested_role": "front",
+        "bbox_2d": [
+          13,
+          180,
+          179,
+          346
+        ],
+        "dimensions": [
+          "7",
+          "3",
+          "1",
+          "2",
+          "5",
+          "46.34",
+          "R 1",
+          "01.71",
+          "4",
+          "6",
+          "Ø9.00",
+          "R74.86",
+          "Ø79.95",
+          "110.00",
+          "21.50",
+          "9",
+          "R12.50",
+          "27.35",
+          "05.01"
+        ],
+        "sketch_entities": [
+          "outer_profile",
+          "circular_feature",
+          "radius_dimension"
+        ]
+      },
+      {
+        "view_id": "view-05",
+        "role": "top",
+        "suggested_role": "top",
+        "bbox_2d": [
+          19,
+          82,
+          172,
+          181
+        ],
+        "dimensions": [
+          "05.31",
+          "74.01",
+          "13.50",
+          "5",
+          "2",
+          "72.83",
+          "63.67"
+        ],
+        "sketch_entities": [
+          "outer_profile",
+          "circular_feature"
+        ]
+      },
+      {
+        "view_id": "view-06",
+        "role": "bottom",
+        "suggested_role": "bottom",
+        "bbox_2d": [
+          19,
+          345,
+          172,
+          444
+        ],
+        "dimensions": [
+          "1",
+          "R 5",
+          "2",
+          "01.22",
+          "54.94",
+          "5",
+          "65.94",
+          "38.20",
+          "R 01.71",
+          "Ø9.00"
+        ],
+        "sketch_entities": [
+          "outer_profile",
+          "circular_feature",
+          "fillet",
+          "chamfer"
+        ]
+      },
+      {
+        "view_id": "view-07",
+        "role": "auxiliary",
+        "suggested_role": "auxiliary",
+        "bbox_2d": [
+          35,
+          16,
+          179,
+          68
+        ],
+        "dimensions": [
+          "3",
+          "4",
+          "5",
+          "6",
+          "7",
+          "7075",
+          "R2.50",
+          "Ø9.00"
+        ],
+        "sketch_entities": [
+          "outer_profile",
+          "circular_feature",
+          "radius_dimension",
+          "chamfer"
+        ]
+      },
+      {
+        "view_id": "view-08",
+        "role": "auxiliary",
+        "suggested_role": "auxiliary",
+        "bbox_2d": [
+          42,
+          462,
+          169,
+          514
+        ],
+        "dimensions": [
+          "55",
+          "0.5",
+          "0.25",
+          "0.125",
+          "3.2",
+          "3",
+          "4",
+          "5",
+          "6",
+          "7"
+        ],
+        "sketch_entities": [
+          "outer_profile",
+          "circular_feature",
+          "fillet",
+          "chamfer"
+        ]
+      }
+    ]
+  }
+}

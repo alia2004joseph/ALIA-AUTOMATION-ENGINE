@@ -1,0 +1,56 @@
+{
+  "image_id": "DETAIL_0002",
+  "word_source": "offline_ocr",
+  "tokens": [
+    {
+      "text": "4,04",
+      "bbox_2d": [
+        110,
+        0,
+        260,
+        81
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "1",
+      "bbox_2d": [
+        60,
+        791,
+        157,
+        850
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "2",
+      "bbox_2d": [
+        60,
+        791,
+        157,
+        850
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    }
+  ],
+  "unassigned": [
+    "4,04",
+    "1",
+    "2"
+  ],
+  "projection_hint": null,
+  "scale_hint": null,
+  "feature_evidence": {
+    "_root": {
+      "stepped_edge": "magnified local edge detail"
+    }
+  },
+  "auto_annotated": true,
+  "auto_annotate_version": 3
+}

@@ -1,0 +1,116 @@
+{
+  "image_id": "ORTHO_0041",
+  "word_source": "offline_ocr",
+  "tokens": [
+    {
+      "text": "93.00",
+      "bbox_2d": [
+        2504,
+        0,
+        2714,
+        58
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-02",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "0.05",
+      "bbox_2d": [
+        886,
+        76,
+        1320,
+        186
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-02",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "4.00",
+      "bbox_2d": [
+        373,
+        186,
+        720,
+        245
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-02",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "005",
+      "bbox_2d": [
+        373,
+        186,
+        720,
+        245
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-02",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "6",
+      "bbox_2d": [
+        1426,
+        467,
+        1461,
+        502
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-02",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "220.00",
+      "bbox_2d": [
+        3161,
+        489,
+        3457,
+        552
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-02",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "6",
+      "bbox_2d": [
+        1462,
+        526,
+        1508,
+        580
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-02",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "6",
+      "bbox_2d": [
+        2373,
+        2777,
+        2407,
+        2812
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-02",
+      "source": "offline_ocr"
+    }
+  ],
+  "unassigned": [],
+  "projection_hint": null,
+  "scale_hint": null,
+  "feature_evidence": {
+    "view-02": {
+      "outer_profile": "closed outer boundary",
+      "circular_feature": "117 circular contour(s) (hole vs boss unverified)"
+    },
+    "view-03": {
+      "outer_profile": "closed outer boundary"
+    }
+  },
+  "auto_annotated": true,
+  "auto_annotate_version": 3
+}

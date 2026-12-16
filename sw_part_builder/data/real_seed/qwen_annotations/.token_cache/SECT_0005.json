@@ -1,0 +1,16 @@
+{
+  "image_id": "SECT_0005",
+  "word_source": "offline_ocr",
+  "tokens": [],
+  "unassigned": [],
+  "projection_hint": null,
+  "scale_hint": null,
+  "feature_evidence": {
+    "_root": {
+      "through_bore": "section bore cavity",
+      "wall_thickness": "sectioned solid wall"
+    }
+  },
+  "auto_annotated": true,
+  "auto_annotate_version": 3
+}

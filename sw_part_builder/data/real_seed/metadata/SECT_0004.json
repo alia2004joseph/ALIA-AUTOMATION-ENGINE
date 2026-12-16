@@ -1,0 +1,78 @@
+{
+  "image_id": "SECT_0004",
+  "source_filename": "1- 100 2D orthographic drawings.pdf",
+  "source_drawing_id": "1-_100_2D_orthographic_drawings_59636587_p087",
+  "page_number": 87,
+  "source_reference": "1- 100 2D orthographic drawings.pdf",
+  "source_view_id": "view-01",
+  "content_hash": "sha256:085c9ed59a6fc8cf880852b11a639e1a3dcc2d3fdaae472d9619232496c080c5",
+  "view_category": "section",
+  "classification_evidence": {
+    "heuristic_classification": "isometric_reference",
+    "heuristic_score": 0.669,
+    "heuristic_evidence": [
+      "isometric-angle-clusters",
+      "iso_score:0.55",
+      "line_count:93",
+      "explicit_written_label:SECTION A-A"
+    ],
+    "recognition_method": "hough_line_orientation_heuristic",
+    "detector_predictions": [
+      {
+        "class": "orthographic",
+        "score": 0.5759375095367432,
+        "iou": 0.442
+      }
+    ],
+    "detector_status": "ok",
+    "dimension_count": 3
+  },
+  "associated_label": {
+    "category": "section",
+    "raw_text": "SECTION A-A",
+    "identifier": "A-A",
+    "bbox_px": {
+      "x0": 2150.0,
+      "top": 4673.0,
+      "x1": 2650.0,
+      "bottom": 4732.0
+    },
+    "source": "offline_tesseract_ocr",
+    "distance_px": 52.0,
+    "association_status": "confirmed"
+  },
+  "label_association_status": "confirmed",
+  "cutting_plane_indicators": [
+    {
+      "raw_text": "N",
+      "bbox_px": {
+        "x0": 2325.0,
+        "top": 4254.0,
+        "x1": 2456.0,
+        "bottom": 4457.0
+      },
+      "source": "offline_tesseract_ocr"
+    }
+  ],
+  "original_image_dimensions": {
+    "width": 7966,
+    "height": 5153,
+    "mode": "L"
+  },
+  "crop_coordinates": {
+    "x": 932,
+    "y": 2658,
+    "width": 2996,
+    "height": 2027
+  },
+  "crop_dimensions": {
+    "width": 2996,
+    "height": 2027,
+    "mode": "L"
+  },
+  "extraction_status": "preserved_other_view",
+  "quality_warnings": [],
+  "processing_errors": [],
+  "requires_manual_review": false,
+  "output_image_path": "other_views/section/SECT_0004.png"
+}

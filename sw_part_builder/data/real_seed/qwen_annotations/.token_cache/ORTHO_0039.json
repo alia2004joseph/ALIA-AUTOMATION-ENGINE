@@ -1,0 +1,316 @@
+{
+  "image_id": "ORTHO_0039",
+  "word_source": "offline_ocr",
+  "tokens": [
+    {
+      "text": "M12x1.5",
+      "bbox_2d": [
+        1829,
+        79,
+        2292,
+        138
+      ],
+      "kind": "thread",
+      "candidate_view_id": "view-02",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "7.50",
+      "bbox_2d": [
+        2410,
+        79,
+        2557,
+        138
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-02",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "0.1",
+      "bbox_2d": [
+        0,
+        85,
+        288,
+        192
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-02",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "4",
+      "bbox_2d": [
+        0,
+        85,
+        288,
+        192
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-02",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "7",
+      "bbox_2d": [
+        3188,
+        148,
+        3304,
+        320
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-04",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "7.50",
+      "bbox_2d": [
+        3020,
+        151,
+        3167,
+        210
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-04",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "Ø75.00",
+      "bbox_2d": [
+        2301,
+        173,
+        2551,
+        235
+      ],
+      "kind": "diameter",
+      "candidate_view_id": "view-02",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "M6x1",
+      "bbox_2d": [
+        2301,
+        310,
+        2473,
+        367
+      ],
+      "kind": "thread",
+      "candidate_view_id": "view-02",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "7.50",
+      "bbox_2d": [
+        2773,
+        310,
+        2920,
+        367
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-04",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "0.8",
+      "bbox_2d": [
+        6160,
+        382,
+        6267,
+        442
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-04",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "Ø114.00",
+      "bbox_2d": [
+        2773,
+        404,
+        3067,
+        464
+      ],
+      "kind": "diameter",
+      "candidate_view_id": "view-04",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "50.00",
+      "bbox_2d": [
+        5976,
+        1239,
+        6229,
+        1301
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-04",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "65",
+      "bbox_2d": [
+        6401,
+        1242,
+        6536,
+        1301
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-04",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "0.01",
+      "bbox_2d": [
+        2748,
+        1536,
+        3098,
+        1645
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-04",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "32.00",
+      "bbox_2d": [
+        4942,
+        2011,
+        5132,
+        2070
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-04",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "R1.10",
+      "bbox_2d": [
+        5642,
+        2011,
+        5845,
+        2070
+      ],
+      "kind": "radius",
+      "candidate_view_id": "view-04",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "7",
+      "bbox_2d": [
+        6304,
+        2030,
+        6532,
+        2136
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-04",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "02",
+      "bbox_2d": [
+        5864,
+        2049,
+        5995,
+        2111
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-04",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "75.00",
+      "bbox_2d": [
+        2260,
+        2249,
+        2513,
+        2311
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-02",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "7",
+      "bbox_2d": [
+        1063,
+        2283,
+        1395,
+        2467
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-02",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "08.00",
+      "bbox_2d": [
+        2982,
+        2908,
+        3192,
+        2968
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-04",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "27.00",
+      "bbox_2d": [
+        3429,
+        2908,
+        3623,
+        2968
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-04",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "Ø30.80",
+      "bbox_2d": [
+        3479,
+        3002,
+        3732,
+        3065
+      ],
+      "kind": "diameter",
+      "candidate_view_id": "view-04",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "11.50",
+      "bbox_2d": [
+        3285,
+        3699,
+        3473,
+        3759
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-03",
+      "source": "offline_ocr"
+    }
+  ],
+  "unassigned": [],
+  "projection_hint": null,
+  "scale_hint": null,
+  "feature_evidence": {
+    "view-02": {
+      "outer_profile": "closed outer boundary",
+      "circular_feature": "diameter 'Ø75.00' (hole vs boss unverified) + 125 circular contour(s) (hole vs boss unverified)",
+      "thread": "thread callout 'M12x1.5'",
+      "pocket": "closed inner pocket loop"
+    },
+    "view-03": {
+      "outer_profile": "closed outer boundary"
+    },
+    "view-04": {
+      "outer_profile": "closed outer boundary",
+      "circular_feature": "diameter 'Ø114.00' (hole vs boss unverified) + 92 circular contour(s) (hole vs boss unverified)",
+      "radius_dimension": "radius callout 'R1.10' (verify fillet vs corner)",
+      "pocket": "closed inner pocket loop"
+    }
+  },
+  "auto_annotated": true,
+  "auto_annotate_version": 3
+}

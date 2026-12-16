@@ -1,0 +1,87 @@
+{
+  "image_id": "REVIEW_0020",
+  "source_filename": "1- 100 2D orthographic drawings.pdf",
+  "source_drawing_id": "1-_100_2D_orthographic_drawings_59636587_p042",
+  "page_number": 42,
+  "source_reference": "1- 100 2D orthographic drawings.pdf",
+  "source_view_id": "view-02",
+  "sheet_composition": "single_view_orthographic",
+  "included_view_ids": [
+    "view-02"
+  ],
+  "included_views": [
+    {
+      "view_id": "view-02",
+      "bbox_px": {
+        "x": 749,
+        "y": 1022,
+        "width": 178,
+        "height": 64
+      },
+      "heuristic_classification": "orthographic",
+      "heuristic_score": 0.95,
+      "dimension_count": 0,
+      "cutting_plane_indicators": []
+    }
+  ],
+  "masked_non_orthographic_regions": [
+    {
+      "view_id": "view-01",
+      "view_category": "uncertain",
+      "bbox_px": {
+        "x": 0,
+        "y": 0,
+        "width": 927,
+        "height": 1086
+      }
+    }
+  ],
+  "content_hash": "sha256:75668e994d5119d2427f0ce390a3e999a32c94dfa086285abae084ab6594f6fb",
+  "view_category": "uncertain",
+  "classification_evidence": {
+    "heuristic_classification": "orthographic",
+    "heuristic_score": 0.95,
+    "heuristic_evidence": [
+      "axis-aligned-line-dominance",
+      "orth_score:1.00",
+      "line_count:2"
+    ],
+    "recognition_method": "hough_line_orientation_heuristic",
+    "detector_predictions": [
+      {
+        "class": "orthographic",
+        "score": 0.9140470027923584,
+        "iou": 0.68
+      }
+    ],
+    "detector_status": "ok",
+    "included_view_count": 1,
+    "total_dimension_count": 0
+  },
+  "associated_label": null,
+  "label_association_status": "none_detected",
+  "cutting_plane_indicators": [],
+  "original_image_dimensions": {
+    "width": 927,
+    "height": 1086,
+    "mode": "L"
+  },
+  "crop_coordinates": {
+    "x": 722,
+    "y": 998,
+    "width": 205,
+    "height": 88
+  },
+  "crop_dimensions": {
+    "width": 205,
+    "height": 88,
+    "mode": "L"
+  },
+  "extraction_status": "review_required",
+  "quality_warnings": [
+    "boundary_stroke_clipped:right,bottom"
+  ],
+  "processing_errors": [],
+  "requires_manual_review": true,
+  "output_image_path": "rejected/images_requiring_review/REVIEW_0020.png"
+}

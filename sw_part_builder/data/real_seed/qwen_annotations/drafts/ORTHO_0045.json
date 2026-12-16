@@ -1,0 +1,297 @@
+{
+  "schema_version": "2.0",
+  "image_id": "ORTHO_0045",
+  "task": "orthographic_sheet",
+  "source_drawing_id": "1-_100_2D_orthographic_drawings_59636587_p093",
+  "source_filename": "1- 100 2D orthographic drawings.pdf",
+  "image_rel_path": "images/ORTHO_0045.png",
+  "image_size_px": {
+    "width": 3002,
+    "height": 4131
+  },
+  "review_status": "draft",
+  "source": {
+    "source_drawing_id": "1-_100_2D_orthographic_drawings_59636587_p093",
+    "source_file": "1- 100 2D orthographic drawings.pdf",
+    "page_number": 93,
+    "image_id": "ORTHO_0045",
+    "image_rel_path": "images/ORTHO_0045.png"
+  },
+  "coordinate_context": {
+    "canonical_space": "original_page_px",
+    "page_width_px": 7966,
+    "page_height_px": 5153,
+    "crop_x": 2140.0,
+    "crop_y": 832.0,
+    "crop_width": 3002,
+    "crop_height": 4131
+  },
+  "drawing": {
+    "projection_standard": "unknown",
+    "projection_status": "unresolved",
+    "projection_evidence": [],
+    "units": "mm"
+  },
+  "views": [
+    {
+      "view_id": "view-02",
+      "view_type": "orthographic",
+      "view_role": "unknown",
+      "suggested_role": "unknown",
+      "role_status": "unresolved",
+      "bbox": {
+        "x1": 2204,
+        "y1": 896,
+        "x2": 5078,
+        "y2": 3432
+      },
+      "bbox_crop_2d": [
+        64,
+        64,
+        2938,
+        2600
+      ],
+      "verification_status": "unverified"
+    },
+    {
+      "view_id": "view-03",
+      "view_type": "orthographic",
+      "view_role": "unknown",
+      "suggested_role": "unknown",
+      "role_status": "unresolved",
+      "bbox": {
+        "x1": 3956,
+        "y1": 4003,
+        "x2": 4753,
+        "y2": 4899
+      },
+      "bbox_crop_2d": [
+        1816,
+        3171,
+        2613,
+        4067
+      ],
+      "verification_status": "unverified"
+    }
+  ],
+  "geometry": [],
+  "dimensions": [
+    {
+      "dimension_id": "DIM_001",
+      "raw_text": "Ø112.0",
+      "dimension_type": "diameter",
+      "parsed_value": 112.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        4835,
+        974,
+        5084,
+        1037
+      ],
+      "source_view_id": "view-02",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:offline_ocr",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_002",
+      "raw_text": "0112.00",
+      "dimension_type": "linear",
+      "parsed_value": 112.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        2506,
+        996,
+        2803,
+        1056
+      ],
+      "source_view_id": "view-02",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:offline_ocr",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_003",
+      "raw_text": "R2.00",
+      "dimension_type": "radius",
+      "parsed_value": 2.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        4206,
+        2128,
+        4410,
+        2187
+      ],
+      "source_view_id": "view-02",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:offline_ocr",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_004",
+      "raw_text": "0.01",
+      "dimension_type": "linear",
+      "parsed_value": 0.01,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        2150,
+        2228,
+        2288,
+        2287
+      ],
+      "source_view_id": "view-02",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:offline_ocr",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_005",
+      "raw_text": "85.00",
+      "dimension_type": "linear",
+      "parsed_value": 85.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        3503,
+        2531,
+        3756,
+        2594
+      ],
+      "source_view_id": "view-02",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:offline_ocr",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_006",
+      "raw_text": "0125.00",
+      "dimension_type": "linear",
+      "parsed_value": 125.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        2875,
+        3322,
+        3172,
+        3381
+      ],
+      "source_view_id": "view-02",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:offline_ocr",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_007",
+      "raw_text": "316",
+      "dimension_type": "linear",
+      "parsed_value": 316.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        3131,
+        4047,
+        3256,
+        4107
+      ],
+      "source_view_id": null,
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:offline_ocr",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_008",
+      "raw_text": "3",
+      "dimension_type": "linear",
+      "parsed_value": 3.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        3350,
+        4141,
+        3563,
+        4201
+      ],
+      "source_view_id": null,
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:offline_ocr",
+      "verification_status": "detected"
+    }
+  ],
+  "relationships": [],
+  "suggested_features": [
+    "outer_profile",
+    "circular_feature",
+    "fillet",
+    "chamfer",
+    "pocket"
+  ],
+  "feature_evidence": {
+    "outer_profile": "closed outer boundary",
+    "circular_feature": "diameter 'Ø112.0' (hole vs boss unverified) + 139 circular contour(s) (hole vs boss unverified)",
+    "fillet": "radius callout 'R2.00' (verify fillet vs corner) + 34 curved corner arc(s)",
+    "chamfer": "1 straight bevel corner(s)",
+    "pocket": "closed inner pocket loop"
+  },
+  "verified_features": [],
+  "rejected_features": [],
+  "target": {
+    "view_type": "orthographic_sheet",
+    "is_2d_sketch_source": true,
+    "projection_standard": "unknown",
+    "views": [
+      {
+        "view_id": "view-02",
+        "role": "unknown",
+        "suggested_role": "unknown",
+        "bbox_2d": [
+          64,
+          64,
+          2938,
+          2600
+        ],
+        "dimensions": [
+          "Ø112.0",
+          "0112.00",
+          "R2.00",
+          "0.01",
+          "85.00",
+          "0125.00"
+        ],
+        "sketch_entities": [
+          "outer_profile",
+          "circular_feature",
+          "fillet",
+          "chamfer",
+          "pocket"
+        ]
+      },
+      {
+        "view_id": "view-03",
+        "role": "unknown",
+        "suggested_role": "unknown",
+        "bbox_2d": [
+          1816,
+          3171,
+          2613,
+          4067
+        ],
+        "dimensions": [],
+        "sketch_entities": [
+          "outer_profile"
+        ]
+      }
+    ]
+  }
+}

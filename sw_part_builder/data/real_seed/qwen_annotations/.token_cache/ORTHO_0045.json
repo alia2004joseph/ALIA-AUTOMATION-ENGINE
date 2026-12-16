@@ -1,0 +1,122 @@
+{
+  "image_id": "ORTHO_0045",
+  "word_source": "offline_ocr",
+  "tokens": [
+    {
+      "text": "Ø112.0",
+      "bbox_2d": [
+        2695,
+        142,
+        2944,
+        205
+      ],
+      "kind": "diameter",
+      "candidate_view_id": "view-02",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "0112.00",
+      "bbox_2d": [
+        366,
+        164,
+        663,
+        224
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-02",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "R2.00",
+      "bbox_2d": [
+        2066,
+        1296,
+        2270,
+        1355
+      ],
+      "kind": "radius",
+      "candidate_view_id": "view-02",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "0.01",
+      "bbox_2d": [
+        10,
+        1396,
+        148,
+        1455
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-02",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "85.00",
+      "bbox_2d": [
+        1363,
+        1699,
+        1616,
+        1762
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-02",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "0125.00",
+      "bbox_2d": [
+        735,
+        2490,
+        1032,
+        2549
+      ],
+      "kind": "linear",
+      "candidate_view_id": "view-02",
+      "source": "offline_ocr"
+    },
+    {
+      "text": "316",
+      "bbox_2d": [
+        991,
+        3215,
+        1116,
+        3275
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    },
+    {
+      "text": "3",
+      "bbox_2d": [
+        1210,
+        3309,
+        1423,
+        3369
+      ],
+      "kind": "linear",
+      "candidate_view_id": null,
+      "source": "offline_ocr"
+    }
+  ],
+  "unassigned": [
+    "316",
+    "3"
+  ],
+  "projection_hint": null,
+  "scale_hint": null,
+  "feature_evidence": {
+    "view-02": {
+      "outer_profile": "closed outer boundary",
+      "circular_feature": "diameter 'Ø112.0' (hole vs boss unverified) + 139 circular contour(s) (hole vs boss unverified)",
+      "fillet": "radius callout 'R2.00' (verify fillet vs corner) + 34 curved corner arc(s)",
+      "chamfer": "1 straight bevel corner(s)",
+      "pocket": "closed inner pocket loop"
+    },
+    "view-03": {
+      "outer_profile": "closed outer boundary"
+    }
+  },
+  "auto_annotated": true,
+  "auto_annotate_version": 3
+}

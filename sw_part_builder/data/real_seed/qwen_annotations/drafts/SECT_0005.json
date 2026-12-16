@@ -1,0 +1,82 @@
+{
+  "schema_version": "2.0",
+  "image_id": "SECT_0005",
+  "task": "section",
+  "source_drawing_id": "1-_100_2D_orthographic_drawings_59636587_p091",
+  "source_filename": "1- 100 2D orthographic drawings.pdf",
+  "image_rel_path": "other_views/section/SECT_0005.png",
+  "image_size_px": {
+    "width": 2830,
+    "height": 2153
+  },
+  "review_status": "draft",
+  "source": {
+    "source_drawing_id": "1-_100_2D_orthographic_drawings_59636587_p091",
+    "source_file": "1- 100 2D orthographic drawings.pdf",
+    "page_number": 91,
+    "image_id": "SECT_0005",
+    "image_rel_path": "other_views/section/SECT_0005.png"
+  },
+  "coordinate_context": {
+    "canonical_space": "original_page_px",
+    "page_width_px": 7966,
+    "page_height_px": 5153,
+    "crop_x": 580.0,
+    "crop_y": 2844.0,
+    "crop_width": 2830,
+    "crop_height": 2153
+  },
+  "drawing": {
+    "projection_standard": "unknown",
+    "projection_status": "unresolved",
+    "projection_evidence": [],
+    "units": "mm"
+  },
+  "views": [
+    {
+      "view_id": "view-01",
+      "view_type": "section",
+      "view_role": "section",
+      "suggested_role": "section",
+      "role_status": "suggested",
+      "bbox": {
+        "x1": 580,
+        "y1": 2844,
+        "x2": 3410,
+        "y2": 4997
+      },
+      "bbox_crop_2d": [
+        0,
+        0,
+        2830,
+        2153
+      ],
+      "verification_status": "unverified"
+    }
+  ],
+  "geometry": [],
+  "dimensions": [],
+  "relationships": [],
+  "suggested_features": [
+    "through_bore",
+    "wall_thickness"
+  ],
+  "feature_evidence": {
+    "through_bore": "section bore cavity",
+    "wall_thickness": "sectioned solid wall"
+  },
+  "verified_features": [],
+  "rejected_features": [],
+  "target": {
+    "view_type": "section",
+    "is_2d_sketch_source": true,
+    "section_id": "A-A",
+    "scale": null,
+    "ignore_hatching": true,
+    "dimensions": [],
+    "internal_features": [
+      "through_bore",
+      "wall_thickness"
+    ]
+  }
+}

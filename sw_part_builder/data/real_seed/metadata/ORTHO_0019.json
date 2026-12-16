@@ -1,0 +1,80 @@
+{
+  "image_id": "ORTHO_0019",
+  "source_filename": "1- 100 2D orthographic drawings.pdf",
+  "source_drawing_id": "1-_100_2D_orthographic_drawings_59636587_p041",
+  "page_number": 41,
+  "source_reference": "1- 100 2D orthographic drawings.pdf",
+  "source_view_id": "view-01",
+  "sheet_composition": "single_view_orthographic",
+  "included_view_ids": [
+    "view-01"
+  ],
+  "included_views": [
+    {
+      "view_id": "view-01",
+      "bbox_px": {
+        "x": 0,
+        "y": 0,
+        "width": 964,
+        "height": 1210
+      },
+      "heuristic_classification": "isometric_reference",
+      "heuristic_score": 0.62,
+      "dimension_count": 1,
+      "cutting_plane_indicators": []
+    }
+  ],
+  "masked_non_orthographic_regions": [],
+  "content_hash": "sha256:feb42250d623fc98f693b304f2759f53af74aa308bdebb3dc06c3b67aaa69c5e",
+  "view_category": "orthographic",
+  "classification_evidence": {
+    "heuristic_classification": "isometric_reference",
+    "heuristic_score": 0.62,
+    "heuristic_evidence": [
+      "isometric-angle-clusters",
+      "iso_score:0.43",
+      "line_count:54",
+      "dimension_blocked_isometric:1"
+    ],
+    "recognition_method": "hough_line_orientation_heuristic",
+    "detector_predictions": [
+      {
+        "class": "isometric",
+        "score": 0.5919148921966553,
+        "iou": 0.752
+      },
+      {
+        "class": "orthographic",
+        "score": 0.5253896713256836,
+        "iou": 0.593
+      }
+    ],
+    "detector_status": "ok",
+    "included_view_count": 1,
+    "total_dimension_count": 1
+  },
+  "associated_label": null,
+  "label_association_status": "none_detected",
+  "cutting_plane_indicators": [],
+  "original_image_dimensions": {
+    "width": 964,
+    "height": 1210,
+    "mode": "L"
+  },
+  "crop_coordinates": {
+    "x": 0,
+    "y": 0,
+    "width": 964,
+    "height": 1210
+  },
+  "crop_dimensions": {
+    "width": 964,
+    "height": 1210,
+    "mode": "L"
+  },
+  "extraction_status": "accepted",
+  "quality_warnings": [],
+  "processing_errors": [],
+  "requires_manual_review": false,
+  "output_image_path": "images/ORTHO_0019.png"
+}

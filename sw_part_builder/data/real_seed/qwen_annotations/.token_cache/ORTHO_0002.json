@@ -1,0 +1,27 @@
+{
+  "image_id": "ORTHO_0002",
+  "word_source": "offline_ocr",
+  "tokens": [],
+  "unassigned": [],
+  "projection_hint": null,
+  "scale_hint": null,
+  "feature_evidence": {
+    "view-02": {
+      "outer_profile": "closed outer boundary",
+      "circular_feature": "39 circular contour(s) (hole vs boss unverified)",
+      "fillet": "2 curved corner arc(s)",
+      "pocket": "closed inner pocket loop"
+    },
+    "view-03": {
+      "outer_profile": "default primary view outline"
+    },
+    "view-04": {
+      "outer_profile": "closed outer boundary",
+      "circular_feature": "1 circular contour(s) (hole vs boss unverified)",
+      "slot": "obround inner slot loop",
+      "fillet": "1 curved corner arc(s)"
+    }
+  },
+  "auto_annotated": true,
+  "auto_annotate_version": 3
+}

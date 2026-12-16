@@ -1,0 +1,168 @@
+{
+  "image_id": "ORTHO_0013",
+  "source_filename": "1- 100 2D orthographic drawings.pdf",
+  "source_drawing_id": "1-_100_2D_orthographic_drawings_59636587_p030",
+  "page_number": 30,
+  "source_reference": "1- 100 2D orthographic drawings.pdf",
+  "source_view_id": "view-04,view-05,view-06,view-07,view-08",
+  "sheet_composition": "multi_view_orthographic",
+  "included_view_ids": [
+    "view-04",
+    "view-05",
+    "view-06",
+    "view-07",
+    "view-08"
+  ],
+  "included_views": [
+    {
+      "view_id": "view-04",
+      "bbox_px": {
+        "x": 114,
+        "y": 180,
+        "width": 166,
+        "height": 166
+      },
+      "heuristic_classification": "orthographic",
+      "heuristic_score": 0.78,
+      "dimension_count": 0,
+      "cutting_plane_indicators": []
+    },
+    {
+      "view_id": "view-05",
+      "bbox_px": {
+        "x": 120,
+        "y": 82,
+        "width": 153,
+        "height": 99
+      },
+      "heuristic_classification": "unknown",
+      "heuristic_score": 0.3,
+      "dimension_count": 0,
+      "cutting_plane_indicators": []
+    },
+    {
+      "view_id": "view-06",
+      "bbox_px": {
+        "x": 120,
+        "y": 345,
+        "width": 153,
+        "height": 99
+      },
+      "heuristic_classification": "unknown",
+      "heuristic_score": 0.3,
+      "dimension_count": 0,
+      "cutting_plane_indicators": []
+    },
+    {
+      "view_id": "view-07",
+      "bbox_px": {
+        "x": 136,
+        "y": 16,
+        "width": 144,
+        "height": 52
+      },
+      "heuristic_classification": "orthographic",
+      "heuristic_score": 0.95,
+      "dimension_count": 0,
+      "cutting_plane_indicators": []
+    },
+    {
+      "view_id": "view-08",
+      "bbox_px": {
+        "x": 143,
+        "y": 462,
+        "width": 127,
+        "height": 52
+      },
+      "heuristic_classification": "orthographic",
+      "heuristic_score": 0.95,
+      "dimension_count": 0,
+      "cutting_plane_indicators": []
+    }
+  ],
+  "masked_non_orthographic_regions": [
+    {
+      "view_id": "view-01",
+      "view_category": "uncertain",
+      "bbox_px": {
+        "x": 0,
+        "y": 0,
+        "width": 363,
+        "height": 530
+      }
+    },
+    {
+      "view_id": "view-03",
+      "view_category": "orthographic",
+      "bbox_px": {
+        "x": 77,
+        "y": 316,
+        "width": 23,
+        "height": 118
+      }
+    }
+  ],
+  "content_hash": "sha256:7547ae669d41887efadd2d1bbdc6861be8cdc3cfa953044229ed8eb4d40b569d",
+  "view_category": "orthographic",
+  "classification_evidence": {
+    "heuristic_classification": "orthographic",
+    "heuristic_score": 0.95,
+    "heuristic_evidence": [
+      "near-circular-projected-outline",
+      "ellipse_axis_ratio:1.00",
+      "line_count:16",
+      "weak-orientation-signal",
+      "line_count:14",
+      "detector_recovered_orthographic",
+      "line_count:15",
+      "axis-aligned-line-dominance",
+      "orth_score:1.00",
+      "line_count:8"
+    ],
+    "recognition_method": "hough_line_orientation_heuristic",
+    "detector_predictions": [
+      {
+        "class": "orthographic",
+        "score": 0.9302356243133545,
+        "iou": 0.871
+      },
+      {
+        "class": "orthographic",
+        "score": 0.9901463389396667,
+        "iou": 0.776
+      },
+      {
+        "class": "orthographic",
+        "score": 0.9492444396018982,
+        "iou": 0.83
+      }
+    ],
+    "detector_status": "ok",
+    "included_view_count": 5,
+    "total_dimension_count": 0
+  },
+  "associated_label": null,
+  "label_association_status": "none_detected",
+  "cutting_plane_indicators": [],
+  "original_image_dimensions": {
+    "width": 363,
+    "height": 530,
+    "mode": "L"
+  },
+  "crop_coordinates": {
+    "x": 101,
+    "y": 0,
+    "width": 204,
+    "height": 530
+  },
+  "crop_dimensions": {
+    "width": 204,
+    "height": 530,
+    "mode": "L"
+  },
+  "extraction_status": "accepted",
+  "quality_warnings": [],
+  "processing_errors": [],
+  "requires_manual_review": false,
+  "output_image_path": "images/ORTHO_0013.png"
+}

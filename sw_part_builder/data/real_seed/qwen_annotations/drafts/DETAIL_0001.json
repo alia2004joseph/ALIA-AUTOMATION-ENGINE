@@ -1,0 +1,120 @@
+{
+  "schema_version": "2.0",
+  "image_id": "DETAIL_0001",
+  "task": "detail",
+  "source_drawing_id": "1-_100_2D_orthographic_drawings_59636587_p086",
+  "source_filename": "1- 100 2D orthographic drawings.pdf",
+  "image_rel_path": "other_views/detailed/DETAIL_0001.png",
+  "image_size_px": {
+    "width": 1336,
+    "height": 1257
+  },
+  "review_status": "draft",
+  "source": {
+    "source_drawing_id": "1-_100_2D_orthographic_drawings_59636587_p086",
+    "source_file": "1- 100 2D orthographic drawings.pdf",
+    "page_number": 86,
+    "image_id": "DETAIL_0001",
+    "image_rel_path": "other_views/detailed/DETAIL_0001.png"
+  },
+  "coordinate_context": {
+    "canonical_space": "original_page_px",
+    "page_width_px": 7966,
+    "page_height_px": 5153,
+    "crop_x": 593.0,
+    "crop_y": 374.0,
+    "crop_width": 1336,
+    "crop_height": 1257
+  },
+  "drawing": {
+    "projection_standard": "unknown",
+    "projection_status": "unresolved",
+    "projection_evidence": [],
+    "units": "mm"
+  },
+  "views": [
+    {
+      "view_id": "view-01",
+      "view_type": "detail",
+      "view_role": "detail",
+      "suggested_role": "detail",
+      "role_status": "suggested",
+      "bbox": {
+        "x1": 593,
+        "y1": 374,
+        "x2": 1929,
+        "y2": 1631
+      },
+      "bbox_crop_2d": [
+        0,
+        0,
+        1336,
+        1257
+      ],
+      "verification_status": "unverified"
+    }
+  ],
+  "geometry": [],
+  "dimensions": [
+    {
+      "dimension_id": "DIM_001",
+      "raw_text": "4.05",
+      "dimension_type": "linear",
+      "parsed_value": 4.05,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        1328,
+        374,
+        1513,
+        527
+      ],
+      "source_view_id": "view-01",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:offline_ocr",
+      "verification_status": "detected"
+    },
+    {
+      "dimension_id": "DIM_002",
+      "raw_text": "1",
+      "dimension_type": "linear",
+      "parsed_value": 1.0,
+      "unit": null,
+      "tolerance": null,
+      "bbox": [
+        1706,
+        593,
+        1819,
+        702
+      ],
+      "source_view_id": "view-01",
+      "target_geometry_id": null,
+      "association_status": "unresolved",
+      "evidence": "source:offline_ocr",
+      "verification_status": "detected"
+    }
+  ],
+  "relationships": [],
+  "suggested_features": [
+    "fillet"
+  ],
+  "feature_evidence": {
+    "fillet": "4 curved corner arc(s)"
+  },
+  "verified_features": [],
+  "rejected_features": [],
+  "target": {
+    "view_type": "detail",
+    "is_2d_sketch_source": true,
+    "detail_id": "A",
+    "scale": null,
+    "dimensions": [
+      "4.05",
+      "1"
+    ],
+    "local_features": [
+      "fillet"
+    ]
+  }
+}

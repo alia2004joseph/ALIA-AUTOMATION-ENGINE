@@ -1,0 +1,61 @@
+{
+  "image_id": "SECT_0006",
+  "source_filename": "1- 100 2D orthographic drawings.pdf",
+  "source_drawing_id": "1-_100_2D_orthographic_drawings_59636587_p093",
+  "page_number": 93,
+  "source_reference": "1- 100 2D orthographic drawings.pdf",
+  "source_view_id": "view-04",
+  "content_hash": "sha256:b0726fa3bee6680925c7a04c1bc92266153198bd29d6d0a04b02096a73c42045",
+  "view_category": "section",
+  "classification_evidence": {
+    "heuristic_classification": "orthographic",
+    "heuristic_score": 0.95,
+    "heuristic_evidence": [
+      "axis-aligned-line-dominance",
+      "orth_score:1.00",
+      "line_count:31",
+      "explicit_written_label:SECTION A-A"
+    ],
+    "recognition_method": "hough_line_orientation_heuristic",
+    "detector_predictions": [],
+    "detector_status": "ok",
+    "dimension_count": 8
+  },
+  "associated_label": {
+    "category": "section",
+    "raw_text": "SECTION A-A",
+    "identifier": "A-A",
+    "bbox_px": {
+      "x0": 5747.0,
+      "top": 3678.0,
+      "x1": 6244.0,
+      "bottom": 3741.0
+    },
+    "source": "offline_tesseract_ocr",
+    "distance_px": 0.0,
+    "association_status": "confirmed"
+  },
+  "label_association_status": "confirmed",
+  "cutting_plane_indicators": [],
+  "original_image_dimensions": {
+    "width": 7966,
+    "height": 5153,
+    "mode": "L"
+  },
+  "crop_coordinates": {
+    "x": 4793,
+    "y": 109,
+    "width": 3071,
+    "height": 4947
+  },
+  "crop_dimensions": {
+    "width": 3071,
+    "height": 4947,
+    "mode": "L"
+  },
+  "extraction_status": "preserved_other_view",
+  "quality_warnings": [],
+  "processing_errors": [],
+  "requires_manual_review": false,
+  "output_image_path": "other_views/section/SECT_0006.png"
+}

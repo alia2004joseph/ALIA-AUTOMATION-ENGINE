@@ -1,0 +1,47 @@
+{
+  "image_id": "ISO_0019",
+  "source_filename": "1- 100 2D orthographic drawings.pdf",
+  "source_drawing_id": "1-_100_2D_orthographic_drawings_59636587_p043",
+  "page_number": 43,
+  "source_reference": "1- 100 2D orthographic drawings.pdf",
+  "source_view_id": "view-03",
+  "content_hash": "sha256:329d48e15ea7202ceef0682e5925eab86cb4b3859cdfed3db206f0dc8efc6600",
+  "view_category": "isometric",
+  "classification_evidence": {
+    "heuristic_classification": "isometric_reference",
+    "heuristic_score": 0.61,
+    "heuristic_evidence": [
+      "isometric-angle-clusters",
+      "iso_score:0.40",
+      "line_count:30"
+    ],
+    "recognition_method": "hough_line_orientation_heuristic",
+    "detector_predictions": [],
+    "detector_status": "ok",
+    "dimension_count": 0
+  },
+  "associated_label": null,
+  "label_association_status": "none_detected",
+  "cutting_plane_indicators": [],
+  "original_image_dimensions": {
+    "width": 917,
+    "height": 1022,
+    "mode": "L"
+  },
+  "crop_coordinates": {
+    "x": 311,
+    "y": 409,
+    "width": 227,
+    "height": 253
+  },
+  "crop_dimensions": {
+    "width": 227,
+    "height": 253,
+    "mode": "L"
+  },
+  "extraction_status": "preserved_other_view",
+  "quality_warnings": [],
+  "processing_errors": [],
+  "requires_manual_review": false,
+  "output_image_path": "other_views/isometric/ISO_0019.png"
+}

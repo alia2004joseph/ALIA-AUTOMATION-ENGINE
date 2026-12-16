@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "dataset_dir": "A:\\Desktop\\SOLIDWORKS CODE\\MAIN\\sw_part_builder\\data\\real_seed",
+  "drafts_dir": "A:\\Desktop\\SOLIDWORKS CODE\\MAIN\\sw_part_builder\\data\\real_seed\\qwen_annotations\\drafts",
+  "generated_counts": {
+    "detail": 3,
+    "isometric": 30,
+    "orthographic_sheet": 47,
+    "section": 6
+  },
+  "skipped_existing": 0,
+  "total_generated": 86
+}
