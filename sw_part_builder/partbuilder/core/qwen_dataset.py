@@ -1283,6 +1283,12 @@ def export_qwen_jsonl_dataset(
     for idx, entry in enumerate(entries):
         record = entry["record"]
         v2_rec = entry["v2_record"]
+        # Only export items a human verified; rejected/detected/suggested items would teach wrong answers.
+        for _key in ("geometry", "dimensions"):
+            v2_rec[_key] = [
+                _it for _it in (v2_rec.get(_key) or [])
+                if str(_it.get("verification_status") or "").lower() == "verified"
+            ]
         d_root: Path = entry["dataset_root"]
         col_src_root: Path | None = entry.get("source_root")
         draw_key = canonical_drawing_split_key(record)

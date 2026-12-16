@@ -546,8 +546,8 @@ def detect_view_geometry_candidates(
     )
     raw_segments: list[tuple[float, float, float, float]] = []
     if lines_p is not None:
-        for row in lines_p:
-            lx1, ly1, lx2, ly2 = [float(v) for v in row[0]]
+        for row in lines_p.reshape(-1, 4):
+            lx1, ly1, lx2, ly2 = [float(v) for v in row]
             raw_segments.append((vx1 + lx1, vy1 + ly1, vx1 + lx2, vy1 + ly2))
 
     merged_segments = _merge_collinear_segments(raw_segments)
