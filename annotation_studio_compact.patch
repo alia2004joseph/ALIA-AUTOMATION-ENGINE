@@ -1,0 +1,2102 @@
+diff --git a/sw_part_builder/build_synthetic_dataset.py b/sw_part_builder/build_synthetic_dataset.py
+new file mode 100644
+index 0000000..a96b922
+--- /dev/null
++++ b/sw_part_builder/build_synthetic_dataset.py
+@@ -0,0 +1,45 @@
++"""Turn DXF drawings into a synthetic, scan-degraded, fully labelled dataset (studio + trainer compatible)."""
++from __future__ import annotations
++
++import argparse
++import sys
++from pathlib import Path
++
++from partbuilder.core.synthetic_dataset import build_synthetic_dataset
++
++
++def main(argv=None) -> int:
++    p = argparse.ArgumentParser(description=__doc__)
++    p.add_argument("--dxf-dir", type=Path, required=True, help="Folder with .dxf drawings")
++    p.add_argument("--output-dir", type=Path, required=True, help="New dataset root (e.g. data/synthetic_v1)")
++    p.add_argument("--variants", type=int, default=5, help="Degraded copies per DXF")
++    p.add_argument("--page-px", type=int, default=2400, help="Longest side of the rendered page in pixels")
++    p.add_argument("--seed", type=int, default=42)
++    p.add_argument("--projection", choices=["first_angle", "third_angle", "unknown"], default="unknown",
++                   help="Required for multi-view drawings so view roles can be assigned")
++    p.add_argument("--include-plain-lines", action="store_true", help="Also label plain visible edges (long targets)")
++    p.add_argument("--ignore-layers", default=None, help="Regex of layers to skip (title block, border)")
++    p.add_argument("--preview-dir", type=Path, default=None,
++                   help="Also save copies with the labels drawn on them (for checking by eye)")
++    p.add_argument("--preview-per-drawing", type=int, default=2, help="How many variants per DXF to preview")
++    a = p.parse_args(argv)
++    try:
++        s = build_synthetic_dataset(a.dxf_dir, a.output_dir, variants=a.variants, page_px=a.page_px, seed=a.seed,
++                                    projection_standard=a.projection, include_plain_lines=a.include_plain_lines,
++                                    ignore_layers=a.ignore_layers,
++                                    preview_dir=a.preview_dir, preview_per_drawing=a.preview_per_drawing)
++    except Exception as exc:  # noqa: BLE001
++        print(f"ERROR: {exc}", file=sys.stderr)
++        return 2
++    print(f"Drawings: {s['drawings']}  images: {s['images']}  levels: {s['level_counts']}")
++    for sk in s["skipped"]:
++        print(f"SKIPPED {sk['file']}: {sk['reason']}")
++    print(f"Dataset written to {s['output_dir']}")
++    if s.get("preview_dir"):
++        print(f"Label previews written to {s['preview_dir']}")
++    print("Next: python export_compact_dataset.py --annotations-dir <out>/qwen_annotations/drafts --dataset-dir <out> --output-dir <compact_out>")
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/sw_part_builder/export_compact_dataset.py b/sw_part_builder/export_compact_dataset.py
+new file mode 100644
+index 0000000..7794ab9
+--- /dev/null
++++ b/sw_part_builder/export_compact_dataset.py
+@@ -0,0 +1,46 @@
++"""Export short, task-split Qwen2.5-VL training data from reviewed Schema v2.0 annotations."""
++from __future__ import annotations
++
++import argparse
++from pathlib import Path
++import sys
++
++from partbuilder.core.compact_target import DEFAULT_KEEP_STATUSES, export_compact_jsonl_dataset
++
++
++def main(argv=None) -> int:
++    p = argparse.ArgumentParser(description=__doc__)
++    p.add_argument("--annotations-dir", type=Path, required=True)
++    p.add_argument("--dataset-dir", type=Path, required=True)
++    p.add_argument("--output-dir", type=Path, required=True)
++    p.add_argument("--seed", type=int, default=42)
++    p.add_argument("--val-ratio", type=float, default=0.10)
++    p.add_argument("--test-ratio", type=float, default=0.10)
++    p.add_argument("--max-target-tokens", type=int, default=900)
++    p.add_argument("--include-reviewed", action="store_true",
++                   help="Also export items with status 'reviewed' (default: verified only).")
++    p.add_argument("--allow-drafts", action="store_true", help="Smoke tests only.")
++    p.add_argument("--strict", action="store_true", help="Fail on the first invalid record instead of skipping it.")
++    a = p.parse_args(argv)
++    keep = DEFAULT_KEEP_STATUSES | ({"reviewed"} if a.include_reviewed else set())
++    try:
++        s = export_compact_jsonl_dataset(
++            a.annotations_dir, a.dataset_dir, a.output_dir, seed=a.seed,
++            val_ratio=a.val_ratio, test_ratio=a.test_ratio,
++            require_verified=not a.allow_drafts, keep_statuses=frozenset(keep),
++            max_target_tokens=a.max_target_tokens, strict=a.strict,
++        )
++    except Exception as exc:  # noqa: BLE001
++        print(f"ERROR: {exc}", file=sys.stderr)
++        return 2
++    print(f"Records exported: {s['records_exported']}  skipped: {len(s['records_skipped'])}")
++    print(f"Splits: {s['split_counts']}")
++    print(f"Tasks: {s['task_counts']}")
++    print(f"Longest target (est. tokens): {s['max_target_tokens_est']}")
++    if s["oversized_not_written"]:
++        print(f"WARNING: {len(s['oversized_not_written'])} target(s) too long and not written; see dataset_summary.json")
++    return 0
++
++
++if __name__ == "__main__":
++    raise SystemExit(main())
+diff --git a/sw_part_builder/partbuilder/core/annotation_geometry_assist.py b/sw_part_builder/partbuilder/core/annotation_geometry_assist.py
+index d4fc1a6..d29838c 100644
+--- a/sw_part_builder/partbuilder/core/annotation_geometry_assist.py
++++ b/sw_part_builder/partbuilder/core/annotation_geometry_assist.py
+@@ -546,8 +546,8 @@ def detect_view_geometry_candidates(
+     )
+     raw_segments: list[tuple[float, float, float, float]] = []
+     if lines_p is not None:
+-        for row in lines_p:
+-            lx1, ly1, lx2, ly2 = [float(v) for v in row[0]]
++        for row in lines_p.reshape(-1, 4):
++            lx1, ly1, lx2, ly2 = [float(v) for v in row]
+             raw_segments.append((vx1 + lx1, vy1 + ly1, vx1 + lx2, vy1 + ly2))
+ 
+     merged_segments = _merge_collinear_segments(raw_segments)
+diff --git a/sw_part_builder/partbuilder/core/compact_target.py b/sw_part_builder/partbuilder/core/compact_target.py
+new file mode 100644
+index 0000000..eac6f43
+--- /dev/null
++++ b/sw_part_builder/partbuilder/core/compact_target.py
+@@ -0,0 +1,347 @@
++"""Compact Qwen training targets built from Schema v2.0 records.
++
++Schema v2.0 stays the *storage / review* format.  This module converts a v2 record
++into short, task-split samples so the model learns the drawing content instead of
++copying boilerplate (verification_status, evidence, nulls, ...).
++
++Three tasks per image (each answer is a short JSON object):
++  views  -> {"proj": "...", "views": [{"id","role","box"}]}
++  dims   -> {"dims":  [{"t","txt","box","v","f"}]}
++  feats  -> {"feats": [{"id","k","v", ...geometry...}]}
++  rels   -> {"rels":  [{"t","a","b","n"}]}   (section/detail/orthographic links)
++
++All coordinates are integers in the *resized image* the model sees (crop space).
++"""
++from __future__ import annotations
++
++import json
++from typing import Any
++
++from .annotation_schema_v2 import (
++    bbox_to_list,
++    extract_coordinate_context,
++    geometry_to_crop_space,
++    page_to_crop_bbox,
++)
++from .qwen_dataset import scale_bbox_2d
++
++COMPACT_SYSTEM_PROMPT = (
++    "You parse engineering drawings. Reply with compact valid JSON only. "
++    "Coordinates are absolute pixels [x1,y1,x2,y2] in the given image. "
++    "Use \"unknown\" when something is not clearly shown."
++)
++
++COMPACT_PROMPTS: dict[str, str] = {
++    "views": (
++        "List every drawing view. JSON keys: proj (first_angle|third_angle|unknown), "
++        "views [id, role, box]."
++    ),
++    "dims": (
++        "List every written dimension. JSON key dims, each with: t (type), txt (exact text), "
++        "box, v (view id), f (feature id it measures, if clear)."
++    ),
++    "rels": (
++        "List how views link to each other. JSON key rels, each with: t (section|detail|ortho|proj|shared), "
++        "a (child/source id), b (parent/target id), n (label such as A-A or DETAIL B)."
++    ),
++    "feats": (
++        "List the geometric features. JSON key feats, each with: id, k (kind), v (view id) "
++        "and its geometry (c+r for circle/arc, p for line, box for rectangle, pts for polyline)."
++    ),
++}
++
++TASKS = tuple(COMPACT_PROMPTS)
++DEFAULT_KEEP_STATUSES = frozenset({"verified"})
++# The studio's "Add Relationship" button saves status "reviewed" and Mark Verified never upgrades it,
++# so relationships are accepted at "reviewed" as well as "verified".
++REL_KEEP_STATUSES = frozenset({"reviewed", "verified"})
++_REL_SHORT = {
++    "section_parent": "section",
++    "detail_parent": "detail",
++    "orthographic_correspondence": "ortho",
++    "projection_pair": "proj",
++    "shared_feature": "shared",
++}
++
++
++def estimate_tokens(text: str) -> int:
++    """Rough token estimate for JSON text (about 3 characters per token)."""
++    return max(1, len(text) // 3)
++
++
++def _keep(item: dict[str, Any], keep: frozenset[str]) -> bool:
++    return str(item.get("verification_status") or "").strip().lower() in keep
++
++
++def _int_box(box: list[float] | None) -> list[int] | None:
++    if box is None:
++        return None
++    return [int(round(v)) for v in box]
++
++
++def _pt(p: Any) -> list[int]:
++    return [int(round(float(p[0]))), int(round(float(p[1])))]
++
++
++def _compact_view(view: dict[str, Any], ctx: dict[str, Any], src: tuple[int, int], dst: tuple[int, int]) -> dict[str, Any] | None:
++    crop_box = view.get("bbox_crop_2d")
++    if not (isinstance(crop_box, (list, tuple)) and len(crop_box) == 4):
++        crop_box = page_to_crop_bbox(view.get("bbox"), ctx)
++    if not crop_box:
++        return None
++    box = scale_bbox_2d(list(crop_box), src, dst)
++    return {
++        "id": str(view.get("view_id") or ""),
++        "role": str(view.get("view_role") or "unknown"),
++        "box": _int_box(box),
++    }
++
++
++def _compact_dim(dim: dict[str, Any], ctx: dict[str, Any], src: tuple[int, int], dst: tuple[int, int]) -> dict[str, Any] | None:
++    txt = str(dim.get("raw_text") or "").strip()
++    if not txt:
++        return None
++    out: dict[str, Any] = {"t": str(dim.get("dimension_type") or "unknown"), "txt": txt}
++    page_box = bbox_to_list(dim.get("bbox"))
++    if page_box is not None:
++        crop_box = page_to_crop_bbox(page_box, ctx)
++        if crop_box:
++            out["box"] = _int_box(scale_bbox_2d(list(crop_box), src, dst))
++    if dim.get("source_view_id"):
++        out["v"] = str(dim["source_view_id"])
++    target = dim.get("target_geometry_id")
++    if target and str(dim.get("association_status") or "") != "unresolved":
++        out["f"] = target if isinstance(target, str) else list(target)
++    return out
++
++
++def _compact_feat(ent: dict[str, Any], ctx: dict[str, Any], src: tuple[int, int], dst: tuple[int, int]) -> dict[str, Any] | None:
++    crop = geometry_to_crop_space(ent, ctx)
++    sx = dst[0] / float(max(1, src[0]))
++    sy = dst[1] / float(max(1, src[1]))
++    coords = crop.get("coordinates") or {}
++    params = crop.get("parameters") or {}
++    ptype = str(crop.get("primitive_type") or "")
++    out: dict[str, Any] = {"id": str(crop.get("entity_id") or ""), "k": ptype}
++    if crop.get("source_view_id"):
++        out["v"] = str(crop["source_view_id"])
++    try:
++        if ptype in {"circle", "arc", "ellipse"}:
++            c = coords["center"]
++            out["c"] = [int(round(float(c[0]) * sx)), int(round(float(c[1]) * sy))]
++            if "radius" in params:
++                out["r"] = int(round(float(params["radius"]) * (sx + sy) / 2.0))
++            if ptype == "arc":
++                # Schema v2 stores image-space angles (atan2 in pixel coords); sweep runs start -> end.
++                out["a0"] = round(float(params.get("start_angle_deg", 0.0)), 1)
++                out["a1"] = round(float(params.get("end_angle_deg", 0.0)), 1)
++        elif ptype == "line":
++            s, e = coords["start"], coords["end"]
++            out["p"] = [int(round(float(s[0]) * sx)), int(round(float(s[1]) * sy)),
++                        int(round(float(e[0]) * sx)), int(round(float(e[1]) * sy))]
++        elif ptype == "rectangle":
++            p1, p2 = coords["p1"], coords["p2"]
++            out["box"] = [int(round(float(p1[0]) * sx)), int(round(float(p1[1]) * sy)),
++                          int(round(float(p2[0]) * sx)), int(round(float(p2[1]) * sy))]
++        elif ptype == "polyline":
++            out["pts"] = [[int(round(float(p[0]) * sx)), int(round(float(p[1]) * sy))]
++                          for p in coords.get("points") or [] if len(p) >= 2]
++        else:
++            return None
++    except (KeyError, TypeError, ValueError, IndexError):
++        return None
++    role = str(crop.get("line_role") or "visible")
++    if role not in {"visible", ""}:
++        out["role"] = role
++    sem = str(crop.get("semantic_class") or "unspecified")
++    if sem not in {"unspecified", ""}:
++        out["cls"] = sem
++    return out
++
++
++def build_compact_targets(
++    v2_record: dict[str, Any],
++    src_size: tuple[int, int],
++    dst_size: tuple[int, int],
++    *,
++    keep_statuses: frozenset[str] = DEFAULT_KEEP_STATUSES,
++) -> dict[str, dict[str, Any]]:
++    """Return {task: target_dict} for one record. Empty tasks are omitted."""
++    ctx = v2_record.get("coordinate_context") or extract_coordinate_context(v2_record)
++    targets: dict[str, dict[str, Any]] = {}
++
++    views = [
++        v for v in (_compact_view(v, ctx, src_size, dst_size)
++                    for v in v2_record.get("views") or []
++                    if isinstance(v, dict) and _keep(v, keep_statuses))
++        if v
++    ]
++    if views and str(v2_record.get("task") or "orthographic_sheet") == "orthographic_sheet":
++        proj = str((v2_record.get("drawing") or {}).get("projection_standard") or "unknown")
++        if str((v2_record.get("drawing") or {}).get("projection_status") or "") != "verified":
++            proj = "unknown"
++        targets["views"] = {"proj": proj, "views": views}
++
++    dims = [
++        d for d in (_compact_dim(d, ctx, src_size, dst_size)
++                    for d in v2_record.get("dimensions") or []
++                    if isinstance(d, dict) and _keep(d, keep_statuses))
++        if d
++    ]
++    if dims:
++        targets["dims"] = {"dims": dims}
++
++    feats = [
++        f for f in (_compact_feat(g, ctx, src_size, dst_size)
++                    for g in v2_record.get("geometry") or []
++                    if isinstance(g, dict) and _keep(g, keep_statuses))
++        if f
++    ]
++    if feats:
++        targets["feats"] = {"feats": feats}
++
++    rels = []
++    for r in v2_record.get("relationships") or []:
++        if not isinstance(r, dict) or str(r.get("verification_status") or "").lower() not in (REL_KEEP_STATUSES | keep_statuses):
++            continue
++        item: dict[str, Any] = {
++            "t": _REL_SHORT.get(str(r.get("relationship_type") or ""), str(r.get("relationship_type") or "")),
++            "a": str(r.get("source_id") or ""),
++            "b": str(r.get("target_id") or ""),
++        }
++        note = str(r.get("description") or "").strip()
++        if note:
++            item["n"] = note
++        if item["a"] and item["b"]:
++            rels.append(item)
++    if rels:
++        targets["rels"] = {"rels": rels}
++    return targets
++
++
++def dumps_compact(payload: dict[str, Any]) -> str:
++    return json.dumps(payload, ensure_ascii=False, separators=(",", ":"))
++
++
++def export_compact_jsonl_dataset(
++    annotations_dir: Any,
++    dataset_dir: Any,
++    output_dir: Any,
++    *,
++    seed: int = 42,
++    val_ratio: float = 0.10,
++    test_ratio: float = 0.10,
++    min_pixels: int | None = None,
++    max_pixels: int | None = None,
++    require_verified: bool = True,
++    keep_statuses: frozenset[str] = DEFAULT_KEEP_STATUSES,
++    max_target_tokens: int = 900,
++    strict: bool = False,
++) -> dict[str, Any]:
++    """Write compact train/val/test JSONL (+ resized images) from reviewed v2 annotations.
++
++    Invalid records are skipped and reported (or raise with strict=True).  Targets longer
++    than ``max_target_tokens`` (estimated) are not written; they are listed in the summary
++    so you can crop that drawing more tightly instead of training on a truncated answer.
++    """
++    from pathlib import Path
++
++    from PIL import Image
++
++    from .annotation_schema_v2 import SCHEMA_VERSION_V2, build_v2_envelope_from_record
++    from .qwen_dataset import (
++        DEFAULT_MAX_PIXELS,
++        DEFAULT_MIN_PIXELS,
++        _assign_drawing_splits,
++        _read_json,
++        canonical_drawing_split_key,
++        smart_resize_dimensions,
++        validate_qwen_annotation,
++    )
++
++    min_px = min_pixels or DEFAULT_MIN_PIXELS
++    max_px = max_pixels or DEFAULT_MAX_PIXELS
++    ann_root = Path(annotations_dir).resolve()
++    d_root = Path(dataset_dir).resolve()
++    out_root = Path(output_dir).resolve()
++    if not ann_root.is_dir():
++        raise FileNotFoundError(f"Annotations directory does not exist: {ann_root}")
++
++    entries: list[dict[str, Any]] = []
++    skipped: list[dict[str, Any]] = []
++    for ann_path in sorted(p for p in ann_root.glob("*.json") if p.name != "drafts_index.json"):
++        raw = _read_json(ann_path)
++        errs = validate_qwen_annotation(raw, d_root, require_verified=require_verified)
++        if errs:
++            if strict:
++                raise ValueError(f"{ann_path.name}: " + "; ".join(errs[:5]))
++            skipped.append({"file": ann_path.name, "errors": errs[:5]})
++            continue
++        meta_path = d_root / "metadata" / f"{raw.get('image_id', '')}.json"
++        meta = _read_json(meta_path) if meta_path.is_file() else None
++        entries.append({"raw": raw, "v2": build_v2_envelope_from_record(raw, metadata=meta, mark_legacy_flag=False)})
++    if not entries:
++        raise ValueError("No valid annotation records to export.")
++
++    split_by_drawing = _assign_drawing_splits(
++        [canonical_drawing_split_key(e["raw"]) for e in entries],
++        seed=seed, val_ratio=val_ratio, test_ratio=test_ratio,
++    )
++    (out_root / "images").mkdir(parents=True, exist_ok=True)
++    lines: dict[str, list[str]] = {"train": [], "val": [], "test": []}
++    counts: dict[str, dict[str, int]] = {s: {t: 0 for t in TASKS} for s in lines}
++    oversized: list[dict[str, Any]] = []
++    max_seen = 0
++
++    for e in entries:
++        raw, v2 = e["raw"], e["v2"]
++        split = split_by_drawing[canonical_drawing_split_key(raw)]
++        src_w = int(raw["image_size_px"]["width"])
++        src_h = int(raw["image_size_px"]["height"])
++        dst_w, dst_h = smart_resize_dimensions(src_w, src_h, min_pixels=min_px, max_pixels=max_px)
++        targets = build_compact_targets(v2, (src_w, src_h), (dst_w, dst_h), keep_statuses=keep_statuses)
++        if not targets:
++            continue
++        stem = str(raw["image_id"])
++        with Image.open(d_root / str(raw["image_rel_path"])) as img:
++            rgb = img.convert("RGB")
++            if rgb.size != (dst_w, dst_h):
++                rgb = rgb.resize((dst_w, dst_h), Image.BICUBIC)
++            rgb.save(out_root / "images" / f"{stem}.png", format="PNG")
++        for task, payload in targets.items():
++            text = dumps_compact(payload)
++            est = estimate_tokens(text)
++            max_seen = max(max_seen, est)
++            if est > max_target_tokens:
++                oversized.append({"id": stem, "task": task, "est_tokens": est})
++                continue
++            sample = {
++                "id": f"{stem}:{task}",
++                "task": task,
++                "source_drawing_id": raw.get("source_drawing_id"),
++                "images": [f"images/{stem}.png"],
++                "image_size_px": {"width": dst_w, "height": dst_h},
++                "messages": [
++                    {"role": "system", "content": COMPACT_SYSTEM_PROMPT},
++                    {"role": "user", "content": f"<image>\n{COMPACT_PROMPTS[task]}"},
++                    {"role": "assistant", "content": text},
++                ],
++            }
++            lines[split].append(json.dumps(sample, ensure_ascii=False))
++            counts[split][task] += 1
++
++    for name, rows in lines.items():
++        (out_root / f"{name}.jsonl").write_text(("\n".join(rows) + "\n") if rows else "", encoding="utf-8")
++    summary = {
++        "format": "compact_v1",
++        "source_schema": SCHEMA_VERSION_V2,
++        "kept_statuses": sorted(keep_statuses),
++        "records_exported": len(entries),
++        "records_skipped": skipped,
++        "split_counts": {k: len(v) for k, v in lines.items()},
++        "task_counts": counts,
++        "max_target_tokens_est": max_seen,
++        "oversized_not_written": oversized,
++    }
++    (out_root / "dataset_summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
++    return summary
+diff --git a/sw_part_builder/partbuilder/core/dxf_demo.py b/sw_part_builder/partbuilder/core/dxf_demo.py
+new file mode 100644
+index 0000000..0b82a65
+--- /dev/null
++++ b/sw_part_builder/partbuilder/core/dxf_demo.py
+@@ -0,0 +1,55 @@
++"""Tiny demo part (plate with fillets, a chamfer and two holes) as a third-angle DXF drawing.
++
++Used for tests and as a template for what the labeler expects: DIMENSION entities for dimensions,
++HIDDEN / CENTER linetypes for hidden and centre lines.
++"""
++from __future__ import annotations
++
++from pathlib import Path
++
++import ezdxf
++
++
++def make_demo_plate_dxf(path: str | Path) -> Path:
++    doc = ezdxf.new("R2010", setup=True)
++    msp = doc.modelspace()
++    vis = {"layer": "0"}
++    hid = {"linetype": "HIDDEN"}
++    cen = {"linetype": "CENTER"}
++
++    # --- front view (0..100 x 0..60): chamfered top-left, filleted other corners, two holes
++    for a, b in [((8, 0), (92, 0)), ((100, 8), (100, 52)), ((6, 60), (92, 60)), ((0, 8), (0, 54)), ((0, 54), (6, 60))]:
++        msp.add_line(a, b, dxfattribs=vis)
++    msp.add_arc((92, 52), 8, 0, 90, dxfattribs=vis)
++    msp.add_arc((92, 8), 8, 270, 360, dxfattribs=vis)
++    msp.add_arc((8, 8), 8, 180, 270, dxfattribs=vis)
++    for cx in (25, 75):
++        msp.add_circle((cx, 30), 6, dxfattribs=vis)
++        msp.add_line((cx - 10, 30), (cx + 10, 30), dxfattribs=cen)
++        msp.add_line((cx, 20), (cx, 40), dxfattribs=cen)
++
++    # --- top view (above front): plan 100 x 20
++    msp.add_lwpolyline([(0, 80), (100, 80), (100, 100), (0, 100)], close=True, dxfattribs=vis)
++    for x in (6, 8, 92):
++        msp.add_line((x, 80), (x, 100), dxfattribs=vis)
++    for x in (19, 31, 69, 81):
++        msp.add_line((x, 80), (x, 100), dxfattribs=hid)
++
++    # --- right view (right of front): 20 x 60
++    msp.add_lwpolyline([(120, 0), (140, 0), (140, 60), (120, 60)], close=True, dxfattribs=vis)
++    for y in (8, 52, 54):
++        msp.add_line((120, y), (140, y), dxfattribs=vis)
++    for y in (24, 36):
++        msp.add_line((120, y), (140, y), dxfattribs=hid)
++
++    # --- dimensions
++    style = "EZDXF"
++    over = {"dimtxt": 3.5, "dimasz": 2.5, "dimlfac": 1.0, "dimdec": 1}
++    msp.add_linear_dim(base=(0, -12), p1=(0, 0), p2=(100, 0), dimstyle=style, override=over).render()
++    msp.add_linear_dim(base=(-12, 0), p1=(0, 0), p2=(0, 60), angle=90, dimstyle=style, override=over).render()
++    msp.add_diameter_dim(center=(25, 30), radius=6, angle=45, dimstyle=style, override=over).render()
++    msp.add_radius_dim(center=(92, 52), radius=8, angle=45, dimstyle=style, override=over).render()
++    msp.add_linear_dim(base=(110, 0), p1=(100, 80), p2=(100, 100), angle=90, dimstyle=style, override=over).render()
++    out = Path(path)
++    doc.saveas(str(out))
++    return out
+diff --git a/sw_part_builder/partbuilder/core/dxf_labeler.py b/sw_part_builder/partbuilder/core/dxf_labeler.py
+new file mode 100644
+index 0000000..9b35058
+--- /dev/null
++++ b/sw_part_builder/partbuilder/core/dxf_labeler.py
+@@ -0,0 +1,688 @@
++"""DXF -> rendered engineering drawing + exact Schema v2.0 labels.
++
++The drawing is rendered by this module (not by a third-party backend) so every label is
++computed from the same world->pixel transform that produced the pixels.  Output coordinates
++are page pixels with the origin at the top-left; arc angles follow the studio convention
++(atan2 in pixel coordinates, sweep runs start -> end with increasing angle).
++"""
++from __future__ import annotations
++
++import math
++import re
++from dataclasses import dataclass, field
++from pathlib import Path
++from typing import Any
++
++import cv2
++import numpy as np
++from PIL import Image, ImageDraw, ImageFont
++
++from .annotation_schema_v2 import infer_dimension_type, make_geometry_entity
++
++try:  # ezdxf is a declared dependency; keep import errors readable.
++    import ezdxf
++except ImportError as exc:  # pragma: no cover
++    raise ImportError("ezdxf is required: pip install ezdxf") from exc
++
++FONT_CANDIDATES = ("DejaVuSans.ttf", "LiberationSans-Regular.ttf", "Arial.ttf")
++CAP_HEIGHT_RATIO = 0.73  # CAD text height is the cap height; PIL font size is larger.
++
++
++# ----------------------------------------------------------------------------- data
++
++@dataclass
++class Prim:
++    kind: str                    # line | circle | arc
++    role: str                    # visible | hidden | centre
++    pts: tuple[float, ...]       # line: x1,y1,x2,y2 | circle: cx,cy,r | arc: cx,cy,r,a0,a1 (world, CCW deg)
++    layer: str = ""
++    from_dim: bool = False
++    filled: tuple[tuple[float, float], ...] = ()   # solid arrow heads: polygon vertices
++
++
++@dataclass
++class TextItem:
++    text: str
++    x: float
++    y: float
++    height: float
++    rotation: float
++    anchor: str                  # two letters: h in l|c|r, v in t|m|b
++    dim_index: int | None = None
++
++
++@dataclass
++class DimItem:
++    index: int
++    dimtype: int
++    measurement: float | None
++    defpoints: list[tuple[float, float]]
++    texts: list[TextItem] = field(default_factory=list)
++
++
++@dataclass
++class ParsedDrawing:
++    prims: list[Prim]
++    texts: list[TextItem]
++    dims: list[DimItem]
++    source: str = ""
++
++
++# ------------------------------------------------------------------------- parsing
++
++def _clean_text(s: str) -> str:
++    s = re.sub(r"\\U\+([0-9A-Fa-f]{4})", lambda m: chr(int(m.group(1), 16)), s or "")
++    for a, b in (("%%c", "Ø"), ("%%C", "Ø"), ("%%d", "°"), ("%%D", "°"), ("%%p", "±"), ("%%P", "±"),
++                 ("\u2205", "Ø"), ("\u2300", "Ø")):
++        s = s.replace(a, b)
++    return " ".join(s.replace("\\P", " ").replace("\n", " ").split())
++
++
++def _role_of(e: Any, doc: Any) -> str:
++    layer = str(e.dxf.get("layer", "0") or "0")
++    lt = str(e.dxf.get("linetype", "BYLAYER") or "BYLAYER").upper()
++    if lt in {"BYLAYER", "BYBLOCK", ""}:
++        try:
++            lt = str(doc.layers.get(layer).dxf.linetype).upper()
++        except Exception:  # noqa: BLE001
++            lt = "CONTINUOUS"
++    name = f"{lt} {layer}".upper()
++    if any(k in name for k in ("HIDDEN", "HID", "DASHED")):
++        return "hidden"
++    if any(k in name for k in ("CENTER", "CENTRE", "AXIS", "DASHDOT", "CHAIN")):
++        return "centre"
++    return "visible"
++
++
++def _text_item(e: Any, dim_index: int | None) -> TextItem | None:
++    t = e.dxftype()
++    try:
++        if t == "MTEXT":
++            raw = e.plain_text(split=False)
++            ins = e.dxf.insert
++            height = float(e.dxf.get("char_height", 2.5) or 2.5)
++            if e.dxf.hasattr("text_direction"):
++                d = e.dxf.text_direction
++                rot = math.degrees(math.atan2(d.y, d.x))
++            else:
++                rot = float(e.dxf.get("rotation", 0.0) or 0.0)
++            ap = int(e.dxf.get("attachment_point", 1) or 1)
++            anchor = {1: "lt", 2: "ct", 3: "rt", 4: "lm", 5: "cm", 6: "rm", 7: "lb", 8: "cb", 9: "rb"}.get(ap, "lt")
++        else:  # TEXT
++            raw = e.dxf.text
++            ha = int(e.dxf.get("halign", 0) or 0)
++            va = int(e.dxf.get("valign", 0) or 0)
++            ins = e.dxf.align_point if (ha or va) and e.dxf.hasattr("align_point") else e.dxf.insert
++            height = float(e.dxf.get("height", 2.5) or 2.5)
++            rot = float(e.dxf.get("rotation", 0.0) or 0.0)
++            hch = {0: "l", 1: "c", 2: "r", 4: "c"}.get(ha, "l")
++            vch = {0: "b", 1: "b", 2: "m", 3: "t"}.get(va, "b")
++            if ha == 4:
++                vch = "m"
++            anchor = hch + vch
++        text = _clean_text(raw)
++    except Exception:  # noqa: BLE001
++        return None
++    if not text:
++        return None
++    return TextItem(text, float(ins.x), float(ins.y), height, rot, anchor, dim_index)
++
++
++def parse_dxf(path: str | Path) -> ParsedDrawing:
++    doc = ezdxf.readfile(str(path))
++    out = ParsedDrawing([], [], [], source=Path(path).name)
++
++    def add_text(e: Any, dim: DimItem | None) -> None:
++        item = _text_item(e, dim.index if dim else None)
++        if item:
++            (dim.texts if dim else out.texts).append(item)
++
++    def walk(e: Any, dim: DimItem | None, depth: int = 0) -> None:
++        if depth > 8:
++            return
++        t = e.dxftype()
++        if t == "INSERT":
++            for v in e.virtual_entities():
++                walk(v, dim, depth + 1)
++        elif t == "DIMENSION":
++            try:
++                meas = e.get_measurement()
++                meas = float(meas) if not hasattr(meas, "x") else None
++            except Exception:  # noqa: BLE001
++                meas = None
++            dps = []
++            for attr in ("defpoint", "defpoint2", "defpoint3", "defpoint4", "defpoint5"):
++                if e.dxf.hasattr(attr):
++                    p = e.dxf.get(attr)
++                    dps.append((float(p.x), float(p.y)))
++            item = DimItem(len(out.dims), int(e.dxf.get("dimtype", 0) or 0) & 7, meas, dps)
++            out.dims.append(item)
++            try:
++                children = list(e.virtual_entities())
++            except Exception:  # noqa: BLE001
++                children = []
++            for v in children:
++                walk(v, item, depth + 1)
++        elif t == "LINE":
++            s, en = e.dxf.start, e.dxf.end
++            out.prims.append(Prim("line", _role_of(e, doc), (s.x, s.y, en.x, en.y), str(e.dxf.layer), dim is not None))
++        elif t == "CIRCLE":
++            c = e.dxf.center
++            out.prims.append(Prim("circle", _role_of(e, doc), (c.x, c.y, float(e.dxf.radius)), str(e.dxf.layer), dim is not None))
++        elif t == "ARC":
++            c = e.dxf.center
++            out.prims.append(Prim("arc", _role_of(e, doc), (c.x, c.y, float(e.dxf.radius),
++                                                          float(e.dxf.start_angle), float(e.dxf.end_angle)),
++                                  str(e.dxf.layer), dim is not None))
++        elif t in {"LWPOLYLINE", "POLYLINE"}:
++            for v in e.virtual_entities():
++                walk(v, dim, depth + 1)
++        elif t in {"SPLINE", "ELLIPSE"}:
++            pts = [(p.x, p.y) for p in e.flattening(0.05)]
++            role = _role_of(e, doc)
++            for a, b in zip(pts, pts[1:]):
++                out.prims.append(Prim("line", role, (a[0], a[1], b[0], b[1]), str(e.dxf.layer), dim is not None))
++        elif t in {"SOLID", "TRACE"}:
++            verts = [(float(v.x), float(v.y)) for v in e.wcs_vertices(close=False)]
++            uniq = list(dict.fromkeys(verts))
++            if len(uniq) >= 3:
++                out.prims.append(Prim("line", "visible", (0, 0, 0, 0), str(e.dxf.layer), True, filled=tuple(uniq)))
++        elif t in {"TEXT", "MTEXT"}:
++            add_text(e, dim)
++
++    for e in doc.modelspace():
++        walk(e, None)
++    return out
++
++
++# --------------------------------------------------------------------------- frame
++
++@dataclass
++class Frame:
++    minx: float
++    maxy: float
++    scale: float
++    margin: float
++    width: int
++    height: int
++
++    def pt(self, x: float, y: float) -> tuple[float, float]:
++        return self.margin + (x - self.minx) * self.scale, self.margin + (self.maxy - y) * self.scale
++
++
++def _prim_bbox(p: Prim) -> tuple[float, float, float, float]:
++    if p.filled:
++        xs, ys = [v[0] for v in p.filled], [v[1] for v in p.filled]
++        return min(xs), min(ys), max(xs), max(ys)
++    if p.kind == "line":
++        x1, y1, x2, y2 = p.pts
++        return min(x1, x2), min(y1, y2), max(x1, x2), max(y1, y2)
++    cx, cy, r = p.pts[:3]
++    if p.kind == "circle":
++        return cx - r, cy - r, cx + r, cy + r
++    a0, a1 = p.pts[3], p.pts[4]
++    if a1 < a0:
++        a1 += 360.0
++    angs = [a0, a1] + [a for a in (0, 90, 180, 270, 360, 450) if a0 < a < a1]
++    xs = [cx + r * math.cos(math.radians(a)) for a in angs]
++    ys = [cy + r * math.sin(math.radians(a)) for a in angs]
++    return min(xs), min(ys), max(xs), max(ys)
++
++
++def _get_font(px: float) -> ImageFont.FreeTypeFont:
++    for name in FONT_CANDIDATES:
++        try:
++            return ImageFont.truetype(name, max(6, int(round(px))))
++        except OSError:
++            continue
++    raise RuntimeError("No usable TrueType font found (tried %s)." % ", ".join(FONT_CANDIDATES))
++
++
++def _text_mask(text: str, height_px: float) -> tuple[np.ndarray, int, int]:
++    font = _get_font(height_px / CAP_HEIGHT_RATIO)
++    l, t, r, b = font.getbbox(text)
++    w, h = max(1, r - l), max(1, b - t)
++    img = Image.new("L", (w + 4, h + 4), 0)
++    ImageDraw.Draw(img).text((2 - l, 2 - t), text, fill=255, font=font)
++    return np.asarray(img), w, h
++
++
++def _place_text(canvas: np.ndarray, item: TextItem, frame: Frame) -> list[float] | None:
++    """Draw text onto the canvas; return its tight pixel bbox [x1,y1,x2,y2]."""
++    height_px = max(5.0, item.height * frame.scale)
++    mask, w, h = _text_mask(item.text, height_px)
++    ax = 2 + {"l": 0.0, "c": w / 2.0, "r": float(w)}[item.anchor[0]]
++    ay = 2 + {"t": 0.0, "m": h / 2.0, "b": float(h)}[item.anchor[1]]
++    px, py = frame.pt(item.x, item.y)
++    rot = cv2.getRotationMatrix2D((ax, ay), item.rotation, 1.0)
++    rot[0, 2] += px - ax
++    rot[1, 2] += py - ay
++    hm, wm = mask.shape
++    corners = np.array([[0, 0, 1], [wm, 0, 1], [0, hm, 1], [wm, hm, 1]], dtype=np.float64) @ rot.T
++    x0, y0 = int(math.floor(corners[:, 0].min())) - 1, int(math.floor(corners[:, 1].min())) - 1
++    x1, y1 = int(math.ceil(corners[:, 0].max())) + 1, int(math.ceil(corners[:, 1].max())) + 1
++    rot[0, 2] -= x0
++    rot[1, 2] -= y0
++    warped = cv2.warpAffine(mask, rot, (x1 - x0, y1 - y0), flags=cv2.INTER_LINEAR, borderValue=0)
++    ys, xs = np.nonzero(warped > 60)
++    if xs.size == 0:
++        return None
++    H, W = canvas.shape
++    cx0, cy0, cx1, cy1 = max(0, x0), max(0, y0), min(W, x1), min(H, y1)
++    if cx1 <= cx0 or cy1 <= cy0:
++        return None
++    sub = warped[cy0 - y0:cy1 - y0, cx0 - x0:cx1 - x0]
++    canvas[cy0:cy1, cx0:cx1] = np.minimum(canvas[cy0:cy1, cx0:cx1], 255 - sub)
++    return [float(xs.min() + x0), float(ys.min() + y0), float(xs.max() + x0 + 1), float(ys.max() + y0 + 1)]
++
++
++# -------------------------------------------------------------------------- drawing
++
++_SHIFT = 4
++_ONE = 1 << _SHIFT
++
++
++def _p16(x: float, y: float) -> tuple[int, int]:
++    return int(round(x * _ONE)), int(round(y * _ONE))
++
++
++def _dashed(canvas: np.ndarray, pts: list[tuple[float, float]], pattern: list[float], thick: int) -> None:
++    """Draw a polyline with a repeating dash pattern (lengths in pixels; even index = ink)."""
++    idx, remain, ink = 0, pattern[0], True
++    for (x1, y1), (x2, y2) in zip(pts, pts[1:]):
++        seg = math.hypot(x2 - x1, y2 - y1)
++        if seg < 1e-9:
++            continue
++        ux, uy = (x2 - x1) / seg, (y2 - y1) / seg
++        pos = 0.0
++        while pos < seg - 1e-9:
++            step = min(remain, seg - pos)
++            if ink:
++                a = (x1 + ux * pos, y1 + uy * pos)
++                b = (x1 + ux * (pos + step), y1 + uy * (pos + step))
++                cv2.line(canvas, _p16(*a), _p16(*b), 0, thick, cv2.LINE_AA, _SHIFT)
++            pos += step
++            remain -= step
++            if remain <= 1e-9:
++                idx = (idx + 1) % len(pattern)
++                remain, ink = pattern[idx], (idx % 2 == 0)
++
++
++def _arc_points(cx: float, cy: float, r: float, a0: float, a1: float, frame: Frame) -> list[tuple[float, float]]:
++    if a1 < a0:
++        a1 += 360.0
++    n = max(8, int(abs(a1 - a0) / 3.0))
++    return [frame.pt(cx + r * math.cos(math.radians(a0 + (a1 - a0) * i / n)),
++                     cy + r * math.sin(math.radians(a0 + (a1 - a0) * i / n))) for i in range(n + 1)]
++
++
++def _compute_frame(parsed: ParsedDrawing, page_px: int, margin_frac: float) -> tuple[Frame, float]:
++    xs: list[float] = []
++    ys: list[float] = []
++    for p in parsed.prims:
++        x0, y0, x1, y1 = _prim_bbox(p)
++        xs += [x0, x1]
++        ys += [y0, y1]
++    for t in parsed.texts + [t for d in parsed.dims for t in d.texts]:
++        w = max(1.0, len(t.text)) * t.height * 0.7
++        xs += [t.x - w, t.x + w]
++        ys += [t.y - w, t.y + w]
++    if not xs:
++        raise ValueError("DXF contains no drawable entities.")
++    minx, maxx, miny, maxy = min(xs), max(xs), min(ys), max(ys)
++    span = max(maxx - minx, maxy - miny, 1e-6)
++    margin = page_px * margin_frac
++    scale = (page_px - 2 * margin) / span
++    width = int(round((maxx - minx) * scale + 2 * margin))
++    height = int(round((maxy - miny) * scale + 2 * margin))
++    return Frame(minx, maxy, scale, margin, width, height), span
++
++
++@dataclass
++class RenderedDrawing:
++    image: np.ndarray                 # uint8 grayscale, white background
++    width: int
++    height: int
++    views: list[dict[str, Any]]
++    geometry: list[dict[str, Any]]
++    dimensions: list[dict[str, Any]]
++    warnings: list[str]
++
++
++def render_and_label(
++    parsed: ParsedDrawing,
++    *,
++    page_px: int = 2400,
++    margin_frac: float = 0.05,
++    view_gap_frac: float = 0.04,
++    projection_standard: str = "unknown",
++    include_plain_lines: bool = False,
++    ignore_layers: str | None = None,
++) -> RenderedDrawing:
++    frame, span = _compute_frame(parsed, page_px, margin_frac)
++    canvas = np.full((frame.height, frame.width), 255, np.uint8)
++    unit = span / 160.0                              # pattern lengths look like a 160 mm sheet
++    visible_t = max(2, int(round(page_px / 900)))
++    thin_t = max(1, int(round(visible_t / 2)))
++    warnings: list[str] = []
++    ignore = re.compile(ignore_layers, re.I) if ignore_layers else None
++
++    # --- draw primitives
++    for p in parsed.prims:
++        if ignore and ignore.search(p.layer):
++            continue
++        if p.filled:
++            poly = np.array([_p16(*frame.pt(*v)) for v in p.filled], np.int32)
++            cv2.fillPoly(canvas, [poly], 0, cv2.LINE_AA, _SHIFT)
++            continue
++        thick = visible_t if (p.role == "visible" and not p.from_dim) else thin_t
++        if p.kind == "line":
++            a, b = frame.pt(p.pts[0], p.pts[1]), frame.pt(p.pts[2], p.pts[3])
++            if p.role == "visible":
++                cv2.line(canvas, _p16(*a), _p16(*b), 0, thick, cv2.LINE_AA, _SHIFT)
++            else:
++                _dashed(canvas, [a, b], _pattern(p.role, unit, frame.scale), thick)
++        elif p.kind == "circle":
++            cx, cy = frame.pt(p.pts[0], p.pts[1])
++            r = p.pts[2] * frame.scale
++            if p.role == "visible":
++                cv2.circle(canvas, _p16(cx, cy), int(round(r * _ONE)), 0, thick, cv2.LINE_AA, _SHIFT)
++            else:
++                _dashed(canvas, _arc_points(p.pts[0], p.pts[1], p.pts[2], 0, 360, frame),
++                        _pattern(p.role, unit, frame.scale), thick)
++        else:
++            cx, cy, r, a0, a1 = p.pts
++            if p.role == "visible":
++                aa1 = a1 + 360.0 if a1 < a0 else a1
++                c = frame.pt(cx, cy)
++                cv2.ellipse(canvas, _p16(*c), (int(round(r * frame.scale * _ONE)),) * 2, 0,
++                            -aa1, -a0, 0, thick, cv2.LINE_AA, _SHIFT)
++            else:
++                _dashed(canvas, _arc_points(cx, cy, r, a0, a1, frame), _pattern(p.role, unit, frame.scale), thick)
++
++    # --- draw text (free notes + dimension texts) and keep dimension boxes
++    for t in parsed.texts:
++        _place_text(canvas, t, frame)
++    dim_boxes: dict[int, list[float]] = {}
++    dim_text: dict[int, str] = {}
++    for d in parsed.dims:
++        boxes, texts = [], []
++        for t in d.texts:
++            b = _place_text(canvas, t, frame)
++            if b:
++                boxes.append(b)
++                texts.append(t.text)
++        if boxes:
++            dim_boxes[d.index] = [min(b[0] for b in boxes), min(b[1] for b in boxes),
++                                  max(b[2] for b in boxes), max(b[3] for b in boxes)]
++            dim_text[d.index] = " ".join(texts)
++
++    views = _cluster_views(parsed, frame, span, view_gap_frac, projection_standard, ignore, warnings)
++    geometry = _build_geometry(parsed, frame, views, include_plain_lines, ignore)
++    dims = _build_dimensions(parsed, frame, views, geometry, dim_boxes, dim_text)
++    return RenderedDrawing(canvas, frame.width, frame.height, views, geometry, dims, warnings)
++
++
++def _pattern(role: str, unit: float, scale: float) -> list[float]:
++    u = unit * scale
++    return [3.0 * u, 1.5 * u] if role == "hidden" else [12.0 * u, 2.0 * u, 2.0 * u, 2.0 * u]
++
++
++# ---------------------------------------------------------------------------- views
++
++def _cluster_views(parsed, frame, span, gap_frac, projection, ignore, warnings) -> list[dict[str, Any]]:
++    items = []
++    total_area = (frame.width / frame.scale) * (frame.height / frame.scale)
++    for p in parsed.prims:
++        if p.from_dim or p.filled or (ignore and ignore.search(p.layer)):
++            continue
++        b = _prim_bbox(p)
++        if (b[2] - b[0]) * (b[3] - b[1]) > 0.6 * total_area:     # sheet border / title frame
++            continue
++        items.append(b)
++    if not items:
++        return []
++    gap = gap_frac * span
++    parent = list(range(len(items)))
++
++    def find(i: int) -> int:
++        while parent[i] != i:
++            parent[i] = parent[parent[i]]
++            i = parent[i]
++        return i
++
++    order = sorted(range(len(items)), key=lambda i: items[i][0])
++    for ai, i in enumerate(order):
++        for j in order[ai + 1:]:
++            a, b = items[i], items[j]
++            if b[0] > a[2] + gap:
++                break  # sorted by x0: every later item starts even further right
++            if b[0] <= a[2] + gap and a[0] <= b[2] + gap and b[1] <= a[3] + gap and a[1] <= b[3] + gap:
++                parent[find(i)] = find(j)
++    groups: dict[int, list[int]] = {}
++    for i in range(len(items)):
++        groups.setdefault(find(i), []).append(i)
++    wboxes = []
++    for idxs in groups.values():
++        wboxes.append([min(items[i][0] for i in idxs), min(items[i][1] for i in idxs),
++                       max(items[i][2] for i in idxs), max(items[i][3] for i in idxs)])
++    # Features that sit inside another cluster's outline (holes, centre lines) belong to that view.
++    slack = 0.01 * span
++    merged = True
++    while merged and len(wboxes) > 1:
++        merged = False
++        for i, big in enumerate(wboxes):
++            for j, small in enumerate(wboxes):
++                if i != j and small[0] >= big[0] - slack and small[1] >= big[1] - slack \
++                        and small[2] <= big[2] + slack and small[3] <= big[3] + slack:
++                    wboxes[i] = [min(big[0], small[0]), min(big[1], small[1]), max(big[2], small[2]), max(big[3], small[3])]
++                    del wboxes[j]
++                    merged = True
++                    break
++            if merged:
++                break
++    boxes = []
++    for x0, y0, x1, y1 in wboxes:
++        if max(x1 - x0, y1 - y0) < 0.03 * span:
++            continue
++        a = frame.pt(x0, y1)
++        b = frame.pt(x1, y0)
++        pad = 4.0
++        boxes.append([a[0] - pad, a[1] - pad, b[0] + pad, b[1] + pad])
++    boxes.sort(key=lambda b: (round(b[1] / (0.1 * frame.height)), b[0]))
++    views = [{"view_id": f"view-{i + 1:02d}", "bbox_2d": [round(v, 1) for v in b]} for i, b in enumerate(boxes)]
++    roles = _roles(views, projection)
++    for v, r in zip(views, roles):
++        v["view_role"] = r
++    if len(views) > 1 and any(r == "unknown" for r in roles):
++        warnings.append("multi-view drawing needs projection_standard (first_angle|third_angle) to assign view roles")
++    return views
++
++
++def _roles(views: list[dict[str, Any]], projection: str) -> list[str]:
++    from .qwen_dataset import infer_orthographic_view_roles
++    return infer_orthographic_view_roles(views, projection_standard=projection)
++
++
++def _view_of_box(views: list[dict[str, Any]], cx: float, cy: float) -> str | None:
++    best, best_d = None, 1e18
++    for v in views:
++        x0, y0, x1, y1 = v["bbox_2d"]
++        dx = max(x0 - cx, 0.0, cx - x1)
++        dy = max(y0 - cy, 0.0, cy - y1)
++        d = math.hypot(dx, dy)
++        if d < best_d:
++            best, best_d = v["view_id"], d
++    return best
++
++
++# ------------------------------------------------------------------------- geometry
++
++def _tangent_or_touch(p: tuple[float, float], q: tuple[float, float], tol: float) -> bool:
++    return math.hypot(p[0] - q[0], p[1] - q[1]) <= tol
++
++
++def _arc_end_points(cx: float, cy: float, r: float, a0: float, a1: float):
++    return ((cx + r * math.cos(math.radians(a0)), cy + r * math.sin(math.radians(a0))),
++            (cx + r * math.cos(math.radians(a1)), cy + r * math.sin(math.radians(a1))))
++
++
++def _classify_corners(prims: list[Prim], tol: float) -> tuple[set[int], set[int]]:
++    """Return (indices of fillet arcs, indices of chamfer lines) among visible, non-dimension prims."""
++    lines = [(i, p) for i, p in enumerate(prims) if p.kind == "line" and p.role == "visible" and not p.from_dim and not p.filled]
++    fillets: set[int] = set()
++    chamfers: set[int] = set()
++    for i, p in enumerate(prims):
++        if p.kind != "arc" or p.role != "visible" or p.from_dim:
++            continue
++        cx, cy, r, a0, a1 = p.pts
++        ends = _arc_end_points(cx, cy, r, a0, a1)
++        tangent = 0
++        for end in ends:
++            for _, ln in lines:
++                s, e = (ln.pts[0], ln.pts[1]), (ln.pts[2], ln.pts[3])
++                for q, other in ((s, e), (e, s)):
++                    if _tangent_or_touch(end, q, tol):
++                        dx, dy = other[0] - q[0], other[1] - q[1]
++                        n = math.hypot(dx, dy)
++                        rx, ry = end[0] - cx, end[1] - cy
++                        rn = math.hypot(rx, ry)
++                        if n > 0 and rn > 0 and abs((dx * rx + dy * ry) / (n * rn)) < math.sin(math.radians(5)):
++                            tangent += 1
++        if tangent >= 2:
++            fillets.add(i)
++    def ang(pr: Prim) -> float:
++        return math.degrees(math.atan2(pr.pts[3] - pr.pts[1], pr.pts[2] - pr.pts[0])) % 180.0
++    for i, p in lines:
++        pe = [(p.pts[0], p.pts[1]), (p.pts[2], p.pts[3])]
++        plen = math.hypot(p.pts[2] - p.pts[0], p.pts[3] - p.pts[1])
++        joined: list[tuple[int, Prim]] = []
++        for end in pe:
++            hit = None
++            for j, q in lines:
++                if j == i:
++                    continue
++                if _tangent_or_touch(end, (q.pts[0], q.pts[1]), tol) or _tangent_or_touch(end, (q.pts[2], q.pts[3]), tol):
++                    hit = (j, q)
++                    break
++            if hit is None:
++                break
++            joined.append(hit)
++        if len(joined) != 2 or joined[0][0] == joined[1][0]:
++            continue
++        a, b = joined[0][1], joined[1][1]
++        between = abs(ang(a) - ang(b))
++        between = min(between, 180.0 - between)
++        rel = abs(ang(p) - ang(a))
++        rel = min(rel, 180.0 - rel)
++        la = math.hypot(a.pts[2] - a.pts[0], a.pts[3] - a.pts[1])
++        lb = math.hypot(b.pts[2] - b.pts[0], b.pts[3] - b.pts[1])
++        if 85.0 <= between <= 95.0 and 20.0 <= rel <= 70.0 and plen < 0.6 * min(la, lb):
++            chamfers.add(i)
++    return fillets, chamfers
++
++
++def _build_geometry(parsed, frame, views, include_plain_lines, ignore) -> list[dict[str, Any]]:
++    prims = [p for p in parsed.prims if not (ignore and ignore.search(p.layer))]
++    tol = 0.002 * max(frame.width, frame.height) / frame.scale + 1e-6
++    fillets, chamfers = _classify_corners(prims, tol)
++    out: list[dict[str, Any]] = []
++    counter = 0
++    for i, p in enumerate(prims):
++        if p.from_dim or p.filled:
++            continue
++        sem, keep = "unspecified", False
++        if p.kind == "circle":
++            sem, keep = "circular_feature", True
++        elif p.kind == "arc":
++            sem, keep = ("fillet" if i in fillets else "arc"), True
++        elif p.kind == "line":
++            if i in chamfers:
++                sem, keep = "chamfer", True
++            elif p.role == "centre":
++                sem, keep = "centre_line", True
++            elif p.role == "hidden":
++                sem, keep = "hidden_edge", True
++            elif include_plain_lines:
++                sem, keep = "edge", True
++        if not keep:
++            continue
++        counter += 1
++        eid = f"geo-{counter:03d}"
++        if p.kind == "line":
++            a, b = frame.pt(p.pts[0], p.pts[1]), frame.pt(p.pts[2], p.pts[3])
++            ent = make_geometry_entity(eid, "line", {"start": [round(a[0], 1), round(a[1], 1)], "end": [round(b[0], 1), round(b[1], 1)]},
++                                       line_role=p.role, semantic_class=sem, verification_status="verified")
++            mid = ((a[0] + b[0]) / 2.0, (a[1] + b[1]) / 2.0)
++        elif p.kind == "circle":
++            c = frame.pt(p.pts[0], p.pts[1])
++            ent = make_geometry_entity(eid, "circle", {"center": [round(c[0], 1), round(c[1], 1)]},
++                                       parameters={"radius": round(p.pts[2] * frame.scale, 1)},
++                                       line_role=p.role, semantic_class=sem, verification_status="verified")
++            mid = c
++        else:
++            c = frame.pt(p.pts[0], p.pts[1])
++            a0, a1 = p.pts[3], p.pts[4]
++            ent = make_geometry_entity(eid, "arc", {"center": [round(c[0], 1), round(c[1], 1)]},
++                                       parameters={"radius": round(p.pts[2] * frame.scale, 1),
++                                                   "start_angle_deg": round((-a1) % 360.0, 1),
++                                                   "end_angle_deg": round((-a0) % 360.0, 1)},
++                                       line_role=p.role, semantic_class=sem, verification_status="verified")
++            mid = c
++        ent["source_view_id"] = _view_of_box(views, mid[0], mid[1])
++        ent["_world"] = {"kind": p.kind, "pts": list(p.pts)}      # helper for dimension association (stripped later)
++        out.append(ent)
++    return out
++
++
++# ----------------------------------------------------------------------- dimensions
++
++def _build_dimensions(parsed, frame, views, geometry, dim_boxes, dim_text) -> list[dict[str, Any]]:
++    from .annotation_schema_v2 import parse_structured_dimension
++
++    out: list[dict[str, Any]] = []
++    for d in parsed.dims:
++        box = dim_boxes.get(d.index)
++        text = dim_text.get(d.index)
++        if not box or not text:
++            continue
++        hint = {3: "diameter", 4: "radius", 2: "angular", 5: "angular"}.get(d.dimtype)
++        kind = infer_dimension_type(text, hint)
++        view_id = _view_of_box(views, (box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0)
++        dim = parse_structured_dimension(text, dimension_id=f"dim-{len(out) + 1:03d}", bbox=[round(v, 1) for v in box],
++                                         source_view_id=view_id, verification_status="verified")
++        dim["dimension_type"] = kind
++        target, status = _associate(d, kind, geometry)
++        if target:
++            dim["target_geometry_id"] = target
++        dim["association_status"] = status
++        out.append(dim)
++    for g in geometry:
++        g.pop("_world", None)
++    return out
++
++
++def _associate(d: DimItem, kind: str, geometry: list[dict[str, Any]]) -> tuple[Any, str]:
++    if kind not in {"diameter", "radius"} or d.measurement is None:
++        return None, "unresolved"
++    value = d.measurement
++    radius = value / 2.0 if kind == "diameter" else value
++    tol = 0.01 * radius + 1e-6
++    cands = []
++    for g in geometry:
++        w = g.get("_world")
++        if not w or w["kind"] not in {"circle", "arc"} or g.get("line_role") != "visible":
++            continue
++        cx, cy, r = w["pts"][:3]
++        if abs(r - radius) > tol:
++            continue
++        near = [math.hypot(px - cx, py - cy) for px, py in d.defpoints]
++        on_point = any(abs(n - r) <= tol or n <= tol for n in near)
++        cands.append((g["entity_id"], on_point))
++    pointed = [c for c, ok in cands if ok]
++    pool = pointed or [c for c, _ in cands]
++    if not pool:
++        return None, "unresolved"
++    if len(pool) == 1:
++        return pool[0], "verified"
++    return pool, "ambiguous"
+diff --git a/sw_part_builder/partbuilder/core/label_preview.py b/sw_part_builder/partbuilder/core/label_preview.py
+new file mode 100644
+index 0000000..069cd13
+--- /dev/null
++++ b/sw_part_builder/partbuilder/core/label_preview.py
+@@ -0,0 +1,114 @@
++"""Draw Schema v2.0 labels (views, geometry, dimensions) on a drawing image for visual checking.
++
++Previews are only for humans.  Training images stay clean; labels are stored as JSON numbers.
++Coordinates are page pixels; arc angles follow the studio convention (image-space, sweep start -> end).
++"""
++from __future__ import annotations
++
++import math
++from typing import Any
++
++import cv2
++import numpy as np
++
++# BGR colours
++COLORS = {
++    "view": (200, 80, 0),
++    "dim": (0, 0, 220),
++    "fillet": (0, 160, 0),
++    "chamfer": (0, 140, 255),
++    "circular_feature": (0, 190, 190),
++    "arc": (40, 110, 150),
++    "centre_line": (200, 0, 200),
++    "hidden_edge": (150, 150, 0),
++    "edge": (90, 90, 90),
++    "other": (60, 60, 60),
++}
++LEGEND = [("view", "view box"), ("dim", "dimension text"), ("fillet", "fillet"), ("chamfer", "chamfer"),
++          ("circular_feature", "circle / hole"), ("arc", "other arc"), ("centre_line", "centre line"),
++          ("hidden_edge", "hidden edge")]
++
++
++def _color(g: dict[str, Any]) -> tuple[int, int, int]:
++    return COLORS.get(str(g.get("semantic_class") or ""), COLORS["other"])
++
++
++def _i(v: float) -> int:
++    return int(round(v))
++
++
++def draw_label_overlay(image: np.ndarray, views: list[dict[str, Any]], geometry: list[dict[str, Any]],
++                       dimensions: list[dict[str, Any]], *, legend: bool = True) -> np.ndarray:
++    """Return a BGR copy of ``image`` with labels drawn on it."""
++    out = image.copy()
++    if out.ndim == 2:
++        out = cv2.cvtColor(out, cv2.COLOR_GRAY2BGR)
++    h, w = out.shape[:2]
++    t = max(2, int(round(max(h, w) / 800)))
++    fs = max(0.5, max(h, w) / 2200)
++
++    for v in views:
++        x0, y0, x1, y1 = (_i(c) for c in v["bbox_2d"])
++        cv2.rectangle(out, (x0, y0), (x1, y1), COLORS["view"], t)
++        cv2.putText(out, f"{v['view_id']} {v.get('view_role', '')}", (x0 + 4, max(14, y0 - 6)),
++                    cv2.FONT_HERSHEY_SIMPLEX, fs, COLORS["view"], t, cv2.LINE_AA)
++
++    centres: dict[str, tuple[int, int]] = {}
++    for g in geometry:
++        c, p, kind, col = g["coordinates"], g.get("parameters") or {}, g["primitive_type"], _color(g)
++        if kind == "circle":
++            ctr = (_i(c["center"][0]), _i(c["center"][1]))
++            cv2.circle(out, ctr, _i(p["radius"]) + t * 2, col, t, cv2.LINE_AA)
++            centres[g["entity_id"]] = ctr
++        elif kind == "arc":
++            cx, cy = c["center"]
++            r = float(p["radius"]) + t * 2
++            a0, a1 = float(p["start_angle_deg"]), float(p["end_angle_deg"])
++            if a1 < a0:
++                a1 += 360.0
++            n = max(8, int((a1 - a0) / 4))
++            pts = np.array([[cx + r * math.cos(math.radians(a0 + (a1 - a0) * k / n)),
++                             cy + r * math.sin(math.radians(a0 + (a1 - a0) * k / n))] for k in range(n + 1)])
++            cv2.polylines(out, [np.round(pts).astype(np.int32)], False, col, t + 1, cv2.LINE_AA)
++            mid = pts[len(pts) // 2]
++            centres[g["entity_id"]] = (_i(mid[0]), _i(mid[1]))
++        elif kind == "line":
++            a, b = c["start"], c["end"]
++            cv2.line(out, (_i(a[0]), _i(a[1])), (_i(b[0]), _i(b[1])), col, t, cv2.LINE_AA)
++            centres[g["entity_id"]] = (_i((a[0] + b[0]) / 2), _i((a[1] + b[1]) / 2))
++        elif kind == "rectangle":
++            a, b = c["p1"], c["p2"]
++            cv2.rectangle(out, (_i(a[0]), _i(a[1])), (_i(b[0]), _i(b[1])), col, t)
++        elif kind == "polyline":
++            pts = np.round(np.array(c["points"])).astype(np.int32)
++            cv2.polylines(out, [pts], bool(p.get("closed")), col, t, cv2.LINE_AA)
++
++    for d in dimensions:
++        if not d.get("bbox"):
++            continue
++        x0, y0, x1, y1 = (_i(c) for c in (d["bbox"] if isinstance(d["bbox"], (list, tuple))
++                                         else (d["bbox"]["x1"], d["bbox"]["y1"], d["bbox"]["x2"], d["bbox"]["y2"])))
++        cv2.rectangle(out, (x0, y0), (x1, y1), COLORS["dim"], t)
++        label = str(d.get("raw_text", ""))
++        # OpenCV fonts lack Ø/°/±: swap them so the label stays readable
++        label = label.replace("Ø", "dia ").replace("°", " deg").replace("±", "+-")
++        cv2.putText(out, label, (x0, max(14, y0 - 6)), cv2.FONT_HERSHEY_SIMPLEX, fs, COLORS["dim"], t, cv2.LINE_AA)
++        tg = d.get("target_geometry_id")
++        for tid in ([tg] if isinstance(tg, str) else (tg or [])):
++            if tid in centres:   # thin line: this dimension -> the geometry it measures
++                cv2.line(out, ((x0 + x1) // 2, (y0 + y1) // 2), centres[tid], COLORS["dim"], max(1, t // 2), cv2.LINE_AA)
++
++    if legend:
++        # Legend goes in its own strip below the drawing so it never hides any labels.
++        row = int(max(26.0, 30.0 * fs))
++        cols = 4
++        rows = math.ceil(len(LEGEND) / cols)
++        strip = np.full((rows * row + 20, w, 3), 255, np.uint8)
++        col_w = w // cols
++        for k, (key, name) in enumerate(LEGEND):
++            x = 14 + (k % cols) * col_w
++            y = 14 + (k // cols) * row + row // 2
++            cv2.line(strip, (x, y), (x + 40, y), COLORS[key], t + 1, cv2.LINE_AA)
++            cv2.putText(strip, name, (x + 52, y + 7), cv2.FONT_HERSHEY_SIMPLEX, max(0.6, fs * 0.9), (40, 40, 40), 1, cv2.LINE_AA)
++        out = np.vstack([out, strip])
++    return out
+diff --git a/sw_part_builder/partbuilder/core/qwen_dataset.py b/sw_part_builder/partbuilder/core/qwen_dataset.py
+index a9af429..1b0ad46 100644
+--- a/sw_part_builder/partbuilder/core/qwen_dataset.py
++++ b/sw_part_builder/partbuilder/core/qwen_dataset.py
+@@ -1283,6 +1283,12 @@ def export_qwen_jsonl_dataset(
+     for idx, entry in enumerate(entries):
+         record = entry["record"]
+         v2_rec = entry["v2_record"]
++        # Only export items a human verified; rejected/detected/suggested items would teach wrong answers.
++        for _key in ("geometry", "dimensions"):
++            v2_rec[_key] = [
++                _it for _it in (v2_rec.get(_key) or [])
++                if str(_it.get("verification_status") or "").lower() == "verified"
++            ]
+         d_root: Path = entry["dataset_root"]
+         col_src_root: Path | None = entry.get("source_root")
+         draw_key = canonical_drawing_split_key(record)
+diff --git a/sw_part_builder/partbuilder/core/scan_degrade.py b/sw_part_builder/partbuilder/core/scan_degrade.py
+new file mode 100644
+index 0000000..5950692
+--- /dev/null
++++ b/sw_part_builder/partbuilder/core/scan_degrade.py
+@@ -0,0 +1,184 @@
++"""Scanner / copier degradation for synthetic drawings, with label transforms.
++
++Photometric effects only change how pixels look; geometric effects (rotation, perspective,
++resolution round trip is size-neutral) are described by a 3x3 homography ``H`` that maps original
++pixel coordinates to output pixel coordinates.  ``transform_labels`` applies ``H`` to boxes, points,
++circles and arcs so the labels stay glued to the pixels.
++"""
++from __future__ import annotations
++
++import copy
++import math
++from dataclasses import asdict, dataclass
++from typing import Any
++
++import cv2
++import numpy as np
++
++
++@dataclass
++class DegradeParams:
++    level: str = "mild"
++    rotation_deg: float = 0.0
++    persp: float = 0.0                 # fraction of image size used to shift corners
++    shift_px: tuple[float, float] = (0.0, 0.0)
++    resample_factor: float = 1.0       # <1 simulates a low-dpi scan (down then up)
++    ink: int = 0                       # -1 erode (thin/broken lines), +1 dilate (ink bleed)
++    blur_sigma: float = 0.0
++    illumination: float = 0.0          # 0..1 strength of lighting gradient
++    tint: tuple[float, float, float] = (1.0, 1.0, 1.0)   # BGR multiplier (paper colour)
++    paper_noise: float = 0.0           # grain sigma (0..255)
++    speckle: float = 0.0               # fraction of pixels turned to salt/pepper dust
++    contrast: float = 1.0
++    binarize: str = "none"             # none | otsu | adaptive
++    jpeg_quality: int = 100
++    seed: int = 0
++
++
++LEVELS = ("clean", "mild", "medium", "heavy")
++
++
++def sample_params(rng: np.random.Generator, level: str = "medium", seed: int = 0) -> DegradeParams:
++    level = level if level in LEVELS else "medium"
++    if level == "clean":
++        return DegradeParams(level="clean", seed=seed)
++    k = {"mild": 0.4, "medium": 0.8, "heavy": 1.2}[level]
++    p = DegradeParams(level=level, seed=seed)
++    p.rotation_deg = float(rng.uniform(-1.5, 1.5) * k)
++    p.persp = float(rng.uniform(0.0, 0.006) * k)
++    p.shift_px = (float(rng.uniform(-12, 12) * k), float(rng.uniform(-12, 12) * k))
++    p.resample_factor = float(np.clip(1.0 - rng.uniform(0.0, 0.55) * k, 0.3, 1.0))
++    p.ink = int(rng.choice([-1, 0, 0, 1], p=[0.25, 0.4, 0.15, 0.2])) if level != "mild" else int(rng.choice([0, 0, 1]))
++    p.blur_sigma = float(rng.uniform(0.0, 1.2) * k)
++    p.illumination = float(rng.uniform(0.0, 0.35) * k)
++    tint = 1.0 - rng.uniform(0.0, 0.08, size=3) * k
++    p.tint = (float(tint[0]), float(tint[1]), float(tint[2]))
++    p.paper_noise = float(rng.uniform(0.0, 7.0) * k)
++    p.speckle = float(rng.uniform(0.0, 0.0006) * k)
++    p.contrast = float(1.0 - rng.uniform(0.0, 0.25) * k)
++    p.binarize = str(rng.choice(["none", "otsu", "adaptive"], p=[0.4, 0.3, 0.3]))
++    p.jpeg_quality = int(rng.integers(35, 96)) if level != "mild" else int(rng.integers(70, 96))
++    return p
++
++
++def _homography(shape: tuple[int, int], p: DegradeParams, rng: np.random.Generator) -> np.ndarray:
++    h, w = shape
++    cx, cy = w / 2.0, h / 2.0
++    c, s = math.cos(math.radians(p.rotation_deg)), math.sin(math.radians(p.rotation_deg))
++    rot = np.array([[c, -s, cx - c * cx + s * cy + p.shift_px[0]],
++                    [s, c, cy - s * cx - c * cy + p.shift_px[1]],
++                    [0, 0, 1]], dtype=np.float64)
++    if p.persp <= 0:
++        return rot
++    src = np.array([[0, 0], [w, 0], [w, h], [0, h]], dtype=np.float32)
++    jitter = rng.uniform(-p.persp, p.persp, size=(4, 2)) * np.array([w, h])
++    dst = (src + jitter).astype(np.float32)
++    return rot @ cv2.getPerspectiveTransform(src, dst)
++
++
++def degrade(gray: np.ndarray, p: DegradeParams) -> tuple[np.ndarray, np.ndarray]:
++    """Return (degraded BGR uint8 image, homography original->output)."""
++    rng = np.random.default_rng(p.seed)
++    h, w = gray.shape
++    img = gray.copy()
++
++    if p.ink:  # operate on dark strokes: erode(white) == thicken ink, so invert the sense
++        k = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 3))
++        img = cv2.erode(img, k) if p.ink > 0 else cv2.dilate(img, k)
++
++    if p.resample_factor < 0.999:
++        sw, sh = max(8, int(w * p.resample_factor)), max(8, int(h * p.resample_factor))
++        img = cv2.resize(img, (sw, sh), interpolation=cv2.INTER_AREA)
++        img = cv2.resize(img, (w, h), interpolation=cv2.INTER_CUBIC)
++
++    H = _homography((h, w), p, rng)
++    if not np.allclose(H, np.eye(3)):
++        img = cv2.warpPerspective(img, H, (w, h), flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_CONSTANT, borderValue=255)
++
++    if p.blur_sigma > 0.05:
++        img = cv2.GaussianBlur(img, (0, 0), p.blur_sigma)
++
++    f = img.astype(np.float32)
++    if p.contrast < 0.999:
++        f = 255.0 - (255.0 - f) * p.contrast
++    if p.illumination > 0:
++        yy, xx = np.mgrid[0:h, 0:w].astype(np.float32)
++        ang = rng.uniform(0, 2 * math.pi)
++        grad = (xx / w - 0.5) * math.cos(ang) + (yy / h - 0.5) * math.sin(ang)
++        f = f * (1.0 - p.illumination * (grad + 0.5) * 0.6)
++    if p.paper_noise > 0:
++        f = f + rng.normal(0.0, p.paper_noise, size=f.shape).astype(np.float32)
++    f = np.clip(f, 0, 255)
++
++    if p.binarize != "none":
++        g8 = f.astype(np.uint8)
++        if p.binarize == "otsu":
++            _, g8 = cv2.threshold(g8, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
++        else:
++            g8 = cv2.adaptiveThreshold(g8, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 31, 12)
++        f = g8.astype(np.float32)
++
++    if p.speckle > 0:
++        n = int(p.speckle * h * w)
++        ys, xs = rng.integers(0, h, n), rng.integers(0, w, n)
++        f[ys, xs] = rng.choice([0.0, 255.0], size=n)
++
++    bgr = np.dstack([f * p.tint[0], f * p.tint[1], f * p.tint[2]])
++    bgr = np.clip(bgr, 0, 255).astype(np.uint8)
++    if p.jpeg_quality < 100:
++        ok, enc = cv2.imencode(".jpg", bgr, [int(cv2.IMWRITE_JPEG_QUALITY), int(p.jpeg_quality)])
++        if ok:
++            bgr = cv2.imdecode(enc, cv2.IMREAD_COLOR)
++    return bgr, H
++
++
++# ------------------------------------------------------------------- label transform
++
++def _tp(H: np.ndarray, x: float, y: float) -> tuple[float, float]:
++    v = H @ np.array([x, y, 1.0])
++    return float(v[0] / v[2]), float(v[1] / v[2])
++
++
++def _local_scale_and_rot(H: np.ndarray, x: float, y: float) -> tuple[float, float]:
++    """Mean scale and rotation (deg) of H around (x, y)."""
++    o = _tp(H, x, y)
++    ex = _tp(H, x + 1.0, y)
++    ey = _tp(H, x, y + 1.0)
++    vx, vy = (ex[0] - o[0], ex[1] - o[1]), (ey[0] - o[0], ey[1] - o[1])
++    return (math.hypot(*vx) + math.hypot(*vy)) / 2.0, math.degrees(math.atan2(vx[1], vx[0]))
++
++
++def transform_box(H: np.ndarray, box: list[float]) -> list[float]:
++    x0, y0, x1, y1 = box
++    pts = [_tp(H, x, y) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
++    return [round(min(p[0] for p in pts), 1), round(min(p[1] for p in pts), 1),
++            round(max(p[0] for p in pts), 1), round(max(p[1] for p in pts), 1)]
++
++
++def transform_labels(H: np.ndarray, views: list[dict[str, Any]], geometry: list[dict[str, Any]],
++                     dimensions: list[dict[str, Any]]) -> tuple[list, list, list]:
++    """Apply H to deep copies of the labels."""
++    views_o, geo_o, dims_o = copy.deepcopy(views), copy.deepcopy(geometry), copy.deepcopy(dimensions)
++    for v in views_o:
++        v["bbox_2d"] = transform_box(H, v["bbox_2d"])
++    for d in dims_o:
++        if d.get("bbox"):
++            d["bbox"] = transform_box(H, list(d["bbox"]))
++    for g in geo_o:
++        c, prm, t = g["coordinates"], g.get("parameters") or {}, g["primitive_type"]
++        if t == "line":
++            c["start"] = [round(v, 1) for v in _tp(H, *c["start"])]
++            c["end"] = [round(v, 1) for v in _tp(H, *c["end"])]
++        elif t in {"circle", "arc"}:
++            cx, cy = c["center"]
++            scale, rot = _local_scale_and_rot(H, cx, cy)
++            c["center"] = [round(v, 1) for v in _tp(H, cx, cy)]
++            prm["radius"] = round(float(prm["radius"]) * scale, 1)
++            if t == "arc":
++                prm["start_angle_deg"] = round((float(prm["start_angle_deg"]) + rot) % 360.0, 1)
++                prm["end_angle_deg"] = round((float(prm["end_angle_deg"]) + rot) % 360.0, 1)
++    return views_o, geo_o, dims_o
++
++
++def params_to_dict(p: DegradeParams) -> dict[str, Any]:
++    return asdict(p)
+diff --git a/sw_part_builder/partbuilder/core/synthetic_dataset.py b/sw_part_builder/partbuilder/core/synthetic_dataset.py
+new file mode 100644
+index 0000000..ba9f8c1
+--- /dev/null
++++ b/sw_part_builder/partbuilder/core/synthetic_dataset.py
+@@ -0,0 +1,138 @@
++"""Build a studio-compatible synthetic dataset (images + verified Schema v2.0 labels) from DXF drawings."""
++from __future__ import annotations
++
++import hashlib
++import json
++from pathlib import Path
++from typing import Any
++
++import cv2
++import numpy as np
++
++from .dxf_labeler import parse_dxf, render_and_label
++from .label_preview import draw_label_overlay
++from .scan_degrade import LEVELS, params_to_dict, sample_params, degrade, transform_labels
++
++DEFAULT_LEVEL_MIX = {"clean": 0.15, "mild": 0.25, "medium": 0.35, "heavy": 0.25}
++
++
++def _stable_seed(*parts: Any) -> int:
++    return int(hashlib.sha256("|".join(str(p) for p in parts).encode()).hexdigest()[:8], 16)
++
++
++def _box_wh(b: list[float]) -> dict[str, float]:
++    return {"x": b[0], "y": b[1], "width": b[2] - b[0], "height": b[3] - b[1]}
++
++
++def build_synthetic_dataset(
++    dxf_dir: Any,
++    output_dir: Any,
++    *,
++    variants: int = 5,
++    page_px: int = 2400,
++    seed: int = 42,
++    projection_standard: str = "unknown",
++    level_mix: dict[str, float] | None = None,
++    include_plain_lines: bool = False,
++    ignore_layers: str | None = None,
++    preview_dir: Any = None,
++    preview_per_drawing: int = 2,
++) -> dict[str, Any]:
++    """Render every DXF in ``dxf_dir`` ``variants`` times with random scan degradation.
++
++    Output is ``output_dir`` (a studio dataset root: images/, metadata/, qwen_annotations/drafts/).
++    All variants of one DXF share ``source_drawing_id`` so train/val/test splits never leak.
++
++    If ``preview_dir`` is given, the first ``preview_per_drawing`` variants of every drawing are also saved
++    there with the labels drawn on top (for human checking only; training images stay clean).
++    """
++    from . import qwen_dataset
++
++    prev_root = Path(preview_dir).resolve() if preview_dir else None
++    if prev_root:
++        prev_root.mkdir(parents=True, exist_ok=True)
++    mix = level_mix or DEFAULT_LEVEL_MIX
++    levels = [k for k in mix if k in LEVELS]
++    probs = np.array([mix[k] for k in levels], dtype=float)
++    probs = probs / probs.sum()
++
++    root = Path(output_dir).resolve()
++    (root / "images").mkdir(parents=True, exist_ok=True)
++    (root / "metadata").mkdir(parents=True, exist_ok=True)
++    dxfs = sorted(Path(dxf_dir).glob("*.dxf"))
++    if not dxfs:
++        raise FileNotFoundError(f"No .dxf files found in {dxf_dir}")
++
++    skipped: list[dict[str, Any]] = []
++    plan: dict[str, dict[str, Any]] = {}
++    degrade_log: dict[str, Any] = {}
++    for dxf in dxfs:
++        try:
++            rd = render_and_label(parse_dxf(dxf), page_px=page_px, projection_standard=projection_standard,
++                                  include_plain_lines=include_plain_lines, ignore_layers=ignore_layers)
++        except Exception as exc:  # noqa: BLE001
++            skipped.append({"file": dxf.name, "reason": f"{type(exc).__name__}: {exc}"})
++            continue
++        if rd.warnings or not rd.views or not rd.dimensions and not rd.geometry:
++            skipped.append({"file": dxf.name, "reason": "; ".join(rd.warnings) or "no views/labels found"})
++            continue
++        rng = np.random.default_rng(_stable_seed(seed, dxf.stem))
++        for k in range(variants):
++            level = str(rng.choice(levels, p=probs))
++            vseed = _stable_seed(seed, dxf.stem, k)
++            params = sample_params(np.random.default_rng(vseed), level, seed=vseed)
++            img, H = degrade(rd.image, params)
++            views, geo, dims = transform_labels(H, rd.views, rd.geometry, rd.dimensions)
++            image_id = f"SYN_{dxf.stem}_{k:02d}"
++            cv2.imwrite(str(root / "images" / f"{image_id}.png"), img)
++            if prev_root and k < preview_per_drawing:
++                cv2.imwrite(str(prev_root / f"{image_id}_preview.png"), draw_label_overlay(img, views, geo, dims))
++            h, w = img.shape[:2]
++            (root / "metadata" / f"{image_id}.json").write_text(json.dumps({
++                "image_id": image_id, "source_filename": dxf.name, "source_drawing_id": dxf.stem,
++                "view_category": "orthographic", "extraction_status": "accepted",
++                "output_image_path": f"images/{image_id}.png",
++                "crop_coordinates": {"x": 0, "y": 0, "width": w, "height": h},
++                "crop_dimensions": {"width": w, "height": h},
++                "included_views": [{"view_id": v["view_id"], "bbox_px": _box_wh(v["bbox_2d"])} for v in views],
++                "synthetic": True,
++            }, indent=1), encoding="utf-8")
++            plan[image_id] = {"views": views, "geometry": geo, "dimensions": dims, "projection": projection_standard}
++            degrade_log[image_id] = params_to_dict(params)
++
++    if not plan:
++        raise ValueError(f"Nothing generated; skipped: {skipped}")
++    qwen_dataset.prepare_qwen_draft_annotations(root)
++    drafts = root / "qwen_annotations" / "drafts"
++    for image_id, item in plan.items():
++        path = drafts / f"{image_id}.json"
++        rec = json.loads(path.read_text(encoding="utf-8"))
++        rec["review_status"] = "verified"
++        rec["synthetic"] = True
++        if item["projection"] in {"first_angle", "third_angle"}:
++            rec["drawing"]["projection_standard"] = item["projection"]
++            rec["drawing"]["projection_status"] = "verified"
++            rec["target"]["projection_standard"] = item["projection"]
++        rec["views"] = [{
++            "view_id": v["view_id"], "view_type": "orthographic", "view_role": v["view_role"],
++            "suggested_role": v["view_role"], "role_status": "verified",
++            "bbox": {"x1": v["bbox_2d"][0], "y1": v["bbox_2d"][1], "x2": v["bbox_2d"][2], "y2": v["bbox_2d"][3]},
++            "bbox_crop_2d": v["bbox_2d"], "verification_status": "verified",
++        } for v in item["views"]]
++        by_id = {v["view_id"]: v["view_role"] for v in item["views"]}
++        for tv in rec["target"]["views"]:
++            tv["role"] = tv["suggested_role"] = by_id.get(tv["view_id"], "unknown")
++        rec["geometry"] = item["geometry"]
++        rec["dimensions"] = item["dimensions"]
++        path.write_text(json.dumps(rec, indent=1, ensure_ascii=False), encoding="utf-8")
++
++    summary = {
++        "drawings": len({i.rsplit("_", 1)[0] for i in plan}),
++        "images": len(plan),
++        "skipped": skipped,
++        "level_counts": {lv: sum(1 for v in degrade_log.values() if v["level"] == lv) for lv in LEVELS},
++        "output_dir": str(root),
++        "preview_dir": str(prev_root) if prev_root else None,
++    }
++    (root / "synthetic_summary.json").write_text(json.dumps({**summary, "degradation": degrade_log}, indent=1), encoding="utf-8")
++    return summary
+diff --git a/sw_part_builder/tests/test_compact_target.py b/sw_part_builder/tests/test_compact_target.py
+new file mode 100644
+index 0000000..92cf4cb
+--- /dev/null
++++ b/sw_part_builder/tests/test_compact_target.py
+@@ -0,0 +1,154 @@
++"""Tests for compact Qwen targets built from Schema v2.0 records."""
++from __future__ import annotations
++
++import json
++
++from partbuilder.core.annotation_schema_v2 import make_geometry_entity, parse_structured_dimension
++from partbuilder.core.compact_target import build_compact_targets, dumps_compact, estimate_tokens
++
++
++def _record():
++    ctx = {"canonical_space": "original_page_px", "page_width_px": 2000, "page_height_px": 1000,
++           "crop_x": 100.0, "crop_y": 50.0, "crop_width": 1000, "crop_height": 500}
++    hole = make_geometry_entity("h1", "circle", {"center": [600.0, 300.0]}, parameters={"radius": 40.0},
++                                source_view_id="view-01", verification_status="verified")
++    rejected = make_geometry_entity("h2", "circle", {"center": [700.0, 300.0]}, parameters={"radius": 10.0},
++                                    source_view_id="view-01", verification_status="rejected")
++    hidden = make_geometry_entity("l1", "line", {"start": [200.0, 100.0], "end": [500.0, 100.0]},
++                                  line_role="hidden", source_view_id="view-01", verification_status="verified")
++    d_ok = parse_structured_dimension("Ø12.5 ±0.1", bbox=[650, 330, 750, 360], source_view_id="view-01",
++                                      target_geometry_id="h1", association_status="verified",
++                                      verification_status="verified")
++    d_bad = parse_structured_dimension("R5", bbox=[10, 10, 20, 20], verification_status="detected")
++    return {
++        "task": "orthographic_sheet",
++        "coordinate_context": ctx,
++        "drawing": {"projection_standard": "first_angle", "projection_status": "verified"},
++        "views": [{"view_id": "view-01", "view_role": "front", "bbox_crop_2d": [10, 20, 510, 320],
++                   "verification_status": "verified"},
++                  {"view_id": "view-02", "view_role": "top", "bbox_crop_2d": [0, 0, 5, 5],
++                   "verification_status": "unverified"}],
++        "geometry": [hole, rejected, hidden],
++        "dimensions": [d_ok, d_bad],
++    }
++
++
++def test_only_verified_items_exported():
++    t = build_compact_targets(_record(), (1000, 500), (1000, 500))
++    assert [v["id"] for v in t["views"]["views"]] == ["view-01"]
++    assert [d["txt"] for d in t["dims"]["dims"]] == ["Ø12.5 ±0.1"]
++    assert [f["id"] for f in t["feats"]["feats"]] == ["h1", "l1"]
++
++
++def test_coordinates_scaled_and_in_crop_space():
++    t = build_compact_targets(_record(), (1000, 500), (500, 250))
++    hole = t["feats"]["feats"][0]
++    # page (600,300) -> crop (500,250) -> scaled by 0.5 -> (250,125); radius 40 -> 20
++    assert hole["c"] == [250, 125] and hole["r"] == 20
++    assert t["views"]["views"][0]["box"] == [5, 10, 255, 160]
++    assert t["dims"]["dims"][0]["box"] == [275, 140, 325, 155]
++
++
++def test_hidden_line_role_and_dimension_link_kept():
++    t = build_compact_targets(_record(), (1000, 500), (1000, 500))
++    line = t["feats"]["feats"][1]
++    assert line["role"] == "hidden" and len(line["p"]) == 4
++    assert t["dims"]["dims"][0]["f"] == "h1" and t["dims"]["dims"][0]["t"] == "diameter"
++
++
++def test_compact_is_much_shorter_than_full_v2_dump():
++    rec = _record()
++    t = build_compact_targets(rec, (1000, 500), (1000, 500))
++    compact = estimate_tokens(dumps_compact(t["dims"]))
++    full = estimate_tokens(json.dumps(rec["dimensions"], ensure_ascii=False, separators=(",", ":")))
++    assert compact < full * 0.6
++
++
++def test_unknown_projection_when_not_verified():
++    rec = _record()
++    rec["drawing"]["projection_status"] = "suggested"
++    assert build_compact_targets(rec, (1000, 500), (1000, 500))["views"]["proj"] == "unknown"
++
++
++def test_end_to_end_compact_export(tmp_path):
++    from PIL import Image
++
++    from partbuilder.core import qwen_dataset
++    from partbuilder.core.compact_target import export_compact_jsonl_dataset
++
++    root = tmp_path / "orthographic_v1"
++    (root / "images").mkdir(parents=True)
++    (root / "metadata").mkdir()
++    Image.new("L", (800, 600), 255).save(root / "images" / "ORTHO_0001.png")
++    (root / "metadata" / "ORTHO_0001.json").write_text(json.dumps({
++        "image_id": "ORTHO_0001", "source_filename": "PartA.pdf", "source_drawing_id": "PartA_p001",
++        "view_category": "orthographic", "extraction_status": "accepted",
++        "output_image_path": "images/ORTHO_0001.png",
++        "crop_coordinates": {"x": 50, "y": 100, "width": 800, "height": 600},
++        "crop_dimensions": {"width": 800, "height": 600},
++        "included_views": [{"view_id": "view-01", "bbox_px": {"x": 100, "y": 140, "width": 220, "height": 180}}],
++    }), encoding="utf-8")
++    qwen_dataset.prepare_qwen_draft_annotations(root)
++    drafts = root / "qwen_annotations" / "drafts"
++    p = drafts / "ORTHO_0001.json"
++    rec = json.loads(p.read_text(encoding="utf-8"))
++    rec["review_status"] = "verified"
++    rec["target"]["views"][0]["role"] = "front"
++    rec["views"] = [{"view_id": "view-01", "view_role": "front", "role_status": "verified",
++                     "bbox": {"x1": 100, "y1": 140, "x2": 320, "y2": 320},
++                     "bbox_crop_2d": [50, 40, 270, 220], "verification_status": "verified"}]
++    rec["geometry"] = [make_geometry_entity("h1", "circle", {"center": [200.0, 220.0]}, parameters={"radius": 20.0},
++                                            source_view_id="view-01", verification_status="verified")]
++    rec["dimensions"] = [
++        parse_structured_dimension("Ø20", dimension_id="d1", bbox=[220, 250, 260, 270], source_view_id="view-01",
++                                   target_geometry_id="h1", association_status="verified", verification_status="verified"),
++        parse_structured_dimension("82", dimension_id="d2", bbox=[10, 10, 40, 30], source_view_id="view-01", verification_status="detected"),
++    ]
++    p.write_text(json.dumps(rec), encoding="utf-8")
++
++    out = tmp_path / "compact"
++    s = export_compact_jsonl_dataset(drafts, root, out, val_ratio=0.0, test_ratio=0.0)
++    assert not s["records_skipped"], s["records_skipped"]
++    rows = [json.loads(x) for x in (out / "train.jsonl").read_text(encoding="utf-8").splitlines() if x.strip()]
++    by_task = {r["task"]: json.loads(r["messages"][2]["content"]) for r in rows}
++    assert set(by_task) == {"views", "dims", "feats"}
++    assert [d["txt"] for d in by_task["dims"]["dims"]] == ["Ø20"]  # unverified "82" dropped
++    assert by_task["feats"]["feats"][0]["k"] == "circle"
++    assert (out / rows[0]["images"][0]).is_file()
++    assert s["max_target_tokens_est"] < 200
++
++
++def test_compact_metrics_normalise_symbols_and_score_boxes():
++    import train_qwen25vl_colab as t
++
++    gold = {"dims": [{"txt": "Ø12.5", "box": [0, 0, 10, 10]}],
++            "feats": [{"k": "circle", "c": [100, 100], "r": 20}]}
++    pred = '{"dims":[{"txt":"⌀ 12,5","box":[0,0,10,10]}],"feats":[{"k":"circle","c":[103,104],"r":19}]}'
++    m = t.evaluate_compact_metrics([(gold, pred)])
++    assert t.is_compact_gold(gold)
++    assert m["json_valid_rate"] == 1.0 and m["dim_text_f1"] == 1.0 and m["dim_box_iou"] == 1.0
++    assert m["circle_centre_px_median"] == 5.0
++    assert t.evaluate_compact_metrics([(gold, "not json")])["json_valid_rate"] == 0.0
++
++
++def test_relationships_exported_with_short_types():
++    from partbuilder.core.annotation_schema_v2 import make_relationship
++
++    rec = _record()
++    rec["relationships"] = [
++        make_relationship("R1", "section_parent", "view-02", "view-01", description="A-A", verification_status="reviewed"),
++        make_relationship("R2", "detail_parent", "view-02", "view-01", verification_status="suggested"),
++    ]
++    t = build_compact_targets(rec, (1000, 500), (1000, 500))
++    assert t["rels"]["rels"] == [{"t": "section", "a": "view-02", "b": "view-01", "n": "A-A"}]
++
++
++def test_arc_angles_and_semantic_class_exported():
++    rec = _record()
++    rec["geometry"] = [
++        make_geometry_entity("a1", "arc", {"center": [600.0, 300.0]},
++                             parameters={"radius": 30.0, "start_angle_deg": 270.0, "end_angle_deg": 0.0},
++                             semantic_class="fillet", source_view_id="view-01", verification_status="verified"),
++    ]
++    arc = build_compact_targets(rec, (1000, 500), (1000, 500))["feats"]["feats"][0]
++    assert arc["k"] == "arc" and arc["a0"] == 270.0 and arc["a1"] == 0.0 and arc["cls"] == "fillet"
+diff --git a/sw_part_builder/tests/test_synthetic_pipeline.py b/sw_part_builder/tests/test_synthetic_pipeline.py
+new file mode 100644
+index 0000000..937a11a
+--- /dev/null
++++ b/sw_part_builder/tests/test_synthetic_pipeline.py
+@@ -0,0 +1,128 @@
++"""Tests for DXF labeling, scan degradation (label alignment) and the synthetic dataset builder."""
++from __future__ import annotations
++
++import math
++
++import numpy as np
++
++from partbuilder.core.dxf_demo import make_demo_plate_dxf
++from partbuilder.core.dxf_labeler import parse_dxf, render_and_label
++from partbuilder.core.scan_degrade import DegradeParams, degrade, transform_labels
++
++
++def _render(tmp_path):
++    return render_and_label(parse_dxf(make_demo_plate_dxf(tmp_path / "plate.dxf")), projection_standard="third_angle")
++
++
++def test_labeler_finds_views_features_and_dimensions(tmp_path):
++    r = _render(tmp_path)
++    assert [v["view_role"] for v in r.views] == ["top", "front", "right"]
++    sem = sorted(g["semantic_class"] for g in r.geometry)
++    assert sem.count("fillet") == 3 and sem.count("chamfer") == 1 and sem.count("centre_line") == 4
++    assert sem.count("circular_feature") == 2 and sem.count("hidden_edge") == 6
++    texts = {d["raw_text"]: d for d in r.dimensions}
++    assert set(texts) == {"100", "60", "Ø12", "R8", "20"}
++    assert texts["Ø12"]["association_status"] == "verified" and texts["R8"]["association_status"] == "verified"
++    assert texts["100"]["association_status"] == "unresolved"
++    # diameter dimension must point at a hole (circle), radius dimension at a fillet arc
++    by_id = {g["entity_id"]: g for g in r.geometry}
++    assert by_id[texts["Ø12"]["target_geometry_id"]]["primitive_type"] == "circle"
++    assert by_id[texts["R8"]["target_geometry_id"]]["semantic_class"] == "fillet"
++
++
++def test_dimension_boxes_contain_ink(tmp_path):
++    r = _render(tmp_path)
++    for d in r.dimensions:
++        x0, y0, x1, y1 = (int(round(v)) for v in d["bbox"])
++        crop = r.image[y0:y1, x0:x1]
++        assert crop.size > 0 and (crop < 128).mean() > 0.08, d["raw_text"]
++
++
++def _ring_darkness(img, cx, cy, rad, n=90):
++    vals = []
++    for k in range(n):
++        a = 2 * math.pi * k / n
++        x, y = int(round(cx + rad * math.cos(a))), int(round(cy + rad * math.sin(a)))
++        if 0 <= y < img.shape[0] and 0 <= x < img.shape[1]:
++            vals.append(255 - img[max(0, y - 2):y + 3, max(0, x - 2):x + 3].min())
++    return float(np.mean(vals))
++
++
++def test_geometric_degrade_keeps_labels_on_pixels(tmp_path):
++    r = _render(tmp_path)
++    p = DegradeParams(level="test", rotation_deg=1.6, persp=0.004, shift_px=(9.0, -7.0), seed=3)
++    out, H = degrade(r.image, p)
++    gray = out[:, :, 0]
++    views, geo, dims = transform_labels(H, r.views, r.geometry, r.dimensions)
++    circles = [g for g in geo if g["primitive_type"] == "circle"]
++    assert circles
++    for g in circles:
++        (cx, cy), rad = g["coordinates"]["center"], g["parameters"]["radius"]
++        on = _ring_darkness(gray, cx, cy, rad)
++        off = _ring_darkness(gray, cx, cy, rad * 1.35)
++        assert on > 140 and on > off + 90, (on, off)
++    for d in dims:
++        x0, y0, x1, y1 = (int(round(v)) for v in d["bbox"])
++        assert ((gray[y0:y1, x0:x1]) < 128).mean() > 0.05, d["raw_text"]
++    # transform_labels works on copies: the clean labels are untouched
++    assert r.geometry[0]["coordinates"] != geo[0]["coordinates"]
++
++
++def test_photometric_only_degrade_leaves_labels_unchanged(tmp_path):
++    r = _render(tmp_path)
++    p = DegradeParams(level="test", blur_sigma=0.8, paper_noise=5.0, binarize="otsu", jpeg_quality=50, resample_factor=0.5, seed=1)
++    _, H = degrade(r.image, p)
++    assert np.allclose(H, np.eye(3))
++
++
++def test_synthetic_dataset_to_compact_export_end_to_end(tmp_path):
++    import json
++
++    from partbuilder.core.compact_target import export_compact_jsonl_dataset
++    from partbuilder.core.synthetic_dataset import build_synthetic_dataset
++
++    dxf_dir = tmp_path / "dxf"
++    dxf_dir.mkdir()
++    for name in ("plateA", "plateB", "plateC"):
++        make_demo_plate_dxf(dxf_dir / f"{name}.dxf")
++    root = tmp_path / "syn"
++    s = build_synthetic_dataset(dxf_dir, root, variants=3, page_px=1600, projection_standard="third_angle")
++    assert s["images"] == 9 and not s["skipped"]
++
++    out = tmp_path / "compact"
++    summ = export_compact_jsonl_dataset(root / "qwen_annotations" / "drafts", root, out, val_ratio=0.34, test_ratio=0.0)
++    assert not summ["records_skipped"], summ["records_skipped"]
++    assert summ["records_exported"] == 9 and not summ["oversized_not_written"]
++    assert summ["max_target_tokens_est"] < 600
++    rows = [json.loads(x) for f in ("train", "val") for x in (out / f"{f}.jsonl").read_text(encoding="utf-8").splitlines() if x.strip()]
++    assert {r["task"] for r in rows} == {"views", "dims", "feats"}
++    # variants of one drawing never straddle train/val
++    split_of = {}
++    for f in ("train", "val"):
++        for line in (out / f"{f}.jsonl").read_text(encoding="utf-8").splitlines():
++            if line.strip():
++                r = json.loads(line)
++                assert split_of.setdefault(r["source_drawing_id"], f) == f
++
++
++def test_preview_overlay_written_and_training_image_stays_clean(tmp_path):
++    import cv2
++
++    from partbuilder.core.synthetic_dataset import build_synthetic_dataset
++
++    dxf_dir = tmp_path / "dxf"
++    dxf_dir.mkdir()
++    make_demo_plate_dxf(dxf_dir / "p.dxf")
++    prev = tmp_path / "prev"
++    s = build_synthetic_dataset(dxf_dir, tmp_path / "syn", variants=3, page_px=1400,
++                                projection_standard="third_angle", level_mix={"clean": 1.0},
++                                preview_dir=prev, preview_per_drawing=2)
++    previews = sorted(prev.glob("*_preview.png"))
++    assert len(previews) == 2 and s["preview_dir"]
++    clean = cv2.imread(str(tmp_path / "syn" / "images" / "SYN_p_00.png"))
++    marked = cv2.imread(str(previews[0]))
++    assert marked.shape[1] == clean.shape[1] and marked.shape[0] > clean.shape[0]   # legend strip is below the drawing
++    marked = marked[:clean.shape[0]]
++    # a clean render is black on white (no colour); the preview must contain coloured label pixels
++    chroma = lambda im: int((im.max(axis=2).astype(int) - im.min(axis=2).astype(int) > 60).sum())
++    assert chroma(clean) == 0 and chroma(marked) > 500
+diff --git a/sw_part_builder/train_qwen25vl_colab.py b/sw_part_builder/train_qwen25vl_colab.py
+index 6368669..8b56226 100644
+--- a/sw_part_builder/train_qwen25vl_colab.py
++++ b/sw_part_builder/train_qwen25vl_colab.py
+@@ -33,6 +33,94 @@ def load_jsonl(path: Path) -> list[dict[str, Any]]:
+     return rows
+ 
+ 
++def normalize_dim_text(text: str) -> str:
++    """Normalise diameter symbols, multiplication signs and whitespace before comparing dimension text."""
++    t = str(text or "").upper().replace("\u2300", "\u00d8").replace("%%C", "\u00d8").replace("\u00d7", "X")
++    return "".join(t.split()).replace(",", ".")
++
++
++def is_compact_gold(gold: Any) -> bool:
++    return isinstance(gold, dict) and any(k in gold for k in ("dims", "views", "feats")) and "view_type" not in gold
++
++
++def _box_iou(a: Any, b: Any) -> float:
++    try:
++        ax1, ay1, ax2, ay2 = (float(v) for v in a)
++        bx1, by1, bx2, by2 = (float(v) for v in b)
++    except (TypeError, ValueError):
++        return 0.0
++    iw = max(0.0, min(ax2, bx2) - max(ax1, bx1))
++    ih = max(0.0, min(ay2, by2) - max(ay1, by1))
++    inter = iw * ih
++    union = (ax2 - ax1) * (ay2 - ay1) + (bx2 - bx1) * (by2 - by1) - inter
++    return inter / union if union > 0 else 0.0
++
++
++def evaluate_compact_metrics(predictions: list[tuple[dict[str, Any], str]]) -> dict[str, float]:
++    """Metrics for compact targets: JSON validity, view role/box, dimension text F1 and box IoU, circle centre error."""
++    if not predictions:
++        return {"json_valid_rate": 0.0}
++    valid = 0
++    role_hit = role_tot = 0
++    view_iou: list[float] = []
++    tp = fp = fn = 0
++    dim_iou: list[float] = []
++    circ_err: list[float] = []
++    for gold, raw in predictions:
++        cleaned = raw.strip()
++        if cleaned.startswith("```"):
++            lines = cleaned.splitlines()
++            cleaned = "\n".join(lines[1:-1] if len(lines) >= 2 and lines[-1].strip() == "```" else lines[1:])
++        try:
++            pred = json.loads(cleaned)
++        except json.JSONDecodeError:
++            pred = None
++        if not isinstance(pred, dict):
++            pred = {}
++        else:
++            valid += 1
++        for gv in gold.get("views") or []:
++            role_tot += 1
++            best = max(((_box_iou(gv.get("box"), pv.get("box")), pv) for pv in pred.get("views") or [] if isinstance(pv, dict)),
++                       default=(0.0, None), key=lambda x: x[0])
++            view_iou.append(best[0])
++            if best[1] is not None and best[0] >= 0.5 and best[1].get("role") == gv.get("role"):
++                role_hit += 1
++        if "dims" in gold:
++            gold_d = {}
++            for d in gold["dims"]:
++                gold_d.setdefault(normalize_dim_text(d.get("txt")), d)
++            pred_d = {}
++            for d in pred.get("dims") or []:
++                if isinstance(d, dict):
++                    pred_d.setdefault(normalize_dim_text(d.get("txt")), d)
++            hit = set(gold_d) & set(pred_d)
++            tp += len(hit)
++            fp += len(set(pred_d) - set(gold_d))
++            fn += len(set(gold_d) - set(pred_d))
++            dim_iou.extend(_box_iou(gold_d[k].get("box"), pred_d[k].get("box")) for k in hit)
++        for gf in gold.get("feats") or []:
++            if gf.get("k") == "circle" and gf.get("c"):
++                dists = [((gf["c"][0] - pf["c"][0]) ** 2 + (gf["c"][1] - pf["c"][1]) ** 2) ** 0.5
++                         for pf in pred.get("feats") or []
++                         if isinstance(pf, dict) and pf.get("k") == "circle" and isinstance(pf.get("c"), list) and len(pf["c"]) == 2]
++                circ_err.append(min(dists) if dists else 1e9)
++    n = len(predictions)
++    prec = tp / max(1, tp + fp)
++    rec = tp / max(1, tp + fn)
++    out = {
++        "json_valid_rate": round(valid / n, 4),
++        "dim_text_f1": round(2 * prec * rec / (prec + rec), 4) if prec + rec else 0.0,
++        "dim_box_iou": round(sum(dim_iou) / len(dim_iou), 4) if dim_iou else 0.0,
++        "view_box_iou": round(sum(view_iou) / len(view_iou), 4) if view_iou else 0.0,
++        "view_role_acc": round(role_hit / role_tot, 4) if role_tot else 1.0,
++    }
++    if circ_err:
++        out["circle_centre_px_median"] = round(sorted(circ_err)[len(circ_err) // 2], 1)
++    return out
++
++
++
+ def evaluate_prediction_metrics(
+     predictions: list[tuple[dict[str, Any], str]],
+ ) -> dict[str, float]:
+@@ -266,7 +354,10 @@ def train(args: argparse.Namespace) -> None:
+                     trimmed = gen_ids[:, inputs["input_ids"].shape[1]:]
+                     pred_text = processor.batch_decode(trimmed, skip_special_tokens=True)[0]
+                     val_preds.append((json.loads(asst_msg["content"]), pred_text))
+-            metrics.update(evaluate_prediction_metrics(val_preds))
++            if any(is_compact_gold(g) for g, _ in val_preds):
++                metrics.update(evaluate_compact_metrics(val_preds))
++            else:
++                metrics.update(evaluate_prediction_metrics(val_preds))
+ 
+         print(json.dumps(metrics))
+         epoch_dir = out_dir / f"epoch_{epoch}"
