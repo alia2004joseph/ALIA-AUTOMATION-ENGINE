@@ -510,6 +510,7 @@ def test_headless_undo_redo_and_mode_preservation():
         _drag_state=None,
         _poly_points_crop=[],
         _arc_points_crop=[],
+        _overlays_popover=None,
         workspace_mode_var=_DummyVar("Views"),
         canvas=_NoOp(),
         btn_undo=_NoOp(),
@@ -521,6 +522,7 @@ def test_headless_undo_redo_and_mode_preservation():
     fake._push_undo_state = lambda: QwenAnnotationWindow._push_undo_state(fake)
     fake._refresh_undo_redo_buttons = lambda: QwenAnnotationWindow._refresh_undo_redo_buttons(fake)
     fake._mark_dirty = lambda d=True: setattr(fake, "_dirty", d)
+    fake._close_overlays_popover = lambda: None
     fake._redraw_overlays = lambda: None
     fake._build_structured_form = lambda: None
     fake._refresh_raw_json_box = lambda: None
