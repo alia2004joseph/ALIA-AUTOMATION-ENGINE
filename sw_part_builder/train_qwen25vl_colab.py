@@ -15,9 +15,13 @@ Intended workflow on Google Colab (T4 16GB GPU):
 from __future__ import annotations
 
 import argparse
+from collections import Counter
 import json
+import math
 from pathlib import Path
 import random
+import re
+import statistics
 from typing import Any
 
 
@@ -111,6 +115,232 @@ def evaluate_prediction_metrics(
         "role_acc": round(role_hits / role_total, 4) if role_total else 1.0,
         "dim_f1": round(dim_f1, 4),
     }
+
+
+def _strip_code_fence(raw_pred: str) -> str:
+    cleaned = str(raw_pred or "").strip()
+    if cleaned.startswith("```"):
+        lines = cleaned.splitlines()
+        cleaned = "\n".join(lines[1:-1] if len(lines) >= 2 and lines[-1].strip() == "```" else lines[1:])
+    return cleaned.strip()
+
+
+def normalize_dim_text(text: str) -> str:
+    """Normalize diameter/tolerance symbols, decimal commas, and spacing for metric comparison."""
+    s = str(text or "").strip()
+    s = s.replace("⌀", "Ø").replace("%%c", "Ø").replace("%%C", "Ø")
+    s = s.replace("%%d", "°").replace("%%D", "°")
+    s = s.replace("%%p", "±").replace("%%P", "±")
+    s = re.sub(r"(\d),(\d)", r"\1.\2", s)
+    s = re.sub(r"([Ø±])\s+", r"\1", s)
+    s = re.sub(r"\s+", " ", s)
+    return s.strip()
+
+
+def is_compact_gold(gold: Any) -> bool:
+    """Return True if a validation gold target uses compact_v1 task structure."""
+    if not isinstance(gold, dict):
+        return False
+    if any(k in gold for k in ("dims", "feats", "rels")):
+        return True
+    return "views" in gold and "view_type" not in gold
+
+
+def _box_iou(a: Any, b: Any) -> float:
+    if not (isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)) and len(a) == 4 and len(b) == 4):
+        return 0.0
+    try:
+        ax1, ay1, ax2, ay2 = (float(v) for v in a)
+        bx1, by1, bx2, by2 = (float(v) for v in b)
+    except (TypeError, ValueError):
+        return 0.0
+    ax1, ax2 = min(ax1, ax2), max(ax1, ax2)
+    ay1, ay2 = min(ay1, ay2), max(ay1, ay2)
+    bx1, bx2 = min(bx1, bx2), max(bx1, bx2)
+    by1, by2 = min(by1, by2), max(by1, by2)
+    ix1, iy1 = max(ax1, bx1), max(ay1, by1)
+    ix2, iy2 = min(ax2, bx2), min(ay2, by2)
+    iw, ih = max(0.0, ix2 - ix1), max(0.0, iy2 - iy1)
+    inter = iw * ih
+    if inter <= 0.0:
+        return 0.0
+    area_a = max(0.0, ax2 - ax1) * max(0.0, ay2 - ay1)
+    area_b = max(0.0, bx2 - bx1) * max(0.0, by2 - by1)
+    union = area_a + area_b - inter
+    return (inter / union) if union > 0.0 else 0.0
+
+
+def evaluate_compact_metrics(
+    predictions: list[tuple[dict[str, Any], str]],
+) -> dict[str, float]:
+    """Compute CAD-specific metrics for compact_v1 (views/dims/feats/rels) predictions."""
+    if not predictions:
+        return {
+            "json_valid_rate": 0.0,
+            "dim_text_f1": 0.0,
+            "dim_box_iou": 0.0,
+            "view_box_iou": 0.0,
+            "view_role_acc": 0.0,
+            "circle_centre_px_median": 0.0,
+        }
+
+    valid_json = 0
+    dim_tp = dim_fp = dim_fn = 0
+    dim_box_ious: list[float] = []
+    view_box_ious: list[float] = []
+    view_role_total = view_role_hits = 0
+    circle_dists: list[float] = []
+    task_total = task_hits = 0
+    proj_total = proj_hits = 0
+    rel_tp = rel_fp = rel_fn = 0
+
+    for gold, raw_pred in predictions:
+        pred: dict[str, Any] | None = None
+        try:
+            parsed = json.loads(_strip_code_fence(raw_pred))
+            if isinstance(parsed, dict):
+                pred = parsed
+                valid_json += 1
+        except json.JSONDecodeError:
+            pred = None
+
+        if "task" in gold:
+            task_total += 1
+            if pred is not None and pred.get("task") == gold.get("task"):
+                task_hits += 1
+        if "proj" in gold:
+            proj_total += 1
+            if pred is not None and pred.get("proj") == gold.get("proj"):
+                proj_hits += 1
+
+        if "views" in gold:
+            g_views = [v for v in (gold.get("views") or []) if isinstance(v, dict)]
+            p_views = [v for v in (pred.get("views") or []) if isinstance(v, dict)] if pred else []
+            used_pv: set[int] = set()
+            for gv in g_views:
+                view_role_total += 1
+                best_idx = -1
+                best_iou = -1.0
+                gid = gv.get("id")
+                for idx, pv in enumerate(p_views):
+                    if idx in used_pv:
+                        continue
+                    iou = _box_iou(gv.get("box"), pv.get("box"))
+                    score = iou + (1.0 if gid and pv.get("id") == gid else 0.0)
+                    if score > best_iou:
+                        best_iou = score
+                        best_idx = idx
+                if best_idx >= 0:
+                    used_pv.add(best_idx)
+                    pv = p_views[best_idx]
+                    view_box_ious.append(_box_iou(gv.get("box"), pv.get("box")))
+                    if pv.get("role") == gv.get("role"):
+                        view_role_hits += 1
+                elif gv.get("box"):
+                    view_box_ious.append(0.0)
+
+        if "dims" in gold:
+            g_dims = [d for d in (gold.get("dims") or []) if isinstance(d, dict)]
+            p_dims = [d for d in (pred.get("dims") or []) if isinstance(d, dict)] if pred else []
+            g_norm = [normalize_dim_text(d.get("txt", "")) for d in g_dims]
+            p_norm = [normalize_dim_text(d.get("txt", "")) for d in p_dims]
+            g_cnt = Counter(t for t in g_norm if t)
+            p_cnt = Counter(t for t in p_norm if t)
+            tp = sum((g_cnt & p_cnt).values())
+            dim_tp += tp
+            dim_fn += sum(g_cnt.values()) - tp
+            dim_fp += sum(p_cnt.values()) - tp
+
+            used_pd: set[int] = set()
+            for gd, gtxt in zip(g_dims, g_norm):
+                if not isinstance(gd.get("box"), (list, tuple)) or len(gd["box"]) != 4:
+                    continue
+                best_idx = -1
+                best_score = -1.0
+                best_iou = 0.0
+                for idx, (pd, ptxt) in enumerate(zip(p_dims, p_norm)):
+                    if idx in used_pd:
+                        continue
+                    iou = _box_iou(gd.get("box"), pd.get("box"))
+                    score = iou + (2.0 if gtxt and ptxt == gtxt else 0.0)
+                    if score > best_score:
+                        best_score = score
+                        best_idx = idx
+                        best_iou = iou
+                if best_idx >= 0:
+                    used_pd.add(best_idx)
+                    dim_box_ious.append(best_iou)
+                else:
+                    dim_box_ious.append(0.0)
+
+        if "feats" in gold:
+            g_circles = [
+                f for f in (gold.get("feats") or [])
+                if isinstance(f, dict) and f.get("k") == "circle"
+                and isinstance(f.get("c"), (list, tuple)) and len(f["c"]) >= 2
+            ]
+            p_circles = [
+                f for f in (pred.get("feats") or [])
+                if isinstance(f, dict) and f.get("k") == "circle"
+                and isinstance(f.get("c"), (list, tuple)) and len(f["c"]) >= 2
+            ] if pred else []
+            used_pc: set[int] = set()
+            for gc in g_circles:
+                gx, gy = float(gc["c"][0]), float(gc["c"][1])
+                best_idx = -1
+                best_dist = float("inf")
+                for idx, pc in enumerate(p_circles):
+                    if idx in used_pc:
+                        continue
+                    px, py = float(pc["c"][0]), float(pc["c"][1])
+                    d = math.hypot(gx - px, gy - py)
+                    if d < best_dist:
+                        best_dist = d
+                        best_idx = idx
+                if best_idx >= 0:
+                    used_pc.add(best_idx)
+                    circle_dists.append(best_dist)
+
+        if "rels" in gold:
+            g_rels = Counter(
+                (str(r.get("t") or ""), str(r.get("a") or ""), str(r.get("b") or ""))
+                for r in (gold.get("rels") or []) if isinstance(r, dict)
+            )
+            p_rels = Counter(
+                (str(r.get("t") or ""), str(r.get("a") or ""), str(r.get("b") or ""))
+                for r in (pred.get("rels") or []) if isinstance(r, dict)
+            ) if pred else Counter()
+            rtp = sum((g_rels & p_rels).values())
+            rel_tp += rtp
+            rel_fn += sum(g_rels.values()) - rtp
+            rel_fp += sum(p_rels.values()) - rtp
+
+    n = len(predictions)
+    dim_prec = dim_tp / max(1, dim_tp + dim_fp)
+    dim_rec = dim_tp / max(1, dim_tp + dim_fn)
+    dim_f1 = (
+        (2 * dim_prec * dim_rec / (dim_prec + dim_rec))
+        if (dim_prec + dim_rec) > 0
+        else (1.0 if (dim_tp == 0 and dim_fp == 0 and dim_fn == 0) else 0.0)
+    )
+    out: dict[str, float] = {
+        "json_valid_rate": round(valid_json / n, 4),
+        "dim_text_f1": round(dim_f1, 4),
+        "dim_box_iou": round(sum(dim_box_ious) / len(dim_box_ious), 4) if dim_box_ious else 0.0,
+        "view_box_iou": round(sum(view_box_ious) / len(view_box_ious), 4) if view_box_ious else 0.0,
+        "view_role_acc": round(view_role_hits / view_role_total, 4) if view_role_total else 1.0,
+        "circle_centre_px_median": round(float(statistics.median(circle_dists)), 2) if circle_dists else 0.0,
+    }
+    if task_total:
+        out["task_acc"] = round(task_hits / task_total, 4)
+    if proj_total:
+        out["proj_acc"] = round(proj_hits / proj_total, 4)
+    if rel_tp or rel_fp or rel_fn:
+        rp = rel_tp / max(1, rel_tp + rel_fp)
+        rr = rel_tp / max(1, rel_tp + rel_fn)
+        out["rel_f1"] = round((2 * rp * rr / (rp + rr)) if (rp + rr) > 0 else 0.0, 4)
+    return out
+
 
 
 def merge_lora_weights(base_model_id: str, lora_dir: Path, merged_dir: Path) -> None:
@@ -266,7 +496,10 @@ def train(args: argparse.Namespace) -> None:
                     trimmed = gen_ids[:, inputs["input_ids"].shape[1]:]
                     pred_text = processor.batch_decode(trimmed, skip_special_tokens=True)[0]
                     val_preds.append((json.loads(asst_msg["content"]), pred_text))
-            metrics.update(evaluate_prediction_metrics(val_preds))
+            if val_preds and all(is_compact_gold(g) for g, _ in val_preds):
+                metrics.update(evaluate_compact_metrics(val_preds))
+            else:
+                metrics.update(evaluate_prediction_metrics(val_preds))
 
         print(json.dumps(metrics))
         epoch_dir = out_dir / f"epoch_{epoch}"
@@ -290,7 +523,7 @@ def main() -> int:
     parser.add_argument("--lora-alpha", type=int, default=32)
     parser.add_argument("--min-pixels", type=int, default=256 * 28 * 28)
     parser.add_argument("--max-pixels", type=int, default=784 * 28 * 28)
-    parser.add_argument("--max-new-tokens", type=int, default=512)
+    parser.add_argument("--max-new-tokens", type=int, default=1024)
     parser.add_argument("--seed", type=int, default=42)
     parser.add_argument("--merge-only", action="store_true")
     parser.add_argument("--merged-dir", type=Path, default=Path("qwen_merged_fp16"))
