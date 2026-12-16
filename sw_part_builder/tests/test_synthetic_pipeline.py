@@ -178,5 +178,6 @@ def test_build_synthetic_dataset_syncs_legacy_target_views_and_roles(tmp_path):
     assert legacy_roles == [v["view_role"] for v in rec["views"]]
     assert all(v["suggested_role"] == v["role"] for v in rec["target"]["views"])
     assert any(v["dimensions"] for v in rec["target"]["views"])
-    assert any(v["sketch_entities"] for v in rec["target"]["views"])
+    assert [v["bbox_2d"] for v in rec["target"]["views"]] == [v["bbox_crop_2d"] for v in rec["views"]]
+    assert rec["geometry"]
 
